@@ -1,0 +1,249 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: "Cairo", system-ui, -apple-system, sans-serif;
+    background-color: #18120e;
+    color: #f5ead6;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+}
+
+.font-display {
+  font-family: "Cinzel", "Cairo", serif;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Safe-area utility padding for mobile notches and home indicators */
+.safe-hud-padding {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-left: max(0.5rem, env(safe-area-inset-left));
+  padding-right: max(0.5rem, env(safe-area-inset-right));
+}
+
+/* Commercial mobile-game beveled medieval surfaces & buttons */
+.panel-medieval {
+  background: linear-gradient(180deg, rgba(38, 27, 20, 0.96) 0%, rgba(23, 16, 12, 0.96) 100%);
+  border: 1px solid rgba(217, 162, 67, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 228, 168, 0.14),
+    0 14px 36px rgba(0, 0, 0, 0.68);
+}
+
+.btn-medieval-gold {
+  background: linear-gradient(180deg, #f3c45d 0%, #d49630 100%);
+  border: 1px solid #ffe49c;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 249, 224, 0.65),
+    0 4px 0 #8a5b14,
+    0 8px 18px rgba(0, 0, 0, 0.45);
+  color: #1e1309;
+  transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1), filter 120ms ease, box-shadow 110ms ease;
+}
+
+.btn-medieval-gold:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.btn-medieval-gold:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 249, 224, 0.45),
+    0 2px 0 #8a5b14,
+    0 4px 10px rgba(0, 0, 0, 0.4);
+}
+
+.btn-medieval-bronze {
+  background: linear-gradient(180deg, #4b3525 0%, #312117 100%);
+  border: 1px solid rgba(217, 162, 67, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 166, 0.14),
+    0 3px 0 #180f0a,
+    0 6px 14px rgba(0, 0, 0, 0.4);
+  color: #f9eed9;
+  transition: transform 110ms cubic-bezier(0.16, 1, 0.3, 1), background 120ms ease;
+}
+
+.btn-medieval-bronze:hover:not(:disabled) {
+  background: linear-gradient(180deg, #5a402d 0%, #3b281c 100%);
+}
+
+.btn-medieval-bronze:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 166, 0.1),
+    0 1px 0 #180f0a;
+}
+
+/* Smooth sheet & modal animations */
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes goldPulseGlow {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 249, 224, 0.65),
+      0 4px 0 #8a5b14,
+      0 0 16px rgba(243, 196, 93, 0.25);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 249, 224, 0.8),
+      0 4px 0 #8a5b14,
+      0 0 26px rgba(243, 196, 93, 0.55);
+  }
+}
+
+@keyframes panelFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheetSlideUp 210ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-modal-pop {
+  animation: modalPopIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-panel-enter {
+  animation: panelFadeIn 150ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-gold-pulse {
+  animation: goldPulseGlow 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-sheet-up,
+  .animate-modal-pop,
+  .animate-panel-enter,
+  .animate-gold-pulse {
+    animation: none;
+  }
+  .btn-medieval-gold,
+  .btn-medieval-bronze {
+    transition: none;
+  }
+}
+
+/* Custom thin medieval scrollbar for compact modal lists */
+.medieval-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.medieval-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.medieval-scroll::-webkit-scrollbar-track {
+  background: rgba(24, 18, 14, 0.5);
+}
+.medieval-scroll::-webkit-scrollbar-thumb {
+  background: rgba(186, 138, 67, 0.55);
+  border-radius: 3px;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Tactile beveled sub-card inside dark medieval sheets */
+.card-medieval {
+  background: linear-gradient(180deg, rgba(35, 25, 19, 0.94) 0%, rgba(22, 15, 11, 0.96) 100%);
+  border: 1px solid rgba(217, 162, 67, 0.26);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 224, 166, 0.08),
+    0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.card-medieval-active {
+  background: linear-gradient(180deg, rgba(56, 39, 25, 0.96) 0%, rgba(34, 23, 15, 0.98) 100%);
+  border: 1px solid rgba(243, 196, 93, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 232, 179, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.45);
+}
+
+/* Touch-friendly range slider for Settings */
+input[type="range"].medieval-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: #140d09;
+  border: 1px solid rgba(217, 162, 67, 0.35);
+  outline: none;
+}
+
+input[type="range"].medieval-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f7cb67 0%, #d49630 100%);
+  border: 2px solid #fff3cf;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+}
+
+input[type="range"].medieval-range::-moz-range-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f7cb67 0%, #d49630 100%);
+  border: 2px solid #fff3cf;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Fantasy Weapon Shop Tycoon",
+  "description": "لعبة إدارة متجر أسلحة خيالية من العصور الوسطى بمنظور إيزومتري ثلاثي الأبعاد — أصنع السيوف والدروع والأقواس، استقبل الزبائن، وطوّر ورشتك.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
