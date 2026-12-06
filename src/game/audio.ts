@@ -209,6 +209,26 @@ class MedievalAudioEngine {
     });
   }
 
+  playCoinPickupRising(stepIndex = 0) {
+    if (this.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const clampedStep = Math.max(0, Math.min(12, stepIndex));
+    const freq = 740 * Math.pow(1.06, clampedStep);
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq, now);
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + 0.09);
+    gain.gain.setValueAtTime(0.085 * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.14);
+  }
+
   playDoorBell() {
     if (this.sfxVolume <= 0.01) return;
     const ctx = this.ensureContext();
@@ -449,6 +469,57 @@ class MedievalAudioEngine {
       osc.start(t);
       osc.stop(t + 0.18);
     });
+  }
+
+  private lastFootstepMs = 0;
+
+  playFootstep(isStoneFloor = false) {
+    if (this.sfxVolume <= 0.01) return;
+    const nowPerf = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (nowPerf - this.lastFootstepMs < 240) return;
+    this.lastFootstepMs = nowPerf;
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'triangle';
+    const baseFreq = (isStoneFloor ? 165 : 118) * (0.94 + Math.random() * 0.12);
+    osc.frequency.setValueAtTime(baseFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.055);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(isStoneFloor ? 540 : 380, now);
+
+    gain.gain.setValueAtTime(0.022 * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.06);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.065);
+  }
+
+  playRackPlace() {
+    if (this.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(145, now + 0.075);
+    gain.gain.setValueAtTime(0.05 * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.09);
   }
 }
 

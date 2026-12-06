@@ -99,11 +99,11 @@ test('initial Tier 1 Wooden Shop state has 2 unlocked wooden weapons, 1 visible 
   const state = createInitialShopState();
   assert.equal(SAVE_VERSION, 4);
   assert.equal(MAX_IMPLEMENTED_SHOP_TIER, 3);
-  assert.equal(WEAPON_ORDER.length, 11);
+  assert.equal(WEAPON_ORDER.length, 15);
   assert.deepEqual(RACK_CATEGORY_ORDER, ['swords', 'daggers', 'heavy']);
   assert.equal(
     RACK_CATEGORY_ORDER.reduce((sum, cat) => sum + RACK_CATEGORIES[cat].length, 0),
-    11,
+    15,
   );
 
   assert.equal(state.version, SAVE_VERSION);

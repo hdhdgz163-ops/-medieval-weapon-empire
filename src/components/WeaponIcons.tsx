@@ -282,6 +282,64 @@ export const WeaponIcon: React.FC<{ weaponId: WeaponId; className?: string }> = 
       return <IronSwordSvg className={className} />;
     case 'ironSickle':
       return <IronSickleSvg className={className} />;
+    case 'knightShield':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path
+            d="M12 3L19.5 5.6V11.8C19.5 16.4 16.2 19.8 12 21.3C7.8 19.8 4.5 16.4 4.5 11.8V5.6L12 3Z"
+            fill="#6b21a8"
+            stroke="#fbbf24"
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+          />
+          <path d="M12 6.5V16.8M8.4 10.6H15.6" stroke="#fde68a" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="12" cy="10.6" r="1.5" fill="#fbbf24" />
+        </svg>
+      );
+    case 'battleAxe':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <line x1="4.5" y1="19.5" x2="15.2" y2="8.8" stroke="#7c4a21" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M13 11L15.6 13.6L12.6 15.2L11.2 12.6Z" fill="#dc2626" stroke="#991b1b" strokeWidth="0.9" />
+          <path
+            d="M20.4 3.6L16.4 10.6L13.4 7.6L20.4 3.6Z"
+            fill="#e2e8f0"
+            stroke="#fbbf24"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          <circle cx="14.6" cy="9.4" r="1.4" fill="#fbbf24" stroke="#78350f" strokeWidth="0.8" />
+          <circle cx="4.4" cy="19.6" r="1.2" fill="#fbbf24" />
+        </svg>
+      );
+    case 'royalBow':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <path
+            d="M15.5 3.5C9 6.5 7 12 7 12C7 12 9 17.5 15.5 20.5"
+            stroke="#059669"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <path
+            d="M15.5 3.5C12.5 5.5 10.5 8.5 10 12C10.5 15.5 12.5 18.5 15.5 20.5"
+            stroke="#facc15"
+            strokeWidth="0.9"
+            strokeLinecap="round"
+          />
+          <line x1="15.5" y1="3.8" x2="15.5" y2="20.2" stroke="#e2e8f0" strokeWidth="1.2" />
+          <line x1="5" y1="12" x2="19.5" y2="12" stroke="#fbbf24" strokeWidth="1.7" strokeLinecap="round" />
+          <path d="M17.2 9.8L20 12L17.2 14.2" fill="#facc15" />
+        </svg>
+      );
+    case 'arcaneStaff':
+      return (
+        <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
+          <line x1="7" y1="20.5" x2="15.5" y2="9.5" stroke="#1e293b" strokeWidth="2.4" strokeLinecap="round" />
+          <path d="M13 8.5C13 6 15.5 4 17.5 4.5C19.5 5 20 7.5 18 9.5" stroke="#fbbf24" strokeWidth="1.6" strokeLinecap="round" />
+          <polygon points="16.5,4.2 19.6,7.4 16.5,10.6 13.4,7.4" fill="#22d3ee" stroke="#e0f2fe" strokeWidth="1.1" />
+        </svg>
+      );
   }
 };
 

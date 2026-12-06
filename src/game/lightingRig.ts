@@ -53,11 +53,11 @@ export interface ShadowFrustumSpec {
  * forge, and character shadows with maximum texel density and zero shadow cutoff.
  */
 export const WORKSHOP_SHADOW_FRUSTUM: ShadowFrustumSpec = {
-  target: [-0.4, 0, -1.0],
-  left: -15.5,
-  right: 15.5,
-  top: 14.5,
-  bottom: -14.5,
+  target: [-1.2, 0, -1.5],
+  left: -17.5,
+  right: 17.5,
+  top: 15.5,
+  bottom: -15.5,
   near: 6,
   far: 48,
   bias: -0.0005,
@@ -73,29 +73,29 @@ export const WORKSHOP_SHADOW_FRUSTUM: ShadowFrustumSpec = {
  */
 export function getTierLightingConfig(tier: ShopTier): TierLightingConfig {
   if (tier === 1) {
-    // Tier 1: Sunlit Warm Oak Carpentry Workshop — rich warm sun vs. soft cool-sky shadows
+    // Calm, eye-comfortable matte cartoon tycoon lighting (reduced glare on warm beige floor)
     return {
       tier: 1,
-      exposure: 1.1,
-      environmentIntensity: 0.46,
+      exposure: 1.01,
+      environmentIntensity: 0.42,
       hemi: {
-        skyColor: 0x96cae8,
-        groundColor: 0x6a4d32,
-        intensity: 0.78,
+        skyColor: 0xdbeafe,
+        groundColor: 0xc2b097,
+        intensity: 0.76,
       },
       key: {
-        color: 0xffe3b4,
-        intensity: 2.28,
+        color: 0xfff0d6,
+        intensity: 1.92,
         position: [-14, 24, 15],
       },
       fill: {
-        color: 0x94bce0,
-        intensity: 0.48,
+        color: 0xc2e2fc,
+        intensity: 0.54,
         position: [13, 12, 8],
       },
       rim: {
-        color: 0xffd29d,
-        intensity: 0.28,
+        color: 0xffe4bc,
+        intensity: 0.34,
         position: [10, 14, -14],
       },
       forgeBay0: {
@@ -110,7 +110,7 @@ export function getTierLightingConfig(tier: ShopTier): TierLightingConfig {
         distance: 6.5,
         decay: 2.0,
       },
-      torchBaseIntensity: 2.9,
+      torchBaseIntensity: 2.4,
     };
   }
 
@@ -119,7 +119,7 @@ export function getTierLightingConfig(tier: ShopTier): TierLightingConfig {
     return {
       tier: 2,
       exposure: 1.05,
-      environmentIntensity: 0.54,
+      environmentIntensity: 0.56,
       hemi: {
         skyColor: 0x92c6ea,
         groundColor: 0x625548,
@@ -270,12 +270,12 @@ export function createMedievalWorkshopEnvironment(
   sunPanel.lookAt(0, 0, 0);
   envScene.add(sunPanel);
 
-  // 3. Soft warm stone & oak horizon bounce walls (East, West, South)
+  // 3. Soft warm sunlit sandstone & ivory bounce walls (East, West, South, North)
   const wallPanels: Array<{ pos: [number, number, number]; color: number; size: [number, number] }> = [
-    { pos: [10, 1.5, 0], color: 0x6a5c4c, size: [22, 12] },
-    { pos: [-10, 1.5, 0], color: 0x5c5042, size: [22, 12] },
-    { pos: [0, 1.5, 10], color: 0x786c5c, size: [22, 12] },
-    { pos: [0, 1.5, -10], color: 0x4b3b30, size: [22, 12] },
+    { pos: [10, 1.5, 0], color: 0xb9a88e, size: [22, 12] },
+    { pos: [-10, 1.5, 0], color: 0xae9c82, size: [22, 12] },
+    { pos: [0, 1.5, 10], color: 0xc8b89e, size: [22, 12] },
+    { pos: [0, 1.5, -10], color: 0x9c8c76, size: [22, 12] },
   ];
   for (const wp of wallPanels) {
     const m = new THREE.Mesh(
@@ -287,13 +287,12 @@ export function createMedievalWorkshopEnvironment(
     envScene.add(m);
   }
 
-  // 4. Warm orange hearth-glow reflection strips on the north (-Z) forge horizon
-  // so iron hoods, steel blades, and iron racks pick up subtle firelight glints
+  // 4. Subtle warm amber glints on the north (-Z) side for brass & steel highlights
   const hearthGlowMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: 0xff7b28, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color: 0xffa852, side: THREE.DoubleSide }),
   );
   const hearthCoreMat = trackMat(
-    new THREE.MeshBasicMaterial({ color: 0xffb35c, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color: 0xffd088, side: THREE.DoubleSide }),
   );
   [-3.8, -0.6].forEach((hx) => {
     const outerGlow = new THREE.Mesh(track(new THREE.PlaneGeometry(4.2, 2.8)), hearthGlowMat);
@@ -304,10 +303,10 @@ export function createMedievalWorkshopEnvironment(
     envScene.add(innerGlow);
   });
 
-  // 5. Ground warm flagstone / timber floor bounce underneath
+  // 5. Warm cream sandstone floor bounce underneath
   const groundPlane = new THREE.Mesh(
     track(new THREE.PlaneGeometry(24, 24)),
-    trackMat(new THREE.MeshBasicMaterial({ color: 0x3b3127, side: THREE.DoubleSide })),
+    trackMat(new THREE.MeshBasicMaterial({ color: 0x9b8c74, side: THREE.DoubleSide })),
   );
   groundPlane.position.set(0, -8, 0);
   groundPlane.rotation.x = -Math.PI / 2;

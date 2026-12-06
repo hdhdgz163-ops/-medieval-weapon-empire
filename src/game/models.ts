@@ -6,6 +6,7 @@ import {
   createShopMaterials,
   createTintedFabricMaterial,
   createTintedLeatherMaterial,
+  createWallDecorativeShieldMesh,
   createWeaponMeshById,
   drawCustomerBadge,
   ShopMaterials,
@@ -47,6 +48,10 @@ import {
   generateWallSootPlacements,
 } from './decalSystem';
 import { RackCategoryId, ShopTier, SpecialCustomerArchetype, WeaponId } from './types';
+import type {
+  CharacterGlbClipName,
+  CharacterGlbId,
+} from './characterGlbLoader';
 
 const WARM_WOOD_PALETTE = [0xffffff, 0xf3e5d2, 0xe4d0b6, 0xd8c0a2, 0xcab090, 0xecdecb, 0xdfc8ab];
 const DARK_TIMBER_PALETTE = [0x9f7c5b, 0x88674a, 0xab8866, 0x765940, 0x927051, 0x6c513a];
@@ -66,13 +71,24 @@ export interface CharacterRig {
   badgePlane: THREE.Mesh;
   badgeCanvas: HTMLCanvasElement;
   badgeTexture: THREE.CanvasTexture;
+  glbModelKey?: CharacterGlbId;
+  glbRoot?: THREE.Group;
+  mixer?: THREE.AnimationMixer;
+  glbActions?: Partial<Record<CharacterGlbClipName, THREE.AnimationAction>>;
+  activeGlbClip?: CharacterGlbClipName;
+  groundRing?: THREE.Group;
+  floatingCrown?: THREE.Group;
 }
 
 const CUSTOMER_PALETTES = [
-  { tunic: 0x3b6c94, cloak: 0x264866, hat: 0x8f5629 },
-  { tunic: 0x628c3e, cloak: 0x416028, hat: 0x5c3e26 },
-  { tunic: 0xa6463a, cloak: 0x6e2b22, hat: 0x737982 },
-  { tunic: 0x7a528c, cloak: 0x51345e, hat: 0x996432 },
+  { tunic: 0x2563eb, cloak: 0x1e3a8a, hat: 0x92400e },
+  { tunic: 0x16a34a, cloak: 0x14532d, hat: 0x78350f },
+  { tunic: 0xdc2626, cloak: 0x7f1d1d, hat: 0x475569 },
+  { tunic: 0x9333ea, cloak: 0x581c87, hat: 0xb45309 },
+  { tunic: 0xd97706, cloak: 0x78350f, hat: 0x1e293b },
+  { tunic: 0x0d9488, cloak: 0x134e4a, hat: 0x7c2d12 },
+  { tunic: 0xe11d48, cloak: 0x881337, hat: 0x334155 },
+  { tunic: 0x0284c7, cloak: 0x0c4a6e, hat: 0x9a3412 },
 ];
 
 interface CharacterGeoPool {
@@ -237,6 +253,10 @@ export function freezeStaticSubtree(
 }
 
 export function createCustomerCharacter(variant: number, mats: ShopMaterials): CharacterRig {
+  const visualSlot = Math.abs(Math.floor(variant)) % 7;
+  const isLittleKnight = visualSlot === 5;
+  const isGreenGoblin = visualSlot === 6;
+
   const palette = CUSTOMER_PALETTES[variant % CUSTOMER_PALETTES.length];
   const pool = getCharacterGeoPool(mats);
   const group = new THREE.Group();
@@ -247,22 +267,32 @@ export function createCustomerCharacter(variant: number, mats: ShopMaterials): C
   shadow.renderOrder = 3;
   group.add(shadow);
 
-  const tunicMat = createTintedFabricMaterial(mats, palette.tunic, 0.86, 0.03);
-  const cloakMat = createTintedFabricMaterial(mats, palette.cloak, 0.9, 0.02);
+  const tunicMat = isLittleKnight
+    ? createTintedFabricMaterial(mats, 0x2559a6, 0.65, 0.08)
+    : isGreenGoblin
+      ? createTintedLeatherMaterial(mats, 0x6b4423, 0.78, 0.05)
+      : createTintedFabricMaterial(mats, palette.tunic, 0.86, 0.03);
+  const cloakMat = isLittleKnight
+    ? createTintedFabricMaterial(mats, 0x1a3868, 0.72, 0.05)
+    : isGreenGoblin
+      ? createTintedFabricMaterial(mats, 0x4b331d, 0.88, 0.02)
+      : createTintedFabricMaterial(mats, palette.cloak, 0.9, 0.02);
   const hatMat = createTintedLeatherMaterial(mats, palette.hat, 0.68, 0.06);
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xefc29c, roughness: 0.72, metalness: 0.02 });
-  const bootMat = mats.leather;
+  const skinMat = isGreenGoblin
+    ? new THREE.MeshStandardMaterial({ color: 0x4ca64c, roughness: 0.62, metalness: 0.04 })
+    : new THREE.MeshStandardMaterial({ color: 0xefc29c, roughness: 0.72, metalness: 0.02 });
+  const bootMat = isLittleKnight ? mats.steel : mats.leather;
 
   const leftLeg = new THREE.Mesh(pool.leg, bootMat);
   leftLeg.position.set(-0.1, 0.18, 0);
   leftLeg.castShadow = true;
-  attachBootDetails(leftLeg, pool, mats.darkWood);
+  attachBootDetails(leftLeg, pool, isLittleKnight ? mats.forgedIron : mats.darkWood);
   group.add(leftLeg);
 
   const rightLeg = new THREE.Mesh(pool.leg, bootMat);
   rightLeg.position.set(0.1, 0.18, 0);
   rightLeg.castShadow = true;
-  attachBootDetails(rightLeg, pool, mats.darkWood);
+  attachBootDetails(rightLeg, pool, isLittleKnight ? mats.forgedIron : mats.darkWood);
   group.add(rightLeg);
 
   const body = new THREE.Group();
@@ -286,70 +316,180 @@ export function createCustomerCharacter(variant: number, mats: ShopMaterials): C
   hipPouch.rotation.y = -0.35;
   body.add(hipPouch);
 
-  const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.1), cloakMat);
-  cloak.position.set(0, 0.28, -0.15);
-  cloak.rotation.x = 0.15;
-  cloak.castShadow = true;
-  body.add(cloak);
-
   const head = new THREE.Mesh(pool.head, skinMat);
   head.position.y = 0.62;
   head.castShadow = true;
   body.add(head);
-  attachFacialDetails(body, pool, skinMat, cloakMat, 0.62);
 
-  if (variant % 3 === 0) {
-    const helm = new THREE.Mesh(
-      new THREE.SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
-      mats.steel,
-    );
-    helm.position.y = 0.63;
+  if (isLittleKnight) {
+    // Stylized Little Knight: polished steel chestplate, shoulder pauldrons, visored helm, blue plume, back buckler
+    const plate = new THREE.Mesh(createBeveledBoxGeometry(0.35, 0.32, 0.27, 0.018), mats.steel);
+    plate.position.set(0, 0.28, 0.02);
+    plate.castShadow = true;
+    body.add(plate);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.22, 0.02), mats.brass);
+    crossV.position.set(0, 0.29, 0.16);
+    body.add(crossV);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.02), mats.brass);
+    crossH.position.set(0, 0.32, 0.16);
+    body.add(crossH);
+    [-0.22, 0.22].forEach((px) => {
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), mats.steel);
+      pauldron.position.set(px, 0.46, 0);
+      pauldron.castShadow = true;
+      body.add(pauldron);
+    });
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 10), mats.steel);
+    helm.position.y = 0.635;
     helm.castShadow = true;
     body.add(helm);
-    const helmRim = new THREE.Mesh(new THREE.CylinderGeometry(0.174, 0.174, 0.032, 12), mats.forgedIron);
-    helmRim.position.y = 0.645;
-    body.add(helmRim);
-    const nasal = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.085, 0.026), mats.steel);
-    nasal.position.set(0, 0.615, 0.165);
-    body.add(nasal);
-  } else if (variant % 3 === 1) {
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 12), hatMat);
-    brim.position.y = 0.72;
-    brim.castShadow = true;
-    body.add(brim);
-    const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.156, 0.16, 0.035, 10), mats.brass);
-    hatBand.position.y = 0.75;
-    body.add(hatBand);
-    const crown = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.22, 10), hatMat);
-    crown.position.y = 0.83;
-    crown.castShadow = true;
-    body.add(crown);
+    const visorSlit = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.052, 0.08), mats.forgedIron);
+    visorSlit.position.set(0, 0.635, 0.155);
+    body.add(visorSlit);
+    const miniPlume = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.048, 0.16, 4, 8),
+      new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.55 }),
+    );
+    miniPlume.rotation.x = Math.PI / 2;
+    miniPlume.position.set(0, 0.84, -0.02);
+    miniPlume.castShadow = true;
+    body.add(miniPlume);
+    const buckler = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.19, 0.05, 12), mats.wood);
+    buckler.rotation.x = Math.PI / 2;
+    buckler.position.set(0, 0.29, -0.21);
+    buckler.castShadow = true;
+    body.add(buckler);
+    const bucklerRim = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.022, 6, 14), mats.brass);
+    bucklerRim.position.set(0, 0.29, -0.225);
+    body.add(bucklerRim);
+    // Compact slim adorable Mini-Knight silhouette
+    group.scale.set(0.8, 1.04, 0.8);
+  } else if (isGreenGoblin) {
+    // Stylized Green Goblin: long pointed green ears, glowing amber eyes, mischievous grin, ragged scarf
+    const goblinEarGeo = new THREE.ConeGeometry(0.055, 0.24, 6);
+    const leftEar = new THREE.Mesh(goblinEarGeo, skinMat);
+    leftEar.position.set(-0.22, 0.65, -0.01);
+    leftEar.rotation.z = 1.25;
+    leftEar.castShadow = true;
+    body.add(leftEar);
+    const rightEar = new THREE.Mesh(goblinEarGeo, skinMat);
+    rightEar.position.set(0.22, 0.65, -0.01);
+    rightEar.rotation.z = -1.25;
+    rightEar.castShadow = true;
+    body.add(rightEar);
+
+    const goblinNose = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.12, 6), skinMat);
+    goblinNose.rotation.x = Math.PI / 2;
+    goblinNose.position.set(0, 0.61, 0.19);
+    body.add(goblinNose);
+
+    const goblinEyeMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      emissive: 0xca8a04,
+      emissiveIntensity: 0.45,
+      roughness: 0.3,
+    });
+    for (const ex of [-0.06, 0.06]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), goblinEyeMat);
+      eye.position.set(ex, 0.65, 0.145);
+      body.add(eye);
+    }
+    const grin = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.028, 0.025),
+      new THREE.MeshStandardMaterial({ color: 0xfff7e6, roughness: 0.4 }),
+    );
+    grin.position.set(0, 0.555, 0.155);
+    body.add(grin);
+
+    const tatteredScarf = new THREE.Mesh(
+      new THREE.TorusGeometry(0.17, 0.045, 6, 12),
+      new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.8 }),
+    );
+    tatteredScarf.rotation.x = Math.PI / 2;
+    tatteredScarf.position.y = 0.46;
+    body.add(tatteredScarf);
+
+    // Nimble shorter slim Mini-Goblin proportions
+    group.scale.set(0.78, 0.96, 0.78);
   } else {
-    const hood = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.26, 8), cloakMat);
-    hood.position.set(0, 0.73, -0.02);
-    hood.rotation.x = -0.25;
-    hood.castShadow = true;
-    body.add(hood);
-    const clasp = new THREE.Mesh(pool.rivet, mats.brass);
-    clasp.scale.setScalar(2.1);
-    clasp.position.set(0, 0.45, 0.195);
-    body.add(clasp);
+    const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.36, 0.1), cloakMat);
+    cloak.position.set(0, 0.28, -0.15);
+    cloak.rotation.x = 0.15;
+    cloak.castShadow = true;
+    body.add(cloak);
+    attachFacialDetails(body, pool, skinMat, cloakMat, 0.62);
+
+    if (variant % 3 === 0) {
+      const helm = new THREE.Mesh(
+        new THREE.SphereGeometry(0.17, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+        mats.steel,
+      );
+      helm.position.y = 0.63;
+      helm.castShadow = true;
+      body.add(helm);
+      const helmRim = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.174, 0.174, 0.032, 12),
+        mats.forgedIron,
+      );
+      helmRim.position.y = 0.645;
+      body.add(helmRim);
+      const nasal = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.085, 0.026), mats.steel);
+      nasal.position.set(0, 0.615, 0.165);
+      body.add(nasal);
+    } else if (variant % 3 === 1) {
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.03, 12), hatMat);
+      brim.position.y = 0.72;
+      brim.castShadow = true;
+      body.add(brim);
+      const hatBand = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.156, 0.16, 0.035, 10),
+        mats.brass,
+      );
+      hatBand.position.y = 0.75;
+      body.add(hatBand);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.22, 10), hatMat);
+      crown.position.y = 0.83;
+      crown.castShadow = true;
+      body.add(crown);
+    } else {
+      const hood = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.26, 8), cloakMat);
+      hood.position.set(0, 0.73, -0.02);
+      hood.rotation.x = -0.25;
+      hood.castShadow = true;
+      body.add(hood);
+      const clasp = new THREE.Mesh(pool.rivet, mats.brass);
+      clasp.scale.setScalar(2.1);
+      clasp.position.set(0, 0.45, 0.195);
+      body.add(clasp);
+    }
   }
 
   const leftArm = new THREE.Group();
   leftArm.position.set(-0.24, 0.42, 0);
-  attachArmDetails(leftArm, pool, tunicMat, mats.leather, skinMat);
+  attachArmDetails(
+    leftArm,
+    pool,
+    isLittleKnight ? mats.steel : tunicMat,
+    mats.leather,
+    isLittleKnight ? mats.forgedIron : skinMat,
+  );
   body.add(leftArm);
 
   const rightArm = new THREE.Group();
   rightArm.position.set(0.24, 0.42, 0);
-  attachArmDetails(rightArm, pool, tunicMat, mats.leather, skinMat);
+  attachArmDetails(
+    rightArm,
+    pool,
+    isLittleKnight ? mats.steel : tunicMat,
+    mats.leather,
+    isLittleKnight ? mats.forgedIron : skinMat,
+  );
   body.add(rightArm);
 
   const carryMount = new THREE.Group();
-  carryMount.position.set(0.26, 0.25, 0.22);
-  carryMount.rotation.x = Math.PI * 0.15;
-  carryMount.scale.setScalar(0.72);
+  carryMount.position.set(0.22, 0.28, 0.24);
+  carryMount.rotation.set(0, 0, 0);
+  carryMount.scale.setScalar(0.76);
   body.add(carryMount);
 
   const badgeCanvas = document.createElement('canvas');
@@ -364,9 +504,14 @@ export function createCustomerCharacter(variant: number, mats: ShopMaterials): C
     side: THREE.DoubleSide,
   });
   const badgePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.42), badgeMat);
-  badgePlane.position.y = 1.54;
+  badgePlane.position.y = isGreenGoblin ? 1.46 : 1.5;
   badgePlane.visible = false;
   group.add(badgePlane);
+
+  if (!isLittleKnight && !isGreenGoblin) {
+    // Unified slim Mini-Arcade proportions for all villagers & nobles
+    group.scale.set(0.82, 1.14, 0.82);
+  }
 
   return {
     group,
@@ -391,25 +536,6 @@ export function createGoldenCustomerCharacter(mats: ShopMaterials): CharacterRig
   shadow.position.y = 0.052;
   shadow.renderOrder = 3;
   group.add(shadow);
-
-  // Subtle glowing golden aura ring on floor so player spots the VIP immediately
-  const auraRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.44, 0.58, 24),
-    new THREE.MeshBasicMaterial({
-      color: 0xffd54f,
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -6,
-      polygonOffsetUnits: -6,
-    }),
-  );
-  auraRing.rotation.x = -Math.PI / 2;
-  auraRing.position.y = 0.054;
-  auraRing.renderOrder = 4;
-  group.add(auraRing);
 
   const royalCrimson = createTintedFabricMaterial(mats, 0x9e1f2c, 0.74, 0.08);
   const velvetCloak = createTintedFabricMaterial(mats, 0x5c111b, 0.84, 0.05);
@@ -508,9 +634,9 @@ export function createGoldenCustomerCharacter(mats: ShopMaterials): CharacterRig
   body.add(rightArm);
 
   const carryMount = new THREE.Group();
-  carryMount.position.set(0.26, 0.25, 0.22);
-  carryMount.rotation.x = Math.PI * 0.15;
-  carryMount.scale.setScalar(0.72);
+  carryMount.position.set(0.22, 0.28, 0.24);
+  carryMount.rotation.set(0, 0, 0);
+  carryMount.scale.setScalar(0.76);
   body.add(carryMount);
 
   const badgeCanvas = document.createElement('canvas');
@@ -525,9 +651,64 @@ export function createGoldenCustomerCharacter(mats: ShopMaterials): CharacterRig
     side: THREE.DoubleSide,
   });
   const badgePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.44), badgeMat);
-  badgePlane.position.y = 1.66;
+  badgePlane.position.y = 1.88;
   badgePlane.visible = false;
   group.add(badgePlane);
+
+  // Shimmering Matte-Gold VIP Ground Aura Ring
+  const groundRing = new THREE.Group();
+  groundRing.position.y = 0.042;
+  const vipInnerRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.46, 0.58, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0xe0b354,
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  vipInnerRing.rotation.x = -Math.PI / 2;
+  groundRing.add(vipInnerRing);
+  const vipOuterGlow = new THREE.Mesh(
+    new THREE.RingGeometry(0.58, 0.8, 32),
+    new THREE.MeshBasicMaterial({
+      color: 0xc99636,
+      transparent: true,
+      opacity: 0.36,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  vipOuterGlow.rotation.x = -Math.PI / 2;
+  groundRing.add(vipOuterGlow);
+  group.add(groundRing);
+
+  // Floating Animated Golden Crown above VIP King's head
+  const floatingCrown = new THREE.Group();
+  floatingCrown.position.y = 1.46;
+  const floatCrownMat = new THREE.MeshStandardMaterial({
+    color: 0xe0b354,
+    emissive: 0xa16207,
+    emissiveIntensity: 0.42,
+    roughness: 0.28,
+    metalness: 0.82,
+  });
+  const fcBand = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.1, 14), floatCrownMat);
+  floatingCrown.add(fcBand);
+  for (let p = 0; p < 5; p++) {
+    const a = (p * Math.PI * 2) / 5;
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.15, 4), floatCrownMat);
+    spike.position.set(Math.cos(a) * 0.145, 0.1, Math.sin(a) * 0.145);
+    floatingCrown.add(spike);
+    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), mats.ruby);
+    orb.position.set(Math.cos(a) * 0.145, 0.18, Math.sin(a) * 0.145);
+    floatingCrown.add(orb);
+  }
+  group.add(floatingCrown);
+
+  // Slim tall Royal VIP silhouette
+  group.scale.set(0.86, 1.2, 0.86);
 
   return {
     group,
@@ -540,6 +721,8 @@ export function createGoldenCustomerCharacter(mats: ShopMaterials): CharacterRig
     badgePlane,
     badgeCanvas,
     badgeTexture,
+    groundRing,
+    floatingCrown,
   };
 }
 
@@ -555,26 +738,6 @@ export function createSpecialCustomerCharacter(
   shadow.position.y = 0.052;
   shadow.renderOrder = 3;
   group.add(shadow);
-
-  const ringColor =
-    archetype === 'merchant' ? 0x67d48b : archetype === 'traveler' ? 0x73b7ff : 0xf08556;
-  const specialRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.4, 0.5, 22),
-    new THREE.MeshBasicMaterial({
-      color: ringColor,
-      transparent: true,
-      opacity: 0.78,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -6,
-      polygonOffsetUnits: -6,
-    }),
-  );
-  specialRing.rotation.x = -Math.PI / 2;
-  specialRing.position.y = 0.054;
-  specialRing.renderOrder = 4;
-  group.add(specialRing);
 
   const tunicHex =
     archetype === 'merchant' ? 0x2d6a4f : archetype === 'traveler' ? 0x2c4268 : 0x8f2c22;
@@ -724,9 +887,9 @@ export function createSpecialCustomerCharacter(
   body.add(rightArm);
 
   const carryMount = new THREE.Group();
-  carryMount.position.set(0.26, 0.25, 0.22);
-  carryMount.rotation.x = Math.PI * 0.15;
-  carryMount.scale.setScalar(0.72);
+  carryMount.position.set(0.22, 0.28, 0.24);
+  carryMount.rotation.set(0, 0, 0);
+  carryMount.scale.setScalar(0.76);
   body.add(carryMount);
 
   const badgeCanvas = document.createElement('canvas');
@@ -744,6 +907,8 @@ export function createSpecialCustomerCharacter(
   badgePlane.position.y = 1.62;
   badgePlane.visible = false;
   group.add(badgePlane);
+
+  group.scale.set(0.83, 1.15, 0.83);
 
   return {
     group,
@@ -767,6 +932,12 @@ export interface StaffRig {
   rightArm: THREE.Group;
   body: THREE.Group;
   carryMount: THREE.Group;
+  glbModelKey?: CharacterGlbId;
+  glbRoot?: THREE.Group;
+  mixer?: THREE.AnimationMixer;
+  glbActions?: Partial<Record<CharacterGlbClipName, THREE.AnimationAction>>;
+  activeGlbClip?: CharacterGlbClipName;
+  groundRing?: THREE.Group;
 }
 
 export interface BlacksmithBayRig {
@@ -827,6 +998,12 @@ export interface ShopWorldRefs {
   };
   tier2WoodClearanceRack: THREE.Group;
   tier3ClearanceRack: THREE.Group;
+  t1Counter: THREE.Group;
+  t1SwordRackGroup: THREE.Group;
+  t1DaggerRackGroup: THREE.Group;
+  t1ForgeOutputBenchGroup: THREE.Group;
+  orderBoardGroup: THREE.Group;
+  orderCollectionGroup: THREE.Group;
   registerGroup: THREE.Group;
   registerTiers: THREE.Group[];
   officeDoorBarrier: THREE.Group;
@@ -837,9 +1014,16 @@ export interface ShopWorldRefs {
   playerRig: StaffRig;
   staffRigs: {
     cashier: StaffRig;
+    cashier2: StaffRig;
     producer: StaffRig;
     stocker: StaffRig;
+    employee4: StaffRig;
+    employee5: StaffRig;
+    treasurer: StaffRig;
+    armyCashier: StaffRig;
   };
+  hall2DividingWallGroup: THREE.Group;
+  hall2PreExpansionProps: THREE.Group;
   interactables: THREE.Object3D[];
 }
 
@@ -856,648 +1040,987 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   const interactables: THREE.Object3D[] = [];
 
   // 1. Living Medieval Village Surroundings
-  buildMedievalVillageSurroundings(root, mats);
+  const { hall2PreExpansionProps } = buildMedievalVillageSurroundings(root, mats);
 
-  // 2. Shared Architectural Groups for Tier 1 (Wooden Shop) vs Tier 2 (Ornate Stone Shop)
+  // 2. Unified Store Architecture Shell (+20% physical 3D area expansion)
   const tier1Group = new THREE.Group();
+  tier1Group.scale.set(1.2, 1, 1.2);
   const tier2Group = new THREE.Group();
   tier2Group.visible = false;
   root.add(tier1Group);
   root.add(tier2Group);
 
   // =========================================================================
-  // TIER 1: THE OLD, COZY WOODEN SHOP (تطوير واقعية الخشب والأرضيات والأعمدة والتوصيلات)
+  // PHASE 3 STEP 1A: CLEAN "PIZZA READY" CARTOON TYCOON SHOP INTERIOR
+  // Clean Bright Warm-Cream Tile Floor, Sleek Rounded Muted Zones with Subtle
+  // Bronze/Gold Trim & Soft Interaction Outlines, Warm Ivory/Sandstone Walls
   // =========================================================================
-  const woodFloorMesh = new THREE.Mesh(new THREE.BoxGeometry(17.2, 0.1, 17.0), mats.woodSubfloor);
-  woodFloorMesh.position.set(-0.9, -0.05, -1.0);
-  woodFloorMesh.receiveShadow = true;
-  tier1Group.add(woodFloorMesh);
+  const createCartoonTileFloorTexture = (repeatX: number, repeatY: number): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      // Smooth matte warm beige base (no stone noise, no glare for long play sessions)
+      ctx.fillStyle = '#c8b699';
+      ctx.fillRect(0, 0, 512, 512);
 
-  const t1TrafficZones: WoodFloorTrafficZone[] = [
-    { x: 0, z: 5.5, rx: 1.85, rz: 2.2, patinaShift: -0.14 },       // Entrance threshold wear
-    { x: -2.2, z: 0.8, rx: 2.8, rz: 4.5, patinaShift: -0.09 },      // Main shop browsing hall
-    { x: -5.4, z: 0.5, rx: 1.75, rz: 4.3, patinaShift: -0.12 },     // Display rack aisle
-    { x: 3.3, z: 4.0, rx: 1.55, rz: 2.25, patinaShift: -0.13 },     // Checkout queue wear
-    { x: -6.7, z: -6.7, rx: 2.25, rz: 1.95, patinaShift: 0.11 },    // Carpentry bay sawdust scuff
-    { x: 5.05, z: -6.3, rx: 1.6, rz: 1.65, patinaShift: -0.08 },    // Output bench foot traffic
-  ];
+      const tilePalette = ['#d5c4a8', '#d2c0a3', '#d4c3a6', '#d6c6aa'];
+      const cell = 256;
+      const seam = 3;
+      for (let gx = 0; gx < 2; gx++) {
+        for (let gy = 0; gy < 2; gy++) {
+          const x = gx * cell + seam * 0.5;
+          const y = gy * cell + seam * 0.5;
+          const w = cell - seam;
+          const h = cell - seam;
+          ctx.fillStyle = tilePalette[gx * 2 + gy];
+          ctx.beginPath();
+          ctx.roundRect(x, y, w, h, 6);
+          ctx.fill();
+        }
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.anisotropy = 4;
+    return tex;
+  };
 
-  buildWoodFloorPlanks(
-    tier1Group,
-    { minX: -9.38, maxX: 7.45, minZ: -9.38, maxZ: 7.26 },
-    mats.realWoodPlank,
-    {
-      seed: 1414,
-      y: 0.001,
-      thickness: 0.028,
-      plankWidth: 0.28,
-      plankLength: 2.25,
-      gap: 0.015,
-      along: 'z',
-      palette: OLD_FLOOR_PALETTE,
-      trafficZones: t1TrafficZones,
-      receiveShadow: true,
-    },
+  const createCartoonWallMasonryTexture = (repeatX: number, repeatY: number): THREE.CanvasTexture => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      // Soft warm cream mortar lines
+      ctx.fillStyle = '#ddd1bc';
+      ctx.fillRect(0, 0, 512, 512);
+
+      const rows = 4;
+      const cols = 2;
+      const rowH = 512 / rows;
+      const colW = 512 / cols;
+      const stoneTones = ['#f7efe0', '#f3e9d6', '#f5ecdb', '#efe3cc', '#f8f1e3', '#f2e7d3'];
+      const gap = 4;
+
+      for (let r = 0; r < rows; r++) {
+        const offsetX = (r % 2) * (colW * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          const bx = c * colW + offsetX + gap * 0.5;
+          const by = r * rowH + gap * 0.5;
+          const bw = colW - gap;
+          const bh = rowH - gap;
+          const tone = stoneTones[(r * 3 + (c + 2)) % stoneTones.length];
+          ctx.fillStyle = tone;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, bw, bh, 7);
+          ctx.fill();
+
+          // Subtle top warm highlight on each sandstone ashlar block
+          ctx.fillStyle = 'rgba(255, 253, 248, 0.35)';
+          ctx.fillRect(bx + 6, by + 3, bw - 12, 5);
+        }
+      }
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.anisotropy = 8;
+    return tex;
+  };
+
+  // Rounded-corner floor geometry helpers (zero harsh boxy corners!)
+  const makeRoundedRectShape = (w: number, d: number, radius: number): THREE.Shape => {
+    const hw = w * 0.5;
+    const hd = d * 0.5;
+    const r = Math.min(radius, hw * 0.9, hd * 0.9);
+    const s = new THREE.Shape();
+    s.moveTo(-hw + r, -hd);
+    s.lineTo(hw - r, -hd);
+    s.quadraticCurveTo(hw, -hd, hw, -hd + r);
+    s.lineTo(hw, hd - r);
+    s.quadraticCurveTo(hw, hd, hw - r, hd);
+    s.lineTo(-hw + r, hd);
+    s.quadraticCurveTo(-hw, hd, -hw, hd - r);
+    s.lineTo(-hw, -hd + r);
+    s.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
+    return s;
+  };
+
+  const createRoundedZoneFloorMat = (
+    w: number,
+    d: number,
+    radius: number,
+    mat: THREE.Material,
+  ): THREE.Mesh => {
+    const geo = new THREE.ShapeGeometry(makeRoundedRectShape(w, d, radius), 8);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    return mesh;
+  };
+
+  const createRoundedOutlineBand = (
+    w: number,
+    d: number,
+    radius: number,
+    thickness: number,
+    mat: THREE.Material,
+  ): THREE.Mesh => {
+    const outer = makeRoundedRectShape(w, d, radius);
+    const iw = Math.max(0.1, w - thickness * 2);
+    const id = Math.max(0.1, d - thickness * 2);
+    const ir = Math.max(0.04, radius - thickness);
+    const hole = makeRoundedRectShape(iw, id, ir);
+    outer.holes.push(hole);
+    const geo = new THREE.ShapeGeometry(outer, 8);
+    geo.rotateX(-Math.PI / 2);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    return mesh;
+  };
+
+  const sandstoneSubfloorMat = new THREE.MeshStandardMaterial({
+    color: 0xcfbb9c,
+    roughness: 0.93,
+    metalness: 0.0,
+  });
+  const hallSubfloorMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(19.9, 0.1, 20.7),
+    sandstoneSubfloorMat,
   );
+  hallSubfloorMesh.position.set(-1.175, -0.05, -2.775);
+  hallSubfloorMesh.receiveShadow = true;
+  tier1Group.add(hallSubfloorMesh);
 
-  // Grounded floor-to-wall contact AO strips along all 6 Tier 1 wall edges
-  addContactAoStrip(tier1Group, -9.2, 0.035, -1.0, 16.9, 0.58, Math.PI / 2, 0.52);
-  addContactAoStrip(tier1Group, -0.9, 0.035, -9.2, 16.95, 0.58, 0, 0.52);
-  addContactAoStrip(tier1Group, 7.28, 0.035, -5.5, 8.15, 0.54, Math.PI / 2, 0.48);
-  addContactAoStrip(tier1Group, 7.28, 0.035, 4.05, 6.85, 0.48, Math.PI / 2, 0.44);
-  addContactAoStrip(tier1Group, -5.58, 0.035, 7.08, 8.0, 0.48, 0, 0.44);
-  addContactAoStrip(tier1Group, 4.6, 0.035, 7.08, 6.1, 0.48, 0, 0.44);
+  // Smooth matte warm beige shop floor (eye-comfortable, roughness 0.93, zero metalness)
+  const cartoonTileFloorMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: createCartoonTileFloorTexture(6.0, 6.38),
+    roughness: 0.93,
+    metalness: 0.0,
+  });
+  const mainShopTileFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(19.65, 20.45),
+    cartoonTileFloorMat,
+  );
+  mainShopTileFloor.rotation.x = -Math.PI / 2;
+  mainShopTileFloor.position.set(-1.175, 0.008, -2.775);
+  mainShopTileFloor.receiveShadow = true;
+  tier1Group.add(mainShopTileFloor);
 
-  // Mobile-friendly vertical interior corner crevice AO for Tier 1 Wood shop
-  addCornerCreviceAo(tier1Group, -9.16, 1.8, -9.16, 3.55, 0.84, Math.PI / 4, 0.34);
-  addCornerCreviceAo(tier1Group, 7.22, 1.45, -9.16, 2.8, 0.78, -Math.PI / 4, 0.32);
-  addCornerCreviceAo(tier1Group, -9.16, 0.54, 7.02, 0.94, 0.68, (3 * Math.PI) / 4, 0.28);
-  addCornerCreviceAo(tier1Group, 7.22, 0.54, 7.02, 0.94, 0.68, -(3 * Math.PI) / 4, 0.28);
-
-  // Centered rustic woven runner resting cleanly atop continuous oak floorboards
-  addContactAoStrip(tier1Group, 0, 0.034, 4.1, 2.24, 6.02, 0, 0.34);
-  const t1RunnerTrim = new THREE.Mesh(new THREE.BoxGeometry(1.96, 0.014, 5.78), mats.darkWood);
-  t1RunnerTrim.position.set(0, 0.036, 4.1);
-  t1RunnerTrim.receiveShadow = true;
-  tier1Group.add(t1RunnerTrim);
-  const t1Runner = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.018, 5.46), mats.rug);
-  t1Runner.position.set(0, 0.043, 4.1);
-  t1Runner.receiveShadow = true;
-  tier1Group.add(t1Runner);
-  [1.24, 6.96].forEach((rz) => {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.022, 0.08), mats.darkWood);
-    bar.position.set(0, 0.044, rz);
-    bar.receiveShadow = true;
-    tier1Group.add(bar);
+  // Cohesive muted Premium Cartoon Tycoon zone materials (no harsh solid white!)
+  const royalNavyMat = new THREE.MeshStandardMaterial({
+    color: 0x2c4566,
+    roughness: 0.68,
+    metalness: 0.05,
+  });
+  const mutedCrimsonZoneMat = new THREE.MeshStandardMaterial({
+    color: 0xa24046,
+    roughness: 0.72,
+    metalness: 0.03,
+  });
+  const emeraldZoneMat = new THREE.MeshStandardMaterial({
+    color: 0x2e6f56,
+    roughness: 0.68,
+    metalness: 0.04,
+  });
+  const warmSlateZoneMat = new THREE.MeshStandardMaterial({
+    color: 0x586675,
+    roughness: 0.7,
+    metalness: 0.1,
+  });
+  const warmSandstoneZoneMat = new THREE.MeshStandardMaterial({
+    color: 0xe7d8be,
+    roughness: 0.72,
+    metalness: 0.02,
+  });
+  const thinBronzeTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xc9a054,
+    roughness: 0.36,
+    metalness: 0.62,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const softInteractionGlowMat = new THREE.MeshBasicMaterial({
+    color: 0x5eead4,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const warmGoldGlowMat = new THREE.MeshBasicMaterial({
+    color: 0xfbd36d,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
 
-  // Weathered timber walls backed by dark sub-frame + 3D beveled horizontal & vertical wood planks
-  const t1LeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.38, 3.35, 17.2), mats.woodSubfloor);
-  t1LeftWall.position.set(-9.6, 1.675, -1.0);
+  // Warm ivory/sandstone wall materials + light warm oak secondary wood trim
+  const ivoryWallCoreMat = new THREE.MeshStandardMaterial({
+    color: 0xf4ead8,
+    roughness: 0.76,
+    metalness: 0.02,
+  });
+  const ivoryStonePillarMat = new THREE.MeshStandardMaterial({
+    color: 0xf7efe1,
+    roughness: 0.7,
+    metalness: 0.03,
+  });
+  const sandstonePlinthMat = new THREE.MeshStandardMaterial({
+    color: 0xe6d7bc,
+    roughness: 0.74,
+    metalness: 0.02,
+  });
+  const lightOakTrimMat = new THREE.MeshStandardMaterial({
+    color: 0xbc8850,
+    roughness: 0.64,
+    metalness: 0.04,
+  });
+
+  const makeWallMasonryMat = (repX: number, repY: number) =>
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: createCartoonWallMasonryTexture(repX, repY),
+      roughness: 0.78,
+      metalness: 0.02,
+    });
+  const wallMasonryLongMat = makeWallMasonryMat(6.0, 1.45);
+  const wallMasonryShortMat = makeWallMasonryMat(3.0, 1.25);
+  const wallMasonryLowMat = makeWallMasonryMat(3.0, 0.42);
+
+  // 2. Sleek Rounded-Corner Functional Zone Mats (Expanded Hall 1 + Clear Production vs Showroom Separation)
+  // 2A. Unified Back Production Line Floor Zone (Local Z in [-12.70, -6.55] => World Z in [-15.24, -7.86])
+  const prodLineFloorMat = new THREE.MeshStandardMaterial({
+    color: 0xc5b293,
+    roughness: 0.93,
+    metalness: 0.0,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
+  const hall1ProdStrip = new THREE.Mesh(new THREE.PlaneGeometry(19.25, 6.12), prodLineFloorMat);
+  hall1ProdStrip.rotation.x = -Math.PI / 2;
+  hall1ProdStrip.position.set(-1.175, 0.015, -9.62);
+  hall1ProdStrip.receiveShadow = true;
+  tier1Group.add(hall1ProdStrip);
+
+  // Crisp subtle bronze architectural divider line separating Back Production Zone from Front Showroom Aisle
+  const hall1ProdDivider = new THREE.Mesh(
+    new THREE.BoxGeometry(19.25, 0.014, 0.11),
+    thinBronzeTrimMat,
+  );
+  hall1ProdDivider.position.set(-1.175, 0.02, -6.56);
+  hall1ProdDivider.receiveShadow = true;
+  tier1Group.add(hall1ProdDivider);
+
+  // Subtle manufacturing pad accent beneath Wooden Sword Factory (#1 at local x = -6.85)
+  const mfgZoneCenter = { x: -6.85, z: -9.62, w: 4.1, d: 5.25 };
+  const mfgBase = createRoundedZoneFloorMat(mfgZoneCenter.w, mfgZoneCenter.d, 0.42, warmSlateZoneMat);
+  mfgBase.position.set(mfgZoneCenter.x, 0.019, mfgZoneCenter.z);
+  tier1Group.add(mfgBase);
+
+  const mfgRim = createRoundedOutlineBand(
+    mfgZoneCenter.w + 0.08,
+    mfgZoneCenter.d + 0.08,
+    0.45,
+    0.06,
+    thinBronzeTrimMat,
+  );
+  mfgRim.position.set(mfgZoneCenter.x, 0.024, mfgZoneCenter.z);
+  tier1Group.add(mfgRim);
+
+  // Soft glowing standing pad outline right at the Factory Weapon Collection Platform pickup spot
+  const factoryStandGlow = createRoundedOutlineBand(2.05, 1.05, 0.24, 0.075, softInteractionGlowMat);
+  factoryStandGlow.position.set(-6.85, 0.029, -6.92);
+  tier1Group.add(factoryStandGlow);
+
+  // 2B. Weapon Display & Browsing Zone (Front-Left around Sword Display Rack)
+  const dispZone = { x: -6.85, z: 2.25, w: 3.65, d: 4.15 };
+  const dispNavyZone = createRoundedZoneFloorMat(dispZone.w, dispZone.d, 0.45, royalNavyMat);
+  dispNavyZone.position.set(dispZone.x, 0.018, dispZone.z);
+  tier1Group.add(dispNavyZone);
+
+  const dispBronzeRim = createRoundedOutlineBand(
+    dispZone.w + 0.08,
+    dispZone.d + 0.08,
+    0.48,
+    0.065,
+    thinBronzeTrimMat,
+  );
+  dispBronzeRim.position.set(dispZone.x, 0.024, dispZone.z);
+  tier1Group.add(dispBronzeRim);
+
+  // Sleek rounded muted crimson browsing carpet in front of the Sword Display Rack
+  const dispCarpet = createRoundedZoneFloorMat(1.5, 2.85, 0.3, mutedCrimsonZoneMat);
+  dispCarpet.position.set(-5.85, 0.026, 2.25);
+  tier1Group.add(dispCarpet);
+
+  const dispCarpetTrim = createRoundedOutlineBand(1.56, 2.91, 0.32, 0.05, thinBronzeTrimMat);
+  dispCarpetTrim.position.set(-5.85, 0.031, 2.25);
+  tier1Group.add(dispCarpetTrim);
+
+  // Subtle golden interaction outline where player/workers restock the Display Rack
+  const rackStandGlow = createRoundedOutlineBand(1.3, 2.5, 0.26, 0.06, warmGoldGlowMat);
+  rackStandGlow.position.set(-5.85, 0.035, 2.25);
+  tier1Group.add(rackStandGlow);
+
+  // 2C. Cashier & Selling Zone Floor Section (Front-Right)
+  const cashZone = { x: 4.35, z: 3.45, w: 5.5, d: 4.15 };
+  const cashEmeraldBase = createRoundedZoneFloorMat(cashZone.w, cashZone.d, 0.45, emeraldZoneMat);
+  cashEmeraldBase.position.set(cashZone.x, 0.018, cashZone.z);
+  tier1Group.add(cashEmeraldBase);
+
+  const cashBronzeRim = createRoundedOutlineBand(
+    cashZone.w + 0.08,
+    cashZone.d + 0.08,
+    0.48,
+    0.065,
+    thinBronzeTrimMat,
+  );
+  cashBronzeRim.position.set(cashZone.x, 0.024, cashZone.z);
+  tier1Group.add(cashBronzeRim);
+
+  // Subtle rounded customer queue stepping markers cleanly inside the Checkout zone
+  [0, 1, 2].forEach((qIdx) => {
+    const qx = 3.79 - qIdx * 0.83;
+    const qTile = createRoundedZoneFloorMat(
+      0.58,
+      0.56,
+      0.15,
+      qIdx === 0 ? warmSandstoneZoneMat : royalNavyMat,
+    );
+    qTile.position.set(qx, 0.027, 3.33);
+    tier1Group.add(qTile);
+
+    const qRim = createRoundedOutlineBand(
+      0.62,
+      0.6,
+      0.17,
+      0.04,
+      qIdx === 0 ? warmGoldGlowMat : thinBronzeTrimMat,
+    );
+    qRim.position.set(qx, 0.032, 3.33);
+    tier1Group.add(qRim);
+  });
+
+  // Soft glowing cashier standing outline behind the counter
+  const cashierStandGlow = createRoundedOutlineBand(0.95, 1.45, 0.24, 0.06, softInteractionGlowMat);
+  cashierStandGlow.position.set(6.2, 0.029, 3.25);
+  tier1Group.add(cashierStandGlow);
+
+  // 2D. Entrance Promenade Rounded Welcome Runner
+  const t1Runner = createRoundedZoneFloorMat(1.88, 5.45, 0.34, mutedCrimsonZoneMat);
+  t1Runner.position.set(0, 0.022, 4.1);
+  tier1Group.add(t1Runner);
+
+  const t1RunnerNavyRim = createRoundedOutlineBand(2.04, 5.61, 0.38, 0.08, royalNavyMat);
+  t1RunnerNavyRim.position.set(0, 0.025, 4.1);
+  tier1Group.add(t1RunnerNavyRim);
+
+  const t1RunnerGoldLine = createRoundedOutlineBand(1.74, 5.3, 0.28, 0.045, thinBronzeTrimMat);
+  t1RunnerGoldLine.position.set(0, 0.029, 4.1);
+  tier1Group.add(t1RunnerGoldLine);
+
+  // Removable West Dividing Wall Group (opens smoothly when Hall 2 Royal Wing is built)
+  const hall2DividingWallGroup = new THREE.Group();
+  hall2DividingWallGroup.name = 'hall2_dividing_wall';
+  hall2DividingWallGroup.userData.dynamic = true;
+  tier1Group.add(hall2DividingWallGroup);
+
+  // Soft, light floor-to-wall grounding strips (Expanded Hall 1: local Z in [-13.00, +7.45])
+  addContactAoStrip(hall2DividingWallGroup, -10.6, 0.014, -2.775, 20.5, 0.44, Math.PI / 2, 0.14);
+  addContactAoStrip(tier1Group, -1.175, 0.014, -12.62, 19.65, 0.44, 0, 0.14);
+  addContactAoStrip(tier1Group, 8.28, 0.014, -7.2, 11.5, 0.4, Math.PI / 2, 0.13);
+  addContactAoStrip(tier1Group, 8.28, 0.014, 4.05, 6.85, 0.36, Math.PI / 2, 0.12);
+  addContactAoStrip(tier1Group, -6.3, 0.014, 7.08, 9.4, 0.36, 0, 0.12);
+  addContactAoStrip(tier1Group, 5.1, 0.014, 7.08, 7.1, 0.36, 0, 0.12);
+
+  // 3. Warm Ivory/Sandstone Masonry Walls (Expanded Hall 1: local X in [-11.0, +8.65], Z in [-13.00, +7.45])
+  const t1LeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.38, 3.55, 20.8), wallMasonryLongMat);
+  t1LeftWall.position.set(-11.0, 1.775, -2.775);
   t1LeftWall.castShadow = true;
   t1LeftWall.receiveShadow = true;
-  tier1Group.add(t1LeftWall);
+  hall2DividingWallGroup.add(t1LeftWall);
 
-  const t1BackWall = new THREE.Mesh(new THREE.BoxGeometry(17.6, 3.35, 0.38), mats.woodSubfloor);
-  t1BackWall.position.set(-0.9, 1.675, -9.58);
+  const t1BackWall = new THREE.Mesh(new THREE.BoxGeometry(20.1, 3.55, 0.38), wallMasonryLongMat);
+  t1BackWall.position.set(-1.175, 1.775, -13.0);
   t1BackWall.castShadow = true;
   t1BackWall.receiveShadow = true;
   tier1Group.add(t1BackWall);
 
-  const t1RightBack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 2.8, 8.2), mats.woodSubfloor);
-  t1RightBack.position.set(7.65, 1.4, -5.5);
+  const t1RightBack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 2.9, 11.65), wallMasonryShortMat);
+  t1RightBack.position.set(8.65, 1.45, -7.2);
   t1RightBack.castShadow = true;
   t1RightBack.receiveShadow = true;
   tier1Group.add(t1RightBack);
 
-  const t1RightFront = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.92, 6.9), mats.woodSubfloor);
-  t1RightFront.position.set(7.65, 0.46, 4.05);
+  const t1RightFront = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.92, 6.9), wallMasonryLowMat);
+  t1RightFront.position.set(8.65, 0.46, 4.05);
   t1RightFront.castShadow = true;
   t1RightFront.receiveShadow = true;
   tier1Group.add(t1RightFront);
 
-  const t1FrontLeft = new THREE.Mesh(new THREE.BoxGeometry(8.15, 0.92, 0.34), mats.woodSubfloor);
-  t1FrontLeft.position.set(-5.58, 0.46, 7.45);
+  const t1FrontLeft = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.92, 0.34), wallMasonryLowMat);
+  t1FrontLeft.position.set(-6.3, 0.46, 7.45);
   t1FrontLeft.castShadow = true;
   t1FrontLeft.receiveShadow = true;
   tier1Group.add(t1FrontLeft);
 
-  const t1FrontRight = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.92, 0.34), mats.woodSubfloor);
-  t1FrontRight.position.set(4.6, 0.46, 7.45);
+  const t1FrontRight = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.92, 0.34), wallMasonryLowMat);
+  t1FrontRight.position.set(5.1, 0.46, 7.45);
   t1FrontRight.castShadow = true;
   t1FrontRight.receiveShadow = true;
   tier1Group.add(t1FrontRight);
 
-  const t1WallPlanks: WoodPlankPanelSpec[] = [
-    // Left wall inner & outer faces (horizontal rustic clapboard planks)
-    { cx: -9.415, cy: 1.66, cz: -1.0, rotY: Math.PI / 2, width: 17.0, height: 3.28, grainAxis: 'horizontal', plankWidth: 0.26, plankThickness: 0.028, gap: 0.012, staggerJoints: true, palette: OLD_FLOOR_PALETTE },
-    { cx: -9.785, cy: 1.66, cz: -1.0, rotY: -Math.PI / 2, width: 17.0, height: 3.28, grainAxis: 'horizontal', plankWidth: 0.26, plankThickness: 0.028, gap: 0.012, staggerJoints: true, palette: OLD_FLOOR_PALETTE },
-    // Back wall inner face
-    { cx: -0.9, cy: 1.66, cz: -9.395, rotY: 0, width: 17.4, height: 3.28, grainAxis: 'horizontal', plankWidth: 0.26, plankThickness: 0.028, gap: 0.012, staggerJoints: true, palette: OLD_FLOOR_PALETTE },
-    // Right back wall (inner & outer)
-    { cx: 7.485, cy: 1.38, cz: -5.5, rotY: -Math.PI / 2, width: 8.1, height: 2.74, grainAxis: 'horizontal', plankWidth: 0.26, plankThickness: 0.026, gap: 0.012, staggerJoints: true, palette: WARM_WOOD_PALETTE },
-    { cx: 7.815, cy: 1.38, cz: -5.5, rotY: Math.PI / 2, width: 8.1, height: 2.74, grainAxis: 'horizontal', plankWidth: 0.26, plankThickness: 0.026, gap: 0.012, staggerJoints: true, palette: WARM_WOOD_PALETTE },
-    // Right front parapet (inner & outer)
-    { cx: 7.485, cy: 0.45, cz: 4.05, rotY: -Math.PI / 2, width: 6.8, height: 0.88, grainAxis: 'horizontal', plankWidth: 0.22, plankThickness: 0.026, gap: 0.011, staggerJoints: true, wearDarkening: 0.05, palette: WARM_WOOD_PALETTE },
-    { cx: 7.815, cy: 0.45, cz: 4.05, rotY: Math.PI / 2, width: 6.8, height: 0.88, grainAxis: 'horizontal', plankWidth: 0.22, plankThickness: 0.026, gap: 0.011, staggerJoints: true, wearDarkening: 0.05, palette: WARM_WOOD_PALETTE },
-    // Front left & right parapets (inner & outer)
-    { cx: -5.58, cy: 0.45, cz: 7.285, rotY: Math.PI, width: 8.0, height: 0.88, grainAxis: 'horizontal', plankWidth: 0.22, plankThickness: 0.026, gap: 0.011, staggerJoints: true, wearDarkening: 0.05, palette: WARM_WOOD_PALETTE },
-    { cx: -5.58, cy: 0.45, cz: 7.615, rotY: 0, width: 8.0, height: 0.88, grainAxis: 'horizontal', plankWidth: 0.22, plankThickness: 0.026, gap: 0.011, staggerJoints: true, wearDarkening: 0.05, palette: WARM_WOOD_PALETTE },
-    { cx: 4.6, cy: 0.45, cz: 7.285, rotY: Math.PI, width: 6.1, height: 0.88, grainAxis: 'horizontal', plankWidth: 0.22, plankThickness: 0.026, gap: 0.011, staggerJoints: true, wearDarkening: 0.05, palette: WARM_WOOD_PALETTE },
-    { cx: 4.6, cy: 0.45, cz: 7.615, rotY: 0, width: 6.1, height: 0.88, grainAxis: 'horizontal', plankWidth: 0.22, plankThickness: 0.026, gap: 0.011, staggerJoints: true, wearDarkening: 0.05, palette: WARM_WOOD_PALETTE },
-    // Parapet top cap 3D beveled oak planks
-    { cx: 7.65, cy: 0.986, cz: 4.05, rotX: -Math.PI / 2, rotZ: Math.PI / 2, width: 6.96, height: 0.46, grainAxis: 'horizontal', plankWidth: 0.22, plankThickness: 0.022, staggerJoints: true, palette: DARK_TIMBER_PALETTE },
-    { cx: -5.58, cy: 0.986, cz: 7.45, rotX: -Math.PI / 2, width: 8.2, height: 0.46, grainAxis: 'horizontal', plankWidth: 0.22, plankThickness: 0.022, staggerJoints: true, palette: DARK_TIMBER_PALETTE },
-    { cx: 4.6, cy: 0.986, cz: 7.45, rotX: -Math.PI / 2, width: 6.26, height: 0.46, grainAxis: 'horizontal', plankWidth: 0.22, plankThickness: 0.022, staggerJoints: true, palette: DARK_TIMBER_PALETTE },
-    // Signboard front & back planks
-    { cx: 0, cy: 3.42, cz: 7.608, rotY: 0, width: 2.42, height: 0.62, grainAxis: 'horizontal', plankWidth: 0.2, plankThickness: 0.022, palette: WARM_WOOD_PALETTE },
-    { cx: 0, cy: 3.42, cz: 7.502, rotY: Math.PI, width: 2.42, height: 0.62, grainAxis: 'horizontal', plankWidth: 0.2, plankThickness: 0.02, palette: DARK_TIMBER_PALETTE },
-    // Entrance portal lintel front & inner plank faces
-    { cx: 0, cy: 2.88, cz: 7.698, rotY: 0, width: 3.7, height: 0.35, grainAxis: 'horizontal', plankWidth: 0.17, plankThickness: 0.022, palette: DARK_TIMBER_PALETTE },
-    { cx: 0, cy: 2.88, cz: 7.202, rotY: Math.PI, width: 3.7, height: 0.35, grainAxis: 'horizontal', plankWidth: 0.17, plankThickness: 0.022, palette: DARK_TIMBER_PALETTE },
-    // Top timber wall plate beams
-    { cx: -0.9, cy: 3.38, cz: -9.372, rotY: 0, width: 17.4, height: 0.23, grainAxis: 'horizontal', plankWidth: 0.12, plankThickness: 0.024, staggerJoints: true, palette: DARK_TIMBER_PALETTE },
-    { cx: -9.372, cy: 3.38, cz: -1.0, rotY: Math.PI / 2, width: 17.1, height: 0.23, grainAxis: 'horizontal', plankWidth: 0.12, plankThickness: 0.024, staggerJoints: true, palette: DARK_TIMBER_PALETTE },
-    { cx: 7.45, cy: 2.82, cz: -5.5, rotY: -Math.PI / 2, width: 8.24, height: 0.2, grainAxis: 'horizontal', plankWidth: 0.11, plankThickness: 0.022, staggerJoints: true, palette: DARK_TIMBER_PALETTE },
-  ];
-
-  // Collect mortise-and-tenon wooden dowel pegs for all Tier 1 structural timber joints
-  const t1TimberPegs: TimberPegSpec[] = [];
-
-  // Timber baseboards (skirting boards) + dado rails + under-beam dark shadow coves
-  const addWallTrimBar = (x: number, y: number, z: number, sx: number, sy: number, sz: number, mat: THREE.Material) => {
+  // Helper for architectural wall trim bars
+  const addWallTrimBar = (
+    x: number,
+    y: number,
+    z: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    mat: THREE.Material,
+    parent: THREE.Group = tier1Group,
+  ) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
     m.position.set(x, y, z);
     m.castShadow = true;
     m.receiveShadow = true;
-    tier1Group.add(m);
+    parent.add(m);
   };
-  // Interior timber baseboards grounding walls cleanly to floorboards
-  addWallTrimBar(-9.355, 0.09, -1.0, 0.075, 0.14, 16.92, mats.darkWood);
-  addWallTrimBar(-0.9, 0.09, -9.345, 17.0, 0.14, 0.075, mats.darkWood);
-  addWallTrimBar(7.44, 0.09, -5.5, 0.075, 0.14, 8.1, mats.darkWood);
-  addWallTrimBar(7.44, 0.09, 4.05, 0.075, 0.14, 6.82, mats.darkWood);
-  addWallTrimBar(-5.58, 0.09, 7.24, 8.0, 0.14, 0.075, mats.darkWood);
-  addWallTrimBar(4.6, 0.09, 7.24, 6.1, 0.14, 0.075, mats.darkWood);
 
-  // Horizontal oak dado rails + thin under-rail & under-beam shadow coves
-  addWallTrimBar(-9.355, 1.04, -1.0, 0.07, 0.11, 16.92, mats.darkWood);
-  addWallTrimBar(-9.37, 0.975, -1.0, 0.045, 0.032, 16.9, mats.woodSubfloor);
-  addWallTrimBar(-9.37, 3.24, -1.0, 0.07, 0.045, 16.92, mats.woodSubfloor);
+  // Molded Warm Sandstone Skirting Baseboards with Subtle Bronze Trim
+  addWallTrimBar(-10.75, 0.09, -2.775, 0.14, 0.18, 20.5, sandstonePlinthMat, hall2DividingWallGroup);
+  addWallTrimBar(-10.67, 0.17, -2.775, 0.04, 0.035, 20.5, thinBronzeTrimMat, hall2DividingWallGroup);
+  addWallTrimBar(-1.175, 0.09, -12.76, 19.65, 0.18, 0.14, sandstonePlinthMat);
+  addWallTrimBar(-1.175, 0.17, -12.68, 19.65, 0.035, 0.04, thinBronzeTrimMat);
+  addWallTrimBar(8.44, 0.09, -7.2, 0.14, 0.18, 11.5, sandstonePlinthMat);
+  addWallTrimBar(8.44, 0.09, 4.05, 0.14, 0.18, 6.82, sandstonePlinthMat);
+  addWallTrimBar(-6.3, 0.09, 7.24, 9.45, 0.18, 0.14, sandstonePlinthMat);
+  addWallTrimBar(5.1, 0.09, 7.24, 7.1, 0.18, 0.14, sandstonePlinthMat);
 
-  addWallTrimBar(-0.9, 1.04, -9.345, 17.0, 0.11, 0.07, mats.darkWood);
-  addWallTrimBar(-0.9, 0.975, -9.36, 16.98, 0.032, 0.045, mats.woodSubfloor);
-  addWallTrimBar(-0.9, 3.24, -9.36, 17.0, 0.045, 0.07, mats.woodSubfloor);
+  // Light Warm Oak Dado Rails with Thin Bronze Inlay Strips
+  addWallTrimBar(-10.75, 1.08, -2.775, 0.08, 0.1, 20.5, lightOakTrimMat, hall2DividingWallGroup);
+  addWallTrimBar(-10.7, 1.08, -2.775, 0.03, 0.035, 20.48, thinBronzeTrimMat, hall2DividingWallGroup);
+  addWallTrimBar(-1.175, 1.08, -12.76, 19.65, 0.1, 0.08, lightOakTrimMat);
+  addWallTrimBar(-1.175, 1.08, -12.71, 19.63, 0.035, 0.03, thinBronzeTrimMat);
+  addWallTrimBar(8.44, 1.08, -7.2, 0.08, 0.1, 11.5, lightOakTrimMat);
 
-  addWallTrimBar(7.44, 1.04, -5.5, 0.07, 0.11, 8.1, mats.darkWood);
-  addWallTrimBar(7.455, 0.975, -5.5, 0.045, 0.032, 8.08, mats.woodSubfloor);
-  addWallTrimBar(7.58, 2.82, -5.5, 0.38, 0.2, 8.28, mats.darkWood);
-  addWallTrimBar(7.45, 2.7, -5.5, 0.065, 0.042, 8.12, mats.woodSubfloor);
+  // Bright Ivory Top Cornice Moldings & Low Parapet Caps with Bronze Trim
+  addWallTrimBar(-1.175, 3.6, -12.96, 20.2, 0.22, 0.56, ivoryStonePillarMat);
+  addWallTrimBar(-1.175, 3.47, -12.74, 20.0, 0.06, 0.12, thinBronzeTrimMat);
+  addWallTrimBar(-10.94, 3.6, -2.775, 0.56, 0.22, 20.9, ivoryStonePillarMat, hall2DividingWallGroup);
+  addWallTrimBar(-10.72, 3.47, -2.775, 0.12, 0.06, 20.7, thinBronzeTrimMat, hall2DividingWallGroup);
+  addWallTrimBar(8.62, 2.94, -7.2, 0.48, 0.18, 11.78, ivoryStonePillarMat);
+  addWallTrimBar(8.44, 2.83, -7.2, 0.1, 0.05, 11.6, thinBronzeTrimMat);
 
-  // Under-cap shadow coves for front & right parapets
-  addWallTrimBar(7.46, 0.875, 4.05, 0.06, 0.035, 6.86, mats.woodSubfloor);
-  addWallTrimBar(-5.58, 0.875, 7.26, 8.08, 0.035, 0.06, mats.woodSubfloor);
-  addWallTrimBar(4.6, 0.875, 7.26, 6.14, 0.035, 0.06, mats.woodSubfloor);
+  // Low Front & Right Parapet Ivory Caps + Bronze Edges
+  addWallTrimBar(8.65, 0.98, 4.05, 0.54, 0.13, 7.02, ivoryStonePillarMat);
+  addWallTrimBar(8.42, 0.91, 4.05, 0.08, 0.04, 6.88, thinBronzeTrimMat);
+  addWallTrimBar(-6.3, 0.98, 7.45, 9.7, 0.13, 0.54, ivoryStonePillarMat);
+  addWallTrimBar(-6.3, 0.91, 7.22, 9.55, 0.04, 0.08, thinBronzeTrimMat);
+  addWallTrimBar(5.1, 0.98, 7.45, 7.32, 0.13, 0.54, ivoryStonePillarMat);
+  addWallTrimBar(5.1, 0.91, 7.22, 7.14, 0.04, 0.08, thinBronzeTrimMat);
 
-  // Exposed Structural Timber Wall Posts (Columns), Plinths, 45-deg Knee Braces & Mortise Pegs
-  const addWallTimberPost = (
+  // Clean Ivory Stone Pillars (Pilasters) with Sandstone Bases, Bronze Accents & Light Oak Corbels
+  const addDecorativeStoneColumn = (
     x: number,
     z: number,
     height: number,
     wallNormal: '+x' | '+z' | '-x',
-    braceDirA: boolean,
-    braceDirB: boolean,
+    hasArchCorbels: boolean,
+    parent: THREE.Group = tier1Group,
   ) => {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, height, 0.22), mats.woodSubfloor);
-    post.position.set(x, height / 2, z);
-    post.castShadow = true;
-    post.receiveShadow = true;
-    tier1Group.add(post);
+    const colGroup = new THREE.Group();
+    colGroup.position.set(x, 0, z);
+    parent.add(colGroup);
 
-    // Chamfered timber base plinth + top corbel collar
-    const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.22, 0.29), mats.darkWood);
-    plinth.position.set(x, 0.11, z);
-    plinth.castShadow = true;
-    plinth.receiveShadow = true;
-    tier1Group.add(plinth);
+    const baseFoot = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.42), sandstonePlinthMat);
+    baseFoot.position.y = 0.11;
+    baseFoot.castShadow = true;
+    baseFoot.receiveShadow = true;
+    colGroup.add(baseFoot);
 
-    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.13, 0.28), mats.darkWood);
-    collar.position.set(x, height - 0.065, z);
-    collar.castShadow = true;
-    tier1Group.add(collar);
+    const baseBrassRing = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.05, 0.38), thinBronzeTrimMat);
+    baseBrassRing.position.y = 0.245;
+    colGroup.add(baseBrassRing);
 
-    // 3D beveled vertical wood planks dressing the proud faces of each post
-    if (wallNormal === '+x') {
-      t1WallPlanks.push(
-        { cx: x + 0.108, cy: height / 2, cz: z, rotY: Math.PI / 2, width: 0.22, height: height - 0.06, grainAxis: 'vertical', plankWidth: 0.11, plankThickness: 0.02, palette: DARK_TIMBER_PALETTE },
-        { cx: x, cy: height / 2, cz: z + 0.108, rotY: 0, width: 0.22, height: height - 0.06, grainAxis: 'vertical', plankWidth: 0.11, plankThickness: 0.018, palette: DARK_TIMBER_PALETTE },
-        { cx: x, cy: height / 2, cz: z - 0.108, rotY: Math.PI, width: 0.22, height: height - 0.06, grainAxis: 'vertical', plankWidth: 0.11, plankThickness: 0.018, palette: DARK_TIMBER_PALETTE },
-      );
-      t1TimberPegs.push(
-        { x: x + 0.132, y: height - 0.12, z: z - 0.05, axis: 'x', radius: 0.02, length: 0.036 },
-        { x: x + 0.132, y: height - 0.12, z: z + 0.05, axis: 'x', radius: 0.02, length: 0.036 },
-        { x: x + 0.132, y: 1.04, z, axis: 'x', radius: 0.02, length: 0.036 },
-      );
-    } else if (wallNormal === '+z') {
-      t1WallPlanks.push(
-        { cx: x, cy: height / 2, cz: z + 0.108, rotY: 0, width: 0.22, height: height - 0.06, grainAxis: 'vertical', plankWidth: 0.11, plankThickness: 0.02, palette: DARK_TIMBER_PALETTE },
-        { cx: x + 0.108, cy: height / 2, cz: z, rotY: Math.PI / 2, width: 0.22, height: height - 0.06, grainAxis: 'vertical', plankWidth: 0.11, plankThickness: 0.018, palette: DARK_TIMBER_PALETTE },
-        { cx: x - 0.108, cy: height / 2, cz: z, rotY: -Math.PI / 2, width: 0.22, height: height - 0.06, grainAxis: 'vertical', plankWidth: 0.11, plankThickness: 0.018, palette: DARK_TIMBER_PALETTE },
-      );
-      t1TimberPegs.push(
-        { x: x - 0.05, y: height - 0.12, z: z + 0.132, axis: 'z', radius: 0.02, length: 0.036 },
-        { x: x + 0.05, y: height - 0.12, z: z + 0.132, axis: 'z', radius: 0.02, length: 0.036 },
-        { x, y: 1.04, z: z + 0.132, axis: 'z', radius: 0.02, length: 0.036 },
-      );
-    } else {
-      t1WallPlanks.push(
-        { cx: x - 0.108, cy: height / 2, cz: z, rotY: -Math.PI / 2, width: 0.22, height: height - 0.06, grainAxis: 'vertical', plankWidth: 0.11, plankThickness: 0.02, palette: DARK_TIMBER_PALETTE },
-        { cx: x, cy: height / 2, cz: z + 0.108, rotY: 0, width: 0.22, height: height - 0.06, grainAxis: 'vertical', plankWidth: 0.11, plankThickness: 0.018, palette: DARK_TIMBER_PALETTE },
-        { cx: x, cy: height / 2, cz: z - 0.108, rotY: Math.PI, width: 0.22, height: height - 0.06, grainAxis: 'vertical', plankWidth: 0.11, plankThickness: 0.018, palette: DARK_TIMBER_PALETTE },
-      );
-      t1TimberPegs.push(
-        { x: x - 0.132, y: height - 0.12, z: z - 0.05, axis: 'x', radius: 0.02, length: 0.036 },
-        { x: x - 0.132, y: height - 0.12, z: z + 0.05, axis: 'x', radius: 0.02, length: 0.036 },
-        { x: x - 0.132, y: 1.04, z, axis: 'x', radius: 0.02, length: 0.036 },
-      );
-    }
+    const shaftH = height - 0.42;
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.3, shaftH, 0.3), ivoryStonePillarMat);
+    shaft.position.y = 0.27 + shaftH * 0.5;
+    shaft.castShadow = true;
+    shaft.receiveShadow = true;
+    colGroup.add(shaft);
 
-    // 45-degree timber knee braces tying each post to the upper wall plate
-    const braceGeo = new THREE.BoxGeometry(0.11, 0.64, 0.11);
-    const braceY = height - 0.28;
-    const dirs: number[] = [];
-    if (braceDirA) dirs.push(-1);
-    if (braceDirB) dirs.push(1);
-    for (const d of dirs) {
-      const brace = new THREE.Mesh(braceGeo, mats.darkWood);
-      if (wallNormal === '+z') {
-        brace.position.set(x + d * 0.27, braceY, z + 0.02);
-        brace.rotation.z = -d * (Math.PI / 4);
-        t1TimberPegs.push(
-          { x: x + d * 0.11, y: braceY - 0.16, z: z + 0.085, axis: 'z', radius: 0.018, length: 0.034 },
-          { x: x + d * 0.42, y: height - 0.08, z: z + 0.085, axis: 'z', radius: 0.018, length: 0.034 },
-        );
-      } else {
-        const inward = wallNormal === '+x' ? 0.02 : -0.02;
-        const pegFace = wallNormal === '+x' ? 0.085 : -0.085;
-        brace.position.set(x + inward, braceY, z + d * 0.27);
-        brace.rotation.x = d * (Math.PI / 4);
-        t1TimberPegs.push(
-          { x: x + pegFace, y: braceY - 0.16, z: z + d * 0.11, axis: 'x', radius: 0.018, length: 0.034 },
-          { x: x + pegFace, y: height - 0.08, z: z + d * 0.42, axis: 'x', radius: 0.018, length: 0.034 },
-        );
+    const midBand = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.34), thinBronzeTrimMat);
+    midBand.position.y = 1.08;
+    colGroup.add(midBand);
+
+    const capCollar = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.38), thinBronzeTrimMat);
+    capCollar.position.y = height - 0.14;
+    colGroup.add(capCollar);
+
+    const capTop = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.12, 0.44), sandstonePlinthMat);
+    capTop.position.y = height - 0.04;
+    capTop.castShadow = true;
+    colGroup.add(capTop);
+
+    // Light warm oak corbel brackets flanking the column top
+    if (hasArchCorbels) {
+      for (const dir of [-1, 1]) {
+        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.52, 0.11), lightOakTrimMat);
+        const braceY = height - 0.32;
+        if (wallNormal === '+z') {
+          brace.position.set(dir * 0.28, braceY, 0.04);
+          brace.rotation.z = -dir * (Math.PI / 4);
+        } else {
+          const inward = wallNormal === '+x' ? 0.04 : -0.04;
+          brace.position.set(inward, braceY, dir * 0.28);
+          brace.rotation.x = dir * (Math.PI / 4);
+        }
+        brace.castShadow = true;
+        colGroup.add(brace);
       }
-      brace.castShadow = true;
-      tier1Group.add(brace);
     }
   };
 
-  // Left wall timber posts (z = -9.18 to 7.1)
-  addWallTimberPost(-9.32, -9.18, 3.26, '+x', false, true);
-  addWallTimberPost(-9.32, -5.2, 3.26, '+x', true, true);
-  addWallTimberPost(-9.32, -1.1, 3.26, '+x', true, true);
-  addWallTimberPost(-9.32, 3.0, 3.26, '+x', true, true);
-  addWallTimberPost(-9.32, 7.1, 3.26, '+x', true, false);
+  // Left wall decorative stone columns (expanded north to -12.6)
+  addDecorativeStoneColumn(-10.7, -12.6, 3.45, '+x', false);
+  addDecorativeStoneColumn(-10.7, -7.2, 3.45, '+x', true, hall2DividingWallGroup);
+  addDecorativeStoneColumn(-10.7, 3.0, 3.45, '+x', true, hall2DividingWallGroup);
+  addDecorativeStoneColumn(-10.7, 7.1, 3.45, '+x', false);
 
-  // Back wall timber posts (framing carpentry bay, orders board, shuttered window, storage)
-  addWallTimberPost(-5.15, -9.3, 3.26, '+z', true, true);
-  addWallTimberPost(-0.55, -9.3, 3.26, '+z', true, true);
-  addWallTimberPost(3.65, -9.3, 3.26, '+z', true, true);
-  addWallTimberPost(7.35, -9.3, 3.26, '+z', true, false);
+  // Back wall decorative stone columns (pushed back to -12.7)
+  addDecorativeStoneColumn(-6.2, -12.7, 3.45, '+z', true);
+  addDecorativeStoneColumn(-1.1, -12.7, 3.45, '+z', true);
+  addDecorativeStoneColumn(4.0, -12.7, 3.45, '+z', true);
+  addDecorativeStoneColumn(8.35, -12.7, 3.45, '+z', false);
 
-  // Right-back wall timber posts
-  addWallTimberPost(7.38, -5.5, 2.72, '-x', true, true);
-  addWallTimberPost(7.38, -1.75, 2.72, '-x', true, false);
+  // Right-back wall stone columns (expanded north)
+  addDecorativeStoneColumn(8.38, -7.6, 2.82, '-x', true);
+  addDecorativeStoneColumn(8.38, -1.75, 2.82, '-x', false);
 
-  // Front-right low parapet corner timber post with chamfered cap finial
-  const t1ParapetCorner = new THREE.Mesh(new THREE.BoxGeometry(0.46, 1.08, 0.46), mats.darkWood);
-  t1ParapetCorner.position.set(7.65, 0.54, 7.45);
-  t1ParapetCorner.castShadow = true;
-  t1ParapetCorner.receiveShadow = true;
-  tier1Group.add(t1ParapetCorner);
-  const t1ParapetCap = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.09, 0.54), mats.darkWood);
-  t1ParapetCap.position.set(7.65, 1.11, 7.45);
-  tier1Group.add(t1ParapetCap);
-  const t1ParapetFinial = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.14, 4), mats.wood);
-  t1ParapetFinial.rotation.y = Math.PI / 4;
-  t1ParapetFinial.position.set(7.65, 1.22, 7.45);
-  tier1Group.add(t1ParapetFinial);
+  // Front-right & Front-left parapet corner stone piers with golden finials
+  [
+    [-10.85, 7.45],
+    [8.65, 7.45],
+  ].forEach(([px, pz]) => {
+    const cornerPier = new THREE.Mesh(new THREE.BoxGeometry(0.54, 1.12, 0.54), mats.carvedStone);
+    cornerPier.position.set(px, 0.56, pz);
+    cornerPier.castShadow = true;
+    cornerPier.receiveShadow = true;
+    tier1Group.add(cornerPier);
 
-  // Timber parapet top cap rails for finished wooden wall rims
-  const t1RightFrontCap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.1, 7.0), mats.darkWood);
-  t1RightFrontCap.position.set(7.65, 0.94, 4.05);
-  t1RightFrontCap.castShadow = true;
-  tier1Group.add(t1RightFrontCap);
-  const t1FrontLeftCap = new THREE.Mesh(new THREE.BoxGeometry(8.24, 0.1, 0.48), mats.darkWood);
-  t1FrontLeftCap.position.set(-5.58, 0.94, 7.45);
-  t1FrontLeftCap.castShadow = true;
-  tier1Group.add(t1FrontLeftCap);
-  const t1FrontRightCap = new THREE.Mesh(new THREE.BoxGeometry(6.3, 0.1, 0.48), mats.darkWood);
-  t1FrontRightCap.position.set(4.6, 0.94, 7.45);
-  t1FrontRightCap.castShadow = true;
-  tier1Group.add(t1FrontRightCap);
+    const pierCap = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.12, 0.64), mats.whiteMarble);
+    pierCap.position.set(px, 1.16, pz);
+    tier1Group.add(pierCap);
 
-  // Timber door posts, plinths, 45-deg entrance knee braces & framed wooden signboard
-  [-1.6, 1.6].forEach((jx) => {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.8, 0.48), mats.woodSubfloor);
-    post.position.set(jx, 1.4, 7.45);
-    post.castShadow = true;
-    post.receiveShadow = true;
-    tier1Group.add(post);
-
-    const postPlinth = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.24, 0.56), mats.darkWood);
-    postPlinth.position.set(jx, 0.12, 7.45);
-    postPlinth.castShadow = true;
-    tier1Group.add(postPlinth);
-    addContactAoStrip(tier1Group, jx, 0.035, 7.45, 0.78, 0.78, 0, 0.5);
-
-    // 3D beveled vertical planks dressing entrance door jambs
-    t1WallPlanks.push(
-      { cx: jx, cy: 1.44, cz: 7.688, rotY: 0, width: 0.42, height: 2.58, grainAxis: 'vertical', plankWidth: 0.2, plankThickness: 0.022, palette: DARK_TIMBER_PALETTE },
-      { cx: jx, cy: 1.44, cz: 7.212, rotY: Math.PI, width: 0.42, height: 2.58, grainAxis: 'vertical', plankWidth: 0.2, plankThickness: 0.022, palette: DARK_TIMBER_PALETTE },
-      { cx: jx + (jx < 0 ? 0.208 : -0.208), cy: 1.44, cz: 7.45, rotY: jx < 0 ? Math.PI / 2 : -Math.PI / 2, width: 0.46, height: 2.58, grainAxis: 'vertical', plankWidth: 0.22, plankThickness: 0.02, palette: DARK_TIMBER_PALETTE },
-    );
-
-    // 45-degree timber corner brace tucked under doorway lintel
-    const dir = jx < 0 ? 1 : -1;
-    const doorBrace = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.58, 0.22), mats.darkWood);
-    doorBrace.position.set(jx + dir * 0.3, 2.52, 7.45);
-    doorBrace.rotation.z = -dir * (Math.PI / 4);
-    doorBrace.castShadow = true;
-    tier1Group.add(doorBrace);
-
-    // Mortise pegs at lintel & brace ends
-    t1TimberPegs.push(
-      { x: jx, y: 2.86, z: 7.724, axis: 'z', radius: 0.024, length: 0.04 },
-      { x: jx, y: 2.86, z: 7.176, axis: 'z', radius: 0.024, length: 0.04 },
-      { x: jx + dir * 0.16, y: 2.38, z: 7.575, axis: 'z', radius: 0.02, length: 0.036 },
-      { x: jx + dir * 0.42, y: 2.68, z: 7.575, axis: 'z', radius: 0.02, length: 0.036 },
-    );
+    const pierOrb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), mats.brass);
+    pierOrb.position.set(px, 1.32, pz);
+    tier1Group.add(pierOrb);
   });
-  const t1Lintel = new THREE.Mesh(new THREE.BoxGeometry(3.74, 0.36, 0.5), mats.darkWood);
-  t1Lintel.position.set(0, 2.88, 7.45);
+
+  // Royal Guild Heraldic Wall Banners (Royal Navy & Crimson with Gold Trim & Crossed Swords)
+  const addGuildWallBanner = (
+    bx: number,
+    by: number,
+    bz: number,
+    rotY: number,
+    isNavy: boolean,
+    parent: THREE.Group = tier1Group,
+  ) => {
+    const bGroup = new THREE.Group();
+    bGroup.position.set(bx, by, bz);
+    bGroup.rotation.y = rotY;
+    parent.add(bGroup);
+
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.18, 8), mats.brass);
+    rod.rotation.z = Math.PI / 2;
+    rod.position.set(0, 0.58, 0.04);
+    bGroup.add(rod);
+
+    const goldBorder = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.16, 0.025), mats.brass);
+    goldBorder.position.set(0, 0, 0.03);
+    bGroup.add(goldBorder);
+
+    const cloth = new THREE.Mesh(
+      new THREE.BoxGeometry(0.82, 1.06, 0.032),
+      isNavy ? royalNavyMat : mats.crimson,
+    );
+    cloth.position.set(0, 0, 0.035);
+    cloth.castShadow = true;
+    bGroup.add(cloth);
+
+    const crestMedallion = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.18, 0.04, 12),
+      mats.brass,
+    );
+    crestMedallion.rotation.x = Math.PI / 2;
+    crestMedallion.position.set(0, 0.05, 0.045);
+    bGroup.add(crestMedallion);
+  };
+
+  addGuildWallBanner(-3.65, 2.28, -12.74, 0, true);
+  addGuildWallBanner(6.35, 2.28, -12.74, 0, false);
+  addGuildWallBanner(-10.72, 2.28, -9.8, Math.PI / 2, false, hall2DividingWallGroup);
+  addGuildWallBanner(-10.72, 2.28, 5.05, Math.PI / 2, true, hall2DividingWallGroup);
+
+  // Ornate Round Royal Wall Shields (2nd distinct shield style) on Hall 1 walls
+  for (const [sx, sz, rotY] of [
+    [-8.5, -12.7, 0],
+    [1.45, -12.7, 0],
+    [8.36, -4.6, -Math.PI / 2],
+  ] as const) {
+    const wallShield = createWallDecorativeShieldMesh(mats);
+    wallShield.position.set(sx, 2.25, sz);
+    wallShield.rotation.y = rotY;
+    wallShield.scale.setScalar(0.98);
+    tier1Group.add(wallShield);
+  }
+
+  // Banded Oak Barrels neatly tucked into Hall 1 far corners (clear of navigation lanes)
+  const addCornerOakBarrel = (bx: number, bz: number, scale = 1) => {
+    const bGroup = new THREE.Group();
+    bGroup.position.set(bx, 0, bz);
+    bGroup.scale.setScalar(scale);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.27, 0.82, 12), mats.wood);
+    body.position.y = 0.41;
+    body.castShadow = true;
+    body.receiveShadow = true;
+    bGroup.add(body);
+    for (const ry of [0.16, 0.41, 0.65]) {
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.295, 0.018, 6, 14), mats.forgedIron);
+      hoop.rotation.x = Math.PI / 2;
+      hoop.position.y = ry;
+      bGroup.add(hoop);
+    }
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.275, 0.275, 0.04, 12), mats.darkWood);
+    lid.position.y = 0.81;
+    bGroup.add(lid);
+    tier1Group.add(bGroup);
+  };
+  addCornerOakBarrel(7.75, -12.05, 0.98);
+  addCornerOakBarrel(7.05, -12.18, 0.82);
+  addCornerOakBarrel(-9.95, -12.05, 0.95);
+
+  // Ornate Royal Treasure Chest overflowing with golden coins beside Cashier #1 / reward corner
+  const chestGroup = new THREE.Group();
+  chestGroup.position.set(7.45, 0.02, 5.95);
+  chestGroup.rotation.y = -Math.PI * 0.72;
+  const chestWoodMat = new THREE.MeshStandardMaterial({
+    color: 0x5c3419,
+    roughness: 0.54,
+    metalness: 0.08,
+  });
+  const chestGoldMat = new THREE.MeshStandardMaterial({
+    color: 0xffd23f,
+    emissive: 0x7c4d04,
+    emissiveIntensity: 0.28,
+    roughness: 0.2,
+    metalness: 0.9,
+  });
+  const chestBase = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.52, 0.68), chestWoodMat);
+  chestBase.position.y = 0.26;
+  chestBase.castShadow = true;
+  chestBase.receiveShadow = true;
+  chestGroup.add(chestBase);
+  for (const bx of [-0.36, 0.36]) {
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.54, 0.72), mats.brass);
+    band.position.set(bx, 0.26, 0);
+    chestGroup.add(band);
+  }
+  // Slightly propped open arched chest lid revealing gleaming gold coins inside
+  const chestLid = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.34, 0.34, 1.06, 12, 1, false, 0, Math.PI),
+    chestWoodMat,
+  );
+  chestLid.rotation.z = Math.PI / 2;
+  chestLid.rotation.x = -0.58;
+  chestLid.position.set(0, 0.58, -0.22);
+  chestLid.castShadow = true;
+  chestGroup.add(chestLid);
+  const chestLockPlate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.06), chestGoldMat);
+  chestLockPlate.position.set(0, 0.42, 0.35);
+  chestGroup.add(chestLockPlate);
+  // Gleaming mound of gold coins + ruby inside the treasure chest
+  const goldMound = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8), chestGoldMat);
+  goldMound.scale.set(1.1, 0.45, 0.65);
+  goldMound.position.set(0, 0.54, 0.02);
+  chestGroup.add(goldMound);
+  const chestGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), mats.ruby);
+  chestGem.position.set(0.14, 0.72, 0.06);
+  chestGroup.add(chestGem);
+  tier1Group.add(chestGroup);
+
+  // Two Large, Bright, Readable Medieval Arched Windows (Back Wall & Left Wall)
+  const addArchedMedievalWindow = (
+    wx: number,
+    wy: number,
+    wz: number,
+    rotY: number,
+    parent: THREE.Group = tier1Group,
+  ) => {
+    const wGroup = new THREE.Group();
+    wGroup.position.set(wx, wy, wz);
+    wGroup.rotation.y = rotY;
+    parent.add(wGroup);
+
+    // Carved Cream Marble Window Surround + Arch Crown
+    const outerFrame = new THREE.Mesh(new THREE.BoxGeometry(2.14, 1.56, 0.22), mats.whiteMarble);
+    outerFrame.castShadow = true;
+    outerFrame.receiveShadow = true;
+    wGroup.add(outerFrame);
+
+    const innerRecess = new THREE.Mesh(new THREE.BoxGeometry(1.84, 1.32, 0.15), royalNavyMat);
+    innerRecess.position.z = 0.04;
+    wGroup.add(innerRecess);
+
+    // Warm sunlit golden window glass
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: 0xfff3c4,
+      emissive: 0xffb84d,
+      emissiveIntensity: 0.92,
+      roughness: 0.25,
+    });
+    const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(1.74, 1.22), glassMat);
+    glassPane.position.z = 0.12;
+    wGroup.add(glassPane);
+
+    // Carved stone mullions & bronze transom dividing window into 6 bright panes
+    [-0.32, 0.32].forEach((mx) => {
+      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.075, 1.28, 0.09), mats.carvedStone);
+      mullion.position.set(mx, 0, 0.11);
+      wGroup.add(mullion);
+    });
+    const transom = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.075, 0.1), mats.brass);
+    transom.position.set(0, 0.06, 0.115);
+    wGroup.add(transom);
+
+    // Top arched pediment + bronze keystone
+    const archHeader = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.2, 0.28), mats.carvedStone);
+    archHeader.position.set(0, 0.84, 0.02);
+    archHeader.castShadow = true;
+    wGroup.add(archHeader);
+
+    const keystone = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.32), mats.brass);
+    keystone.position.set(0, 0.86, 0.03);
+    wGroup.add(keystone);
+
+    // Projecting stone sill + twin bronze/stone corbels
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.13, 0.32), mats.whiteMarble);
+    sill.position.set(0, -0.82, 0.04);
+    sill.castShadow = true;
+    wGroup.add(sill);
+
+    [-0.76, 0.76].forEach((cx) => {
+      const corbel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.22), mats.brass);
+      corbel.position.set(cx, -0.96, 0.02);
+      wGroup.add(corbel);
+    });
+  };
+
+  // Large Back-Wall & Left-Wall Windows filling the shop with warm daylight
+  addArchedMedievalWindow(1.8, 2.22, -12.76, 0);
+  addArchedMedievalWindow(-10.74, 2.22, -1.1, Math.PI / 2, hall2DividingWallGroup);
+
+  // Grand Stone, Royal Navy & Bronze Entrance Portal (Z = 7.45)
+  [-1.62, 1.62].forEach((jx) => {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.52, 2.92, 0.56), mats.whiteMarble);
+    pillar.position.set(jx, 1.46, 7.45);
+    pillar.castShadow = true;
+    pillar.receiveShadow = true;
+    tier1Group.add(pillar);
+
+    const pillarBase = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.24, 0.66), mats.carvedStone);
+    pillarBase.position.set(jx, 0.12, 7.45);
+    pillarBase.castShadow = true;
+    tier1Group.add(pillarBase);
+
+    const pillarBrassCollar = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.09, 0.62), mats.brass);
+    pillarBrassCollar.position.set(jx, 2.76, 7.45);
+    tier1Group.add(pillarBrassCollar);
+    addContactAoStrip(tier1Group, jx, 0.035, 7.45, 0.82, 0.82, 0, 0.38);
+  });
+
+  const t1Lintel = new THREE.Mesh(new THREE.BoxGeometry(3.96, 0.38, 0.62), mats.whiteMarble);
+  t1Lintel.position.set(0, 2.94, 7.45);
   t1Lintel.castShadow = true;
   tier1Group.add(t1Lintel);
-  const t1LintelCap = new THREE.Mesh(new THREE.BoxGeometry(3.92, 0.09, 0.58), mats.darkWood);
-  t1LintelCap.position.set(0, 3.09, 7.45);
+  const t1LintelCap = new THREE.Mesh(new THREE.BoxGeometry(4.12, 0.11, 0.68), mats.brass);
+  t1LintelCap.position.set(0, 3.16, 7.45);
   tier1Group.add(t1LintelCap);
 
-  const t1Sign = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.64, 0.11), mats.darkWood);
-  t1Sign.position.set(0, 3.42, 7.555);
-  t1Sign.castShadow = true;
+  // Royal Navy & Gold Guild Signboard above the main entrance
+  const t1SignFrame = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.78, 0.14), mats.brass);
+  t1SignFrame.position.set(0, 3.56, 7.55);
+  t1SignFrame.castShadow = true;
+  tier1Group.add(t1SignFrame);
+
+  const t1Sign = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.62, 0.16), royalNavyMat);
+  t1Sign.position.set(0, 3.56, 7.56);
   tier1Group.add(t1Sign);
-  const t1SignTopMold = new THREE.Mesh(new THREE.BoxGeometry(2.64, 0.09, 0.2), mats.darkWood);
-  t1SignTopMold.position.set(0, 3.76, 7.56);
+
+  const t1SignTopMold = new THREE.Mesh(new THREE.BoxGeometry(2.88, 0.12, 0.22), mats.whiteMarble);
+  t1SignTopMold.position.set(0, 3.98, 7.57);
   tier1Group.add(t1SignTopMold);
-  [-1.23, 1.23].forEach((sx) => {
-    const sideMold = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.68, 0.16), mats.darkWood);
-    sideMold.position.set(sx, 3.42, 7.56);
-    tier1Group.add(sideMold);
-  });
-  [-0.36, 0.36].forEach((sx, idx) => {
+
+  [-0.42, 0.42].forEach((sx, idx) => {
     const signSword = createWeaponMeshById('woodenSword', mats, 1);
-    signSword.scale.setScalar(0.76);
-    signSword.position.set(sx * 0.32, 3.16, 7.69);
-    signSword.rotation.z = idx === 0 ? -0.62 : 0.62;
+    signSword.scale.setScalar(0.84);
+    signSword.position.set(sx * 0.32, 3.28, 7.7);
+    signSword.rotation.z = idx === 0 ? -0.64 : 0.64;
     tier1Group.add(signSword);
   });
 
-  // Heavy top timber wall plate beams + short perimeter eave corbel rafter tails (keeps 3rd-person view open!)
-  const t1BackRail = new THREE.Mesh(new THREE.BoxGeometry(17.5, 0.24, 0.36), mats.darkWood);
-  t1BackRail.position.set(-0.9, 3.38, -9.55);
-  t1BackRail.castShadow = true;
-  tier1Group.add(t1BackRail);
-  const t1LeftRail = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.24, 17.2), mats.darkWood);
-  t1LeftRail.position.set(-9.55, 3.38, -1.0);
-  t1LeftRail.castShadow = true;
-  tier1Group.add(t1LeftRail);
-
-  // Perimeter bracketed timber rafter tails along top of back wall & left wall (short 0.48m overhang)
-  for (let rx = -8.4; rx <= 6.8; rx += 1.9) {
-    const rafter = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.15, 0.64), mats.darkWood);
-    rafter.position.set(rx, 3.44, -9.22);
-    rafter.rotation.x = 0.14;
-    rafter.castShadow = true;
-    tier1Group.add(rafter);
-  }
-  const backEavePlank = new THREE.Mesh(new THREE.BoxGeometry(17.3, 0.08, 0.56), mats.darkWood);
-  backEavePlank.position.set(-0.9, 3.54, -9.24);
-  backEavePlank.rotation.x = 0.14;
-  tier1Group.add(backEavePlank);
-
-  for (let rz = -8.2; rz <= 6.5; rz += 1.9) {
-    const rafter = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.15, 0.14), mats.darkWood);
-    rafter.position.set(-9.22, 3.44, rz);
-    rafter.rotation.z = -0.14;
-    rafter.castShadow = true;
-    tier1Group.add(rafter);
-  }
-  const leftEavePlank = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.08, 17.0), mats.darkWood);
-  leftEavePlank.position.set(-9.24, 3.54, -1.0);
-  leftEavePlank.rotation.z = -0.14;
-  tier1Group.add(leftEavePlank);
-
-  // Small weathered spare oak planks leaning cleanly against the left wall
-  const t1LoosePlank = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.18, 0.055), mats.lightWood);
-  t1LoosePlank.position.set(-9.33, 1.35, 5.4);
-  t1LoosePlank.rotation.y = Math.PI / 2;
-  t1LoosePlank.rotation.z = -0.14;
-  t1LoosePlank.castShadow = true;
-  tier1Group.add(t1LoosePlank);
-
-  // Warm cozy rustic shuttered medieval window in Tier 1 back wall with mullions, sill corbels & open 3D shutters
-  const t1WinFrame = new THREE.Mesh(new THREE.BoxGeometry(1.48, 1.18, 0.16), mats.darkWood);
-  t1WinFrame.position.set(1.8, 2.25, -9.35);
-  t1WinFrame.castShadow = true;
-  tier1Group.add(t1WinFrame);
-
-  const t1WinGlow = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.18, 0.9),
-    new THREE.MeshStandardMaterial({ color: 0xffe0a3, emissive: 0xffb347, emissiveIntensity: 0.65 }),
-  );
-  t1WinGlow.position.set(1.8, 2.25, -9.265);
-  tier1Group.add(t1WinGlow);
-
-  // Cross mullions dividing window into 4 leaded medieval panes
-  const winMullionV = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.94, 0.08), mats.darkWood);
-  winMullionV.position.set(1.8, 2.25, -9.245);
-  tier1Group.add(winMullionV);
-  const winMullionH = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.065, 0.08), mats.darkWood);
-  winMullionH.position.set(1.8, 2.25, -9.245);
-  tier1Group.add(winMullionH);
-
-  // Projecting oak header lintel + thick sill supported by 2 wooden corbel brackets
-  const winHeader = new THREE.Mesh(new THREE.BoxGeometry(1.74, 0.14, 0.24), mats.darkWood);
-  winHeader.position.set(1.8, 2.88, -9.32);
-  winHeader.castShadow = true;
-  tier1Group.add(winHeader);
-  const winSill = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.11, 0.26), mats.darkWood);
-  winSill.position.set(1.8, 1.63, -9.31);
-  winSill.castShadow = true;
-  tier1Group.add(winSill);
-  [1.22, 2.38].forEach((cx) => {
-    const corbel = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.2, 0.18), mats.darkWood);
-    corbel.position.set(cx, 1.5, -9.33);
-    corbel.rotation.x = 0.28;
-    tier1Group.add(corbel);
-  });
-
-  // Open hinged 3D beveled plank shutters flanking left & right of the window
-  [-1, 1].forEach((side) => {
-    const sx = 1.8 + side * 1.07;
-    const shutterCore = new THREE.Mesh(new THREE.BoxGeometry(0.58, 1.08, 0.06), mats.woodSubfloor);
-    shutterCore.position.set(sx, 2.25, -9.33);
-    shutterCore.castShadow = true;
-    tier1Group.add(shutterCore);
-    t1WallPlanks.push({
-      cx: sx,
-      cy: 2.25,
-      cz: -9.302,
-      rotY: 0,
-      width: 0.58,
-      height: 1.08,
-      grainAxis: 'vertical',
-      plankWidth: 0.18,
-      plankThickness: 0.022,
-      gap: 0.01,
-      palette: WARM_WOOD_PALETTE,
-    });
-    // Horizontal battens & diagonal Z-brace on shutter face
-    [1.86, 2.64].forEach((by) => {
-      const batten = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.08, 0.045), mats.darkWood);
-      batten.position.set(sx, by, -9.275);
-      tier1Group.add(batten);
-      const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.03), mats.iron);
-      hinge.position.set(sx - side * 0.18, by, -9.255);
-      tier1Group.add(hinge);
-      t1TimberPegs.push(
-        { x: sx - 0.18, y: by, z: -9.248, axis: 'z', radius: 0.014, length: 0.028 },
-        { x: sx + 0.18, y: by, z: -9.248, axis: 'z', radius: 0.014, length: 0.028 },
-      );
-    });
-    const zBrace = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.8, 0.04), mats.darkWood);
-    zBrace.position.set(sx, 2.25, -9.275);
-    zBrace.rotation.z = side * 0.48;
-    tier1Group.add(zBrace);
-  });
-
-  // Commit all Tier 1 wall, post, parapet cap, entrance & shutter 3D planks + instanced timber pegs
-  buildWoodPlankPanelsInstanced(tier1Group, t1WallPlanks, mats.realWoodPlank, {
-    seed: 1011,
-    castShadow: true,
-    receiveShadow: true,
-  });
-  buildTimberPegsInstanced(tier1Group, t1TimberPegs, mats.woodJoineryPeg, {
-    castShadow: false,
-    receiveShadow: true,
-  });
-
-  // Delicate Cobwebs in Tier 1 upper corners + under wooden counter
-  const addCobweb = (x: number, y: number, z: number, rotY: number, rotZ = 0, scale = 1.05) => {
-    const web = new THREE.Mesh(new THREE.PlaneGeometry(scale, scale), mats.cobwebMat);
-    web.position.set(x, y, z);
-    web.rotation.y = rotY;
-    web.rotation.z = rotZ;
-    tier1Group.add(web);
-  };
-  addCobweb(-8.92, 2.82, -8.92, Math.PI / 4, -Math.PI / 2, 1.25);
-  addCobweb(7.02, 2.38, -8.92, -Math.PI / 4, 0, 1.15);
-  addCobweb(-8.92, 2.68, 6.9, -Math.PI / 4, -Math.PI / 2, 1.0);
-  addCobweb(7.08, 2.22, -5.9, Math.PI / 4, 0, 0.95);
-  // Subtle cobweb tucked under the rustic wooden counter overhang
-  addCobweb(4.32, 0.42, 2.9, Math.PI / 2, 0, 0.72);
-
-  // Rustic Wooden Checkout Counter (Tier 1) — heavy timber posts, corbel brackets, beveled planks & contact AO
+  // =========================================================================
+  // PART 11: PREMIUM CARTOON MEDIEVAL CHECKOUT COUNTER (Cream Stone, Royal Navy, Bronze & Warm Oak)
+  // =========================================================================
   const t1Counter = new THREE.Group();
-  t1Counter.position.set(4.85, 0, 4.0);
-  addContactAoBox(t1Counter, 0, 0.035, 0, 1.62, 3.02, 0, 0.62);
+  t1Counter.position.set(6.05, 0, 4.0);
+  addContactAoBox(t1Counter, 0, 0.038, 0, 1.66, 3.06, 0, 0.45);
 
-  const t1CounterBody = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.94, 2.42), mats.woodSubfloor);
-  t1CounterBody.position.y = 0.47;
-  t1CounterBody.castShadow = true;
-  t1CounterBody.receiveShadow = true;
-  t1Counter.add(t1CounterBody);
-
-  // Recessed bottom toe-kick plinth & upper under-counter shadow collar
-  const t1CounterPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.11, 2.5), mats.darkWood);
-  t1CounterPlinth.position.y = 0.055;
+  // Stepped carved stone & bronze base plinth
+  const t1CounterPlinth = new THREE.Mesh(
+    new THREE.BoxGeometry(1.16, 0.14, 2.66),
+    mats.carvedStone,
+  );
+  t1CounterPlinth.position.y = 0.07;
   t1CounterPlinth.castShadow = true;
   t1CounterPlinth.receiveShadow = true;
   t1Counter.add(t1CounterPlinth);
 
-  const t1CounterApron = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.065, 2.48), mats.woodSubfloor);
-  t1CounterApron.position.y = 0.905;
-  t1Counter.add(t1CounterApron);
+  const t1CounterBrassSkirt = new THREE.Mesh(
+    new THREE.BoxGeometry(1.12, 0.045, 2.62),
+    mats.brass,
+  );
+  t1CounterBrassSkirt.position.y = 0.155;
+  t1Counter.add(t1CounterBrassSkirt);
 
-  // Heavy square timber corner posts + front-facing overhang corbel brackets
-  const t1CounterPegs: TimberPegSpec[] = [];
-  [-0.44, 0.44].forEach((px) => {
-    [-1.18, 1.18].forEach((pz) => {
-      const cPost = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.95, 0.13), mats.darkWood);
-      cPost.position.set(px, 0.475, pz);
+  // Main cream sandstone counter body
+  const t1CounterBody = new THREE.Mesh(
+    new THREE.BoxGeometry(1.04, 0.78, 2.52),
+    mats.whiteMarble,
+  );
+  t1CounterBody.position.y = 0.56;
+  t1CounterBody.castShadow = true;
+  t1CounterBody.receiveShadow = true;
+  t1Counter.add(t1CounterBody);
+
+  // Royal Navy front & side decorative inset panels framed in polished bronze
+  const frontGoldFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(0.05, 0.62, 2.08),
+    mats.brass,
+  );
+  frontGoldFrame.position.set(-0.515, 0.56, 0);
+  t1Counter.add(frontGoldFrame);
+
+  const frontNavyPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.52, 1.96),
+    royalNavyMat,
+  );
+  frontNavyPanel.position.set(-0.52, 0.56, 0);
+  t1Counter.add(frontNavyPanel);
+
+  // Gold coin emblem on front of Checkout Counter so selling area is unmistakable
+  const frontCoinDisc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.2, 0.04, 14),
+    mats.brass,
+  );
+  frontCoinDisc.rotation.z = Math.PI / 2;
+  frontCoinDisc.position.set(-0.545, 0.56, 0);
+  t1Counter.add(frontCoinDisc);
+
+  // 4 Corner Bronze- & Oak-Capped Pilasters
+  [-0.49, 0.49].forEach((px) => {
+    [-1.22, 1.22].forEach((pz) => {
+      const cPost = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.84, 0.14), mats.darkWood);
+      cPost.position.set(px, 0.56, pz);
       cPost.castShadow = true;
       t1Counter.add(cPost);
-      t1CounterPegs.push(
-        { x: px + (px < 0 ? -0.068 : 0.068), y: 0.82, z: pz, axis: 'x', radius: 0.015, length: 0.028 },
-        { x: px + (px < 0 ? -0.068 : 0.068), y: 0.14, z: pz, axis: 'x', radius: 0.015, length: 0.028 },
-      );
+
+      const postRing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.16), mats.brass);
+      postRing.position.set(px, 0.92, pz);
+      t1Counter.add(postRing);
     });
   });
-  [-0.86, 0, 0.86].forEach((bz) => {
-    const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.22, 0.09), mats.darkWood);
-    bracket.position.set(-0.5, 0.84, bz);
-    bracket.rotation.z = -0.45;
-    bracket.castShadow = true;
-    t1Counter.add(bracket);
-    t1CounterPegs.push({ x: -0.54, y: 0.88, z: bz, axis: 'x', radius: 0.014, length: 0.026 });
-  });
 
-  const t1CounterTop = new THREE.Mesh(createBeveledBoxGeometry(1.12, 0.09, 2.64, 0.016), mats.darkWood);
-  t1CounterTop.position.y = 0.98;
+  // Warm Natural Oak & Bronze-Rimmed Overhanging Countertop Slab
+  const t1CounterApron = new THREE.Mesh(
+    new THREE.BoxGeometry(1.16, 0.055, 2.66),
+    mats.brass,
+  );
+  t1CounterApron.position.y = 0.96;
+  t1Counter.add(t1CounterApron);
+
+  const t1CounterTop = new THREE.Mesh(
+    createBeveledBoxGeometry(1.24, 0.095, 2.74, 0.018),
+    mats.darkWood,
+  );
+  t1CounterTop.position.y = 1.01;
   t1CounterTop.castShadow = true;
   t1CounterTop.receiveShadow = true;
   t1Counter.add(t1CounterTop);
 
-  buildWoodPlankPanelsInstanced(
-    t1Counter,
-    [
-      { cx: -0.456, cy: 0.5, cz: 0, rotY: -Math.PI / 2, width: 2.34, height: 0.78, grainAxis: 'vertical', plankWidth: 0.22, plankThickness: 0.024, palette: WARM_WOOD_PALETTE },
-      { cx: 0.456, cy: 0.5, cz: 0, rotY: Math.PI / 2, width: 2.34, height: 0.78, grainAxis: 'vertical', plankWidth: 0.22, plankThickness: 0.024, palette: WARM_WOOD_PALETTE },
-      { cx: 0, cy: 0.5, cz: 1.206, rotY: 0, width: 0.86, height: 0.78, grainAxis: 'vertical', plankWidth: 0.21, plankThickness: 0.024, palette: WARM_WOOD_PALETTE },
-      { cx: 0, cy: 0.5, cz: -1.206, rotY: Math.PI, width: 0.86, height: 0.78, grainAxis: 'vertical', plankWidth: 0.21, plankThickness: 0.024, palette: WARM_WOOD_PALETTE },
-      { cx: 0, cy: 1.022, cz: 0, rotX: -Math.PI / 2, rotZ: Math.PI / 2, width: 2.64, height: 1.12, grainAxis: 'horizontal', plankWidth: 0.21, plankThickness: 0.026, wearDarkening: 0.05, palette: DARK_TIMBER_PALETTE },
-    ],
-    mats.realWoodPlank,
-    { seed: 1726, castShadow: true, receiveShadow: true },
+  // Dedicated Emerald & Gold Weapon Handover / Payment Mat on customer side of counter
+  const handoverMatFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.016, 0.88),
+    mats.brass,
   );
-  buildTimberPegsInstanced(t1Counter, t1CounterPegs, mats.woodJoineryPeg);
+  handoverMatFrame.position.set(-0.22, 1.062, -0.05);
+  t1Counter.add(handoverMatFrame);
 
-  // Subtle coin/ledger scratch & workshop oil-ring patina on the wooden countertop
-  buildWorkshopFloorDecals(t1Counter, [
-    { kind: 'table_wear', x: -0.05, z: 0.18, scaleX: 0.82, scaleZ: 1.38, rotY: 0.05, strength: 0.62, y: 1.052 },
-    { kind: 'drag_scratches', x: -0.06, z: 0.25, scaleX: 0.78, scaleZ: 1.45, rotY: 0.08, strength: 0.52, y: 1.053 },
-    { kind: 'wood_stain', x: 0.14, z: -0.62, scaleX: 0.44, scaleZ: 0.48, rotY: 0.4, strength: 0.46, y: 1.052 },
-  ]);
+  const handoverMatFelt = new THREE.Mesh(
+    new THREE.BoxGeometry(0.48, 0.02, 0.8),
+    emeraldZoneMat,
+  );
+  handoverMatFelt.position.set(-0.22, 1.065, -0.05);
+  t1Counter.add(handoverMatFelt);
 
-  const t1Ledger = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.44), mats.plaster);
-  t1Ledger.position.set(-0.14, 1.082, -0.72);
+  // Merchant Ledger & Glowing Brass Cashier Lamp
+  const t1LedgerCover = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.045, 0.46), mats.crimson);
+  t1LedgerCover.position.set(-0.14, 1.075, -0.82);
+  t1LedgerCover.rotation.y = 0.16;
+  t1Counter.add(t1LedgerCover);
+
+  const t1Ledger = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.055, 0.42), mats.plaster);
+  t1Ledger.position.set(-0.13, 1.085, -0.82);
   t1Ledger.rotation.y = 0.16;
   t1Counter.add(t1Ledger);
-  const t1LampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 0.08, 8), mats.iron);
-  t1LampBase.position.set(-0.24, 1.078, -1.06);
+
+  const t1LampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.09, 10), mats.brass);
+  t1LampBase.position.set(-0.24, 1.09, -1.16);
   t1Counter.add(t1LampBase);
   const t1LampGlow = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.07, 0.08, 0.16, 8),
-    new THREE.MeshStandardMaterial({ color: 0xffe49c, emissive: 0xffa834, emissiveIntensity: 1.55 }),
+    new THREE.CylinderGeometry(0.08, 0.09, 0.18, 10),
+    new THREE.MeshStandardMaterial({
+      color: 0xffe8a3,
+      emissive: 0xffb338,
+      emissiveIntensity: 1.65,
+    }),
   );
-  t1LampGlow.position.set(-0.24, 1.188, -1.06);
+  t1LampGlow.position.set(-0.24, 1.21, -1.16);
   t1Counter.add(t1LampGlow);
+  const t1LampDome = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.1, 10), mats.brass);
+  t1LampDome.position.set(-0.24, 1.33, -1.16);
+  t1Counter.add(t1LampDome);
+
   const t1Stool = createWoodenStool(mats);
   t1Stool.position.set(0.92, 0, 0.95);
   t1Counter.add(t1Stool);
-  tier1Group.add(t1Counter);
-
-  // Tier 1 Wooden Shop Work-Wear Floor Decals (sawdust/wood-shavings near carpentry bay, stains, corner dust, traffic paths)
-  buildForgeWingAndHallDecals(tier1Group, {
-    seed: 1101,
-    activeBays: [{ x: -6.8 }],
-    isWoodFloor: true,
-    hallY: 0.034,
-    forgePadY: 0.034,
-  });
-
-  // Subtle surface-aligned thermal smoke/soot plumes above wall torches on wooden planks
-  buildSurfaceDecals(
-    tier1Group,
-    generateWallSootPlacements(
-      [
-        { x: -9.31, y: 2.86, z: -1.6, facing: 'west', scaleU: 0.62, scaleV: 1.02, strength: 0.6 },
-        { x: -4.6, y: 2.86, z: -9.31, facing: 'north', scaleU: 0.64, scaleV: 1.06, strength: 0.62 },
-        { x: 4.2, y: 2.86, z: -9.31, facing: 'north', scaleU: 0.6, scaleV: 1.0, strength: 0.58 },
-      ],
-      1907,
-    ),
-  );
+  root.add(t1Counter);
 
   // =========================================================================
   // TIER 2: THE ORNATE STONE SHOP (حجر فخم + زخارف تنين ونباتات بيضاء + كرسي جيمينج حجري)
@@ -2277,14 +2800,16 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   interactables.push(checkoutHitbox);
 
   // =========================================================================
-  // ANIMATED DOUBLE ENTRANCE DOORS (Z = 7.45, Hinges at X = -1.45, +1.45)
+  // ANIMATED DOUBLE ENTRANCE DOORS (Z = 8.94 in 20% expanded store)
   // =========================================================================
   const doorLeftPivot = new THREE.Group();
-  doorLeftPivot.position.set(-1.42, 0, 7.45);
+  doorLeftPivot.position.set(-1.42 * 1.2, 0, 7.45 * 1.2);
+  doorLeftPivot.scale.set(1.2, 1, 1);
   root.add(doorLeftPivot);
 
   const doorRightPivot = new THREE.Group();
-  doorRightPivot.position.set(1.42, 0, 7.45);
+  doorRightPivot.position.set(1.42 * 1.2, 0, 7.45 * 1.2);
+  doorRightPivot.scale.set(1.2, 1, 1);
   root.add(doorRightPivot);
 
   const buildDoorWingVisual = (side: -1 | 1, style: 'wood' | 'stone'): THREE.Group => {
@@ -2410,32 +2935,36 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   doorRightPivot.add(doorRightStone);
 
   // =========================================================================
-  // OFFICE ANNEX & LOCKED DOORWAY (preserved intact!)
+  // OFFICE ANNEX & LOCKED DOORWAY (aligned with widened right wall at X = 10.38)
   // =========================================================================
-  const officeJambN = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.55, 0.28), mats.hearthStone);
-  officeJambN.position.set(7.65, 1.27, -1.45);
-  root.add(officeJambN);
-  const officeJambS = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.55, 0.28), mats.hearthStone);
-  officeJambS.position.set(7.65, 1.27, 0.65);
-  root.add(officeJambS);
-  const officeLintel = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.3, 2.4), mats.darkWood);
-  officeLintel.position.set(7.65, 2.6, -0.4);
-  root.add(officeLintel);
+  const officeAnnexGroup = new THREE.Group();
+  officeAnnexGroup.position.set(2.73, 0, 0);
+  root.add(officeAnnexGroup);
+
+  const officeJambN = new THREE.Mesh(new THREE.BoxGeometry(0.46, 2.65, 0.32), mats.whiteMarble);
+  officeJambN.position.set(7.65, 1.32, -1.45);
+  officeAnnexGroup.add(officeJambN);
+  const officeJambS = new THREE.Mesh(new THREE.BoxGeometry(0.46, 2.65, 0.32), mats.whiteMarble);
+  officeJambS.position.set(7.65, 1.32, 0.65);
+  officeAnnexGroup.add(officeJambS);
+  const officeLintel = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.32, 2.46), mats.brass);
+  officeLintel.position.set(7.65, 2.66, -0.4);
+  officeAnnexGroup.add(officeLintel);
 
   const officeDoorBarrier = new THREE.Group();
   officeDoorBarrier.position.set(7.65, 0, -0.4);
   const gatePanel = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 1.88), mats.darkWood);
   gatePanel.position.y = 0.42;
   officeDoorBarrier.add(gatePanel);
-  const gateRailTop = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 1.88), mats.darkWood);
+  const gateRailTop = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 1.88), mats.brass);
   gateRailTop.position.y = 1.65;
   officeDoorBarrier.add(gateRailTop);
   for (let b = -3; b <= 3; b++) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.11, 2.05, 0.08), mats.obsidianIron);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.05, 0.08), mats.iron);
     bar.position.set(0, 1.04, b * 0.26);
     bar.castShadow = true;
     officeDoorBarrier.add(bar);
-    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.24, 4), mats.iron);
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.22, 4), mats.brass);
     spike.rotation.y = Math.PI / 4;
     spike.position.set(0, 2.18, b * 0.26);
     officeDoorBarrier.add(spike);
@@ -2443,7 +2972,7 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   const lockPlate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.3), mats.brass);
   lockPlate.position.set(0, 1.15, 0);
   officeDoorBarrier.add(lockPlate);
-  root.add(officeDoorBarrier);
+  officeAnnexGroup.add(officeDoorBarrier);
 
   const officeDoorHitbox = new THREE.Mesh(
     new THREE.BoxGeometry(1.0, 2.4, 2.1),
@@ -2451,98 +2980,59 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   );
   officeDoorHitbox.position.set(7.45, 1.2, -0.4);
   officeDoorHitbox.userData = { interactType: 'office_door' };
-  root.add(officeDoorHitbox);
+  officeAnnexGroup.add(officeDoorHitbox);
   interactables.push(officeDoorHitbox);
 
-  const officeFloor = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.1, 9.0), mats.woodSubfloor);
+  // HR Room Expansion Annex Floor: Matching Clean Warm-Cream Stylized Tile Floor & Sleek Rounded Rug
+  const officeFloor = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.1, 9.0), sandstoneSubfloorMat);
   officeFloor.position.set(9.55, -0.045, -1.85);
   officeFloor.receiveShadow = true;
-  root.add(officeFloor);
+  officeAnnexGroup.add(officeFloor);
 
-  buildWoodFloorPlanks(
-    root,
-    { minX: 7.72, maxX: 11.28, minZ: -6.12, maxZ: 2.42 },
-    mats.realWoodPlank,
-    {
-      seed: 9511,
-      y: 0.001,
-      thickness: 0.02,
-      plankWidth: 0.34,
-      plankLength: 2.15,
-      gap: 0.015,
-      along: 'z',
-      palette: WARM_WOOD_PALETTE,
-      excludeRects: [{ minX: 8.4, maxX: 10.8, minZ: -3.45, maxZ: 0.25 }],
-      receiveShadow: true,
-    },
-  );
+  const officeTileFloorMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: createCartoonTileFloorTexture(1.3, 3.0),
+    roughness: 0.93,
+    metalness: 0.0,
+  });
+  const officeTileFloor = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 8.7), officeTileFloorMat);
+  officeTileFloor.rotation.x = -Math.PI / 2;
+  officeTileFloor.position.set(9.52, 0.009, -1.85);
+  officeTileFloor.receiveShadow = true;
+  officeAnnexGroup.add(officeTileFloor);
 
-  // Subtle Office Annex foot-traffic, chair scrape & threshold wear decals
-  buildWorkshopFloorDecals(
-    root,
-    [
-      { kind: 'crevice_grit', x: 8.15, z: -0.4, scaleX: 1.05, scaleZ: 1.35, rotY: 0.15, strength: 0.9 },
-      { kind: 'foot_wear', x: 8.35, z: -4.55, scaleX: 1.15, scaleZ: 1.05, rotY: 0.6, strength: 0.9 },
-      { kind: 'drag_scratches', x: 8.45, z: -4.7, scaleX: 0.95, scaleZ: 0.85, rotY: 1.25, strength: 0.88 },
-      { kind: 'wood_stain', x: 9.25, z: -3.72, scaleX: 1.05, scaleZ: 0.9, rotY: 0.35, strength: 0.88 },
-      { kind: 'foot_wear', x: 8.8, z: -5.3, scaleX: 1.1, scaleZ: 0.95, rotY: 2.1, strength: 0.86 },
-    ],
-    0.024,
-  );
+  const officeRug = createRoundedZoneFloorMat(2.26, 3.55, 0.34, royalNavyMat);
+  officeRug.position.set(9.6, 0.022, -1.6);
+  officeAnnexGroup.add(officeRug);
+  const officeRugTrim = createRoundedOutlineBand(2.34, 3.63, 0.36, 0.055, thinBronzeTrimMat);
+  officeRugTrim.position.set(9.6, 0.027, -1.6);
+  officeAnnexGroup.add(officeRugTrim);
 
-  const officeRug = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.02, 3.6), mats.cobalt);
-  officeRug.position.set(9.6, 0.034, -1.6);
-  root.add(officeRug);
-  const officeRugTrim = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.012, 3.75), mats.brass);
-  officeRugTrim.position.set(9.6, 0.024, -1.6);
-  root.add(officeRugTrim);
-
-  const officeBackWall = new THREE.Mesh(new THREE.BoxGeometry(3.96, 3.48, 0.34), mats.mortarBed);
+  const officeBackWall = new THREE.Mesh(new THREE.BoxGeometry(3.96, 3.48, 0.34), wallMasonryShortMat);
   officeBackWall.position.set(9.55, 1.74, -6.35);
   officeBackWall.castShadow = true;
   officeBackWall.receiveShadow = true;
-  root.add(officeBackWall);
+  officeAnnexGroup.add(officeBackWall);
 
-  const officeRightWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.94, 9.02), mats.mortarBed);
+  const officeRightWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.94, 9.02), wallMasonryLowMat);
   officeRightWall.position.set(11.45, 0.47, -1.85);
   officeRightWall.receiveShadow = true;
-  root.add(officeRightWall);
-  const officeRightCap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.1, 9.1), mats.darkWood);
+  officeAnnexGroup.add(officeRightWall);
+  const officeRightCap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 9.12), ivoryStonePillarMat);
   officeRightCap.position.set(11.45, 0.98, -1.85);
-  root.add(officeRightCap);
+  officeAnnexGroup.add(officeRightCap);
 
-  const officeFrontWall = new THREE.Mesh(new THREE.BoxGeometry(3.92, 0.94, 0.3), mats.mortarBed);
+  const officeFrontWall = new THREE.Mesh(new THREE.BoxGeometry(3.92, 0.94, 0.3), wallMasonryLowMat);
   officeFrontWall.position.set(9.55, 0.47, 2.65);
   officeFrontWall.receiveShadow = true;
-  root.add(officeFrontWall);
-  const officeFrontCap = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.1, 0.48), mats.darkWood);
+  officeAnnexGroup.add(officeFrontWall);
+  const officeFrontCap = new THREE.Mesh(new THREE.BoxGeometry(4.02, 0.12, 0.48), ivoryStonePillarMat);
   officeFrontCap.position.set(9.55, 0.98, 2.65);
-  root.add(officeFrontCap);
+  officeAnnexGroup.add(officeFrontCap);
 
-  buildStoneMasonryInstanced(
-    root,
-    [
-      { cx: 9.55, cy: 0, cz: -6.35, rotY: 0, length: 3.88, height: 3.44, depthOffset: 0.156 },
-      { cx: 11.45, cy: 0, cz: -1.85, rotY: -Math.PI / 2, length: 8.9, height: 0.9, depthOffset: 0.136 },
-      { cx: 11.45, cy: 0, cz: -1.85, rotY: Math.PI / 2, length: 8.9, height: 0.9, depthOffset: 0.136 },
-      { cx: 9.55, cy: 0, cz: 2.65, rotY: Math.PI, length: 3.85, height: 0.9, depthOffset: 0.136 },
-      { cx: 9.55, cy: 0, cz: 2.65, rotY: 0, length: 3.85, height: 0.9, depthOffset: 0.136 },
-    ],
-    mats.realStoneBlock,
-    {
-      seed: 6111,
-      palette: [0xffffff, 0xf2ede4, 0xded9d0, 0xf5e5cc, 0xd3d8de],
-      courseScale: 0.95,
-      minProtrusion: 0.034,
-      maxProtrusion: 0.062,
-      mortarGap: 0.016,
-      castShadow: true,
-      receiveShadow: true,
-    },
-  );
-  addContactAoStrip(root, 9.55, 0.025, -6.05, 3.8, 0.36, 0, 0.46);
-  addContactAoStrip(root, 11.2, 0.025, -1.85, 8.8, 0.34, Math.PI / 2, 0.44);
-  addContactAoStrip(root, 9.55, 0.025, 2.4, 3.7, 0.34, 0, 0.44);
+  addContactAoStrip(officeAnnexGroup, 9.55, 0.015, -6.05, 3.8, 0.32, 0, 0.16);
+  addContactAoStrip(officeAnnexGroup, 11.2, 0.015, -1.85, 8.8, 0.3, Math.PI / 2, 0.15);
+  addContactAoStrip(officeAnnexGroup, 9.55, 0.015, 2.4, 3.7, 0.3, 0, 0.15);
 
   const officeDeskGroup = new THREE.Group();
   officeDeskGroup.position.set(9.6, 0, -4.6);
@@ -2578,14 +3068,14 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   );
   deskLampOrb.position.set(0.58, 1.12, -0.2);
   officeDeskGroup.add(deskLampOrb);
-  root.add(officeDeskGroup);
+  officeAnnexGroup.add(officeDeskGroup);
 
   const officeShelf = createBookshelfWithProps(mats, 1.95);
   officeShelf.position.set(9.55, 0, -6.02);
-  root.add(officeShelf);
+  officeAnnexGroup.add(officeShelf);
   const officeStool = createWoodenStool(mats);
   officeStool.position.set(8.2, 0, -4.6);
-  root.add(officeStool);
+  officeAnnexGroup.add(officeStool);
 
   const officeDeskHitbox = new THREE.Mesh(
     new THREE.BoxGeometry(2.1, 1.6, 1.5),
@@ -2593,7 +3083,7 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   );
   officeDeskHitbox.position.set(9.6, 0.8, -4.6);
   officeDeskHitbox.userData = { interactType: 'office_desk' };
-  root.add(officeDeskHitbox);
+  officeAnnexGroup.add(officeDeskHitbox);
   interactables.push(officeDeskHitbox);
 
   // =========================================================================
@@ -2602,53 +3092,54 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   const torchLights: THREE.PointLight[] = [];
   const torchFlames: THREE.Mesh[] = [];
   const torchSpots: Array<[number, number, number]> = [
-    [-9.25, 2.35, -1.6],
-    [-4.6, 2.35, -9.25],
-    [4.2, 2.35, -9.25],
+    [-9.25 * 1.2, 2.35, -1.6 * 1.2],
+    [-4.6 * 1.2, 2.35, -9.25 * 1.2],
+    [4.2 * 1.2, 2.35, -9.25 * 1.2],
   ];
   torchSpots.forEach(([tx, ty, tz], idx) => {
     const isWestWall = tx < -8;
+    const torchParent = isWestWall ? hall2PreExpansionProps : root;
     // Forged-iron wall backing plate & sconce collar grounding the torch onto the wall
     const wallPlate = new THREE.Mesh(
       new THREE.BoxGeometry(isWestWall ? 0.04 : 0.22, 0.36, isWestWall ? 0.22 : 0.04),
       mats.obsidianIron,
     );
     wallPlate.position.set(isWestWall ? tx - 0.11 : tx, ty - 0.02, isWestWall ? tz : tz - 0.11);
-    root.add(wallPlate);
+    torchParent.add(wallPlate);
     const sconceArm = new THREE.Mesh(
       new THREE.BoxGeometry(isWestWall ? 0.14 : 0.05, 0.05, isWestWall ? 0.05 : 0.14),
       mats.iron,
     );
     sconceArm.position.set(isWestWall ? tx - 0.05 : tx, ty - 0.08, isWestWall ? tz : tz - 0.05);
-    root.add(sconceArm);
+    torchParent.add(sconceArm);
     const bracket = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.046, 0.28, 8), mats.iron);
     bracket.position.set(tx, ty, tz);
-    root.add(bracket);
+    torchParent.add(bracket);
     const cupCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.074, 0.06, 8), mats.obsidianIron);
     cupCollar.position.set(tx, ty + 0.13, tz);
-    root.add(cupCollar);
+    torchParent.add(cupCollar);
     const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 8), mats.ember);
     flame.position.set(tx, ty + 0.25, tz);
-    root.add(flame);
+    torchParent.add(flame);
     torchFlames.push(flame);
     if (idx < 2) {
       const pLight = new THREE.PointLight(0xffb15c, 4.6, 9.2, 2.0);
       pLight.position.set(tx + (isWestWall ? 0.52 : 0), ty + 0.18, tz + (tz < -8 ? 0.52 : 0));
-      root.add(pLight);
+      torchParent.add(pLight);
       torchLights.push(pLight);
     }
   });
 
-  [-2.35, 2.35].forEach((lx) => {
+  [-2.35 * 1.2, 2.35 * 1.2].forEach((lx) => {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.5, 8), mats.darkWood);
-    post.position.set(lx, 1.25, 8.25);
+    post.position.set(lx, 1.25, 8.25 * 1.2);
     post.castShadow = true;
     root.add(post);
     const lantern = new THREE.Mesh(
       new THREE.BoxGeometry(0.28, 0.34, 0.28),
       new THREE.MeshStandardMaterial({ color: 0xffdc8a, emissive: 0xffa438, emissiveIntensity: 1.4 }),
     );
-    lantern.position.set(lx, 2.54, 8.25);
+    lantern.position.set(lx, 2.54, 8.25 * 1.2);
     root.add(lantern);
   });
 
@@ -2742,16 +3233,18 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   tier2Group.add(grindGroup);
 
   // Central Forge Output Bench (X = 5.05, Z = -7.8) — Tier 1 Heavy Timber Bench with Legs, Corbels, Pegs & AO
-  addContactAoBox(tier1Group, 5.05, 0.035, -7.8, 2.16, 2.16, 0, 0.62);
+  const t1ForgeOutputBenchGroup = new THREE.Group();
+  root.add(t1ForgeOutputBenchGroup);
+  addContactAoBox(t1ForgeOutputBenchGroup, 5.05, 0.035, -7.8, 2.16, 2.16, 0, 0.62);
   const outBenchWood = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.74, 1.62), mats.woodSubfloor);
   outBenchWood.position.set(5.05, 0.37, -7.8);
   outBenchWood.castShadow = true;
   outBenchWood.receiveShadow = true;
-  tier1Group.add(outBenchWood);
+  t1ForgeOutputBenchGroup.add(outBenchWood);
 
   const outBenchPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.1, 1.68), mats.darkWood);
   outBenchPlinth.position.set(5.05, 0.05, -7.8);
-  tier1Group.add(outBenchPlinth);
+  t1ForgeOutputBenchGroup.add(outBenchPlinth);
 
   const outBenchPegs: TimberPegSpec[] = [];
   [-0.78, 0.78].forEach((ox) => {
@@ -2759,7 +3252,7 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
       const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.76, 0.14), mats.darkWood);
       leg.position.set(5.05 + ox, 0.38, -7.8 + oz);
       leg.castShadow = true;
-      tier1Group.add(leg);
+      t1ForgeOutputBenchGroup.add(leg);
       outBenchPegs.push(
         { x: 5.05 + ox, y: 0.68, z: -7.8 + oz + (oz > 0 ? 0.072 : -0.072), axis: 'z', radius: 0.015, length: 0.028 },
         { x: 5.05 + ox + (ox > 0 ? 0.072 : -0.072), y: 0.68, z: -7.8 + oz, axis: 'x', radius: 0.015, length: 0.028 },
@@ -2771,9 +3264,9 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   outBenchWoodTop.position.set(5.05, 0.775, -7.8);
   outBenchWoodTop.castShadow = true;
   outBenchWoodTop.receiveShadow = true;
-  tier1Group.add(outBenchWoodTop);
+  t1ForgeOutputBenchGroup.add(outBenchWoodTop);
   buildWoodPlankPanelsInstanced(
-    tier1Group,
+    t1ForgeOutputBenchGroup,
     [
       { cx: 5.05, cy: 0.4, cz: -7.8 + 0.808, rotY: 0, width: 1.5, height: 0.64, grainAxis: 'vertical', plankWidth: 0.24, plankThickness: 0.022, palette: WARM_WOOD_PALETTE },
       { cx: 5.05, cy: 0.4, cz: -7.8 - 0.808, rotY: Math.PI, width: 1.5, height: 0.64, grainAxis: 'vertical', plankWidth: 0.24, plankThickness: 0.022, palette: WARM_WOOD_PALETTE },
@@ -2784,8 +3277,8 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     mats.realWoodPlank,
     { seed: 1309, castShadow: true, receiveShadow: true },
   );
-  buildTimberPegsInstanced(tier1Group, outBenchPegs, mats.woodJoineryPeg);
-  buildWorkshopFloorDecals(tier1Group, [
+  buildTimberPegsInstanced(t1ForgeOutputBenchGroup, outBenchPegs, mats.woodJoineryPeg);
+  buildWorkshopFloorDecals(t1ForgeOutputBenchGroup, [
     { kind: 'table_wear', x: 5.05, z: -7.8, scaleX: 1.36, scaleZ: 1.34, rotY: -0.14, strength: 0.62, y: 0.853 },
     { kind: 'drag_scratches', x: 5.05, z: -7.8, scaleX: 1.38, scaleZ: 1.38, rotY: 0.22, strength: 0.56, y: 0.854 },
   ]);
@@ -2898,12 +3391,12 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
       { cx: x, cy: y + sz - 0.016, cz: z, rotX: -Math.PI / 2, width: sz - 0.02, height: sz - 0.02, grainAxis: 'horizontal', plankWidth: pw, plankThickness: 0.018, gap: 0.01, palette: pal },
     );
   };
-  addCrate(7.05, 0, -8.25, 0.88, false);
-  addCrate(6.2, 0, -8.35, 0.76, false);
-  addCrate(7.0, 0.88, -8.2, 0.62, true);
+  addCrate(12.1, 0, -14.25, 0.88, false);
+  addCrate(11.25, 0, -14.35, 0.76, false);
+  addCrate(12.05, 0.88, -14.2, 0.62, true);
   // Soft floor contact shadows grounding the back-right storage crates across all tiers
-  addContactAoBox(root, 7.05, 0.041, -8.25, 1.12, 1.12, 0, 0.58);
-  addContactAoBox(root, 6.2, 0.041, -8.35, 0.98, 0.98, 0, 0.56);
+  addContactAoBox(root, 12.1, 0.041, -14.25, 1.12, 1.12, 0, 0.58);
+  addContactAoBox(root, 11.25, 0.041, -14.35, 0.98, 0.98, 0, 0.56);
   buildWoodPlankPanelsInstanced(root, cratePanels, mats.realWoodPlank, {
     seed: 1348,
     castShadow: true,
@@ -2912,8 +3405,8 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
 
   const storageBarrelStaves: WoodPlankPanelSpec[] = [];
   for (let i = 0; i < 3; i++) {
-    const bx = 7.05 - (i % 2) * 0.76;
-    const bz = -7.0 - Math.floor(i / 2) * 0.68;
+    const bx = 12.12 - (i % 2) * 0.74;
+    const bz = -12.65 - Math.floor(i / 2) * 0.68;
     addContactAoBox(root, bx, 0.041, bz, 0.78, 0.78, 0, 0.56);
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.27, 0.82, 12), mats.woodSubfloor);
     barrel.position.set(bx, 0.41, bz);
@@ -2949,10 +3442,10 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
 
   // Tier 2 Stone blocks & decorative vase in storage corner
   const stoneBlock1 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.46, 0.58), mats.carvedStone);
-  stoneBlock1.position.set(6.2, 0.98, -8.35);
+  stoneBlock1.position.set(11.25, 0.98, -14.35);
   tier2Group.add(stoneBlock1);
   const storageBookshelf = createBookshelfWithProps(mats, 1.45);
-  storageBookshelf.position.set(6.75, 0, -9.16);
+  storageBookshelf.position.set(11.75, 0, -15.05);
   tier2Group.add(storageBookshelf);
 
   // =========================================================================
@@ -3128,7 +3621,7 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     cz: number,
     rotY: number,
     items: WeaponId[],
-    parentGroup: THREE.Group = tier1Group,
+    parentGroup: THREE.Group = root,
     slotTierKey: 1 | 2 = 1,
     minTier = 1,
     width = 2.65,
@@ -3138,144 +3631,253 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     rackGroup.rotation.y = rotY;
     parentGroup.add(rackGroup);
 
-    // Floor contact AO shadow beneath the wooden display rack footprint
+    // Floor contact AO shadow beneath the medieval armory display stand
     addContactAoBox(rackGroup, 0, 0.035, 0, width + 0.46, 1.84, 0, 0.62);
 
-    const base = new THREE.Mesh(new THREE.BoxGeometry(width - 0.02, 0.275, 1.35), mats.woodSubfloor);
-    base.position.y = 0.138;
+    // 1. Sturdy Stepped Cream-Stone, Forged-Steel & Bronze Plinth Base (Phase 3 Part 8)
+    const baseFoot = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 0.12, 0.08, 1.46),
+      mats.carvedStone,
+    );
+    baseFoot.position.y = 0.04;
+    baseFoot.castShadow = true;
+    baseFoot.receiveShadow = true;
+    rackGroup.add(baseFoot);
+
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.02, 0.22, 1.36),
+      mats.whiteMarble,
+    );
+    base.position.y = 0.18;
     base.castShadow = true;
     base.receiveShadow = true;
     rackGroup.add(base);
 
-    // Base corner framing blocks & subtle upper deck rim molding
-    const rackPegs: TimberPegSpec[] = [];
+    // Warm oak top deck trim + polished bronze front bumper rail + live capacity state indicator strip
+    const lowerOakDeck = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.08, 0.03, 1.28),
+      mats.darkWood,
+    );
+    lowerOakDeck.position.set(0, 0.285, 0);
+    lowerOakDeck.receiveShadow = true;
+    rackGroup.add(lowerOakDeck);
+
+    const frontBrassRail = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 0.06, 0.06, 0.065),
+      mats.brass,
+    );
+    frontBrassRail.position.set(0, 0.275, 0.68);
+    rackGroup.add(frontBrassRail);
+
+    const rackStateStrip = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.42, 0.055, 0.05),
+      new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        emissive: 0x334155,
+        emissiveIntensity: 0.45,
+        roughness: 0.3,
+      }),
+    );
+    rackStateStrip.position.set(0, 0.15, 0.695);
+    rackGroup.add(rackStateStrip);
+    rackGroup.userData.statusStrip = rackStateStrip;
+
+    // Crimson guild-velvet runner on lower presentation deck
+    const lowerVelvetRunner = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.26, 0.024, 0.52),
+      mats.crimson,
+    );
+    lowerVelvetRunner.position.set(0, 0.3, 0.31);
+    lowerVelvetRunner.receiveShadow = true;
+    rackGroup.add(lowerVelvetRunner);
+
+    // Base corner bronze & iron brackets
     [-width / 2 + 0.06, width / 2 - 0.06].forEach((bx) => {
       [-0.63, 0.63].forEach((bz) => {
-        const corner = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.295, 0.11), mats.darkWood);
-        corner.position.set(bx, 0.148, bz);
+        const corner = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.3, 0.13), mats.brass);
+        corner.position.set(bx, 0.15, bz);
         corner.castShadow = true;
         rackGroup.add(corner);
-        rackPegs.push({ x: bx, y: 0.15, z: bz + (bz > 0 ? 0.058 : -0.058), axis: 'z', radius: 0.014, length: 0.026 });
       });
     });
 
-    // Thickened stepped middle timber shelf with beveled 3D plank top, front lip rail & corbel brackets
-    // (stepped behind lower pedestals at z=0.22..0.38 so tall weapons never clip the upper shelf)
-    const shelfCore = new THREE.Mesh(new THREE.BoxGeometry(width - 0.1, 0.095, 0.62), mats.darkWood);
-    shelfCore.position.set(0, 0.555, -0.21);
+    // 2. Stepped Upper Presentation Gallery Shelf (Cream Stone Riser + Warm Oak & Velvet Deck)
+    const upperRiser = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.16, 0.34, 0.58),
+      mats.carvedStone,
+    );
+    upperRiser.position.set(0, 0.46, -0.22);
+    upperRiser.castShadow = true;
+    upperRiser.receiveShadow = true;
+    rackGroup.add(upperRiser);
+
+    const shelfCore = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.08, 0.075, 0.64),
+      mats.darkWood,
+    );
+    shelfCore.position.set(0, 0.64, -0.21);
     shelfCore.castShadow = true;
     shelfCore.receiveShadow = true;
     rackGroup.add(shelfCore);
 
-    const shelfFrontLip = new THREE.Mesh(new THREE.BoxGeometry(width - 0.08, 0.065, 0.05), mats.darkWood);
-    shelfFrontLip.position.set(0, 0.59, 0.115);
+    const upperVelvetRunner = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.28, 0.022, 0.48),
+      mats.crimson,
+    );
+    upperVelvetRunner.position.set(0, 0.682, -0.2);
+    upperVelvetRunner.receiveShadow = true;
+    rackGroup.add(upperVelvetRunner);
+
+    const shelfFrontLip = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.06, 0.055, 0.055),
+      mats.brass,
+    );
+    shelfFrontLip.position.set(0, 0.66, 0.115);
     shelfFrontLip.castShadow = true;
     rackGroup.add(shelfFrontLip);
 
-    // Angled wooden corbel brackets supporting stepped middle shelf from rear framing
-    [-width / 2 + 0.28, 0, width / 2 - 0.28].forEach((bx) => {
-      const corbel = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.26, 0.44), mats.darkWood);
-      corbel.position.set(bx, 0.43, -0.26);
-      corbel.rotation.x = 0.42;
-      corbel.castShadow = true;
-      rackGroup.add(corbel);
-      rackPegs.push({ x: bx, y: 0.555, z: 0.145, axis: 'z', radius: 0.015, length: 0.028 });
-    });
-
-    // Heavy rear timber posts with top caps + uniting upper horizontal header beam
-    [-width / 2 + 0.12, width / 2 - 0.12].forEach((px, pIdx) => {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.17, 1.5, 0.19), mats.darkWood);
-      post.position.set(px, 0.78, -0.52);
-      post.rotation.z = pIdx === 0 ? 0.012 : -0.015;
+    // Sculpted side A-frame stanchions with warm oak & bronze capitals
+    [-width / 2 + 0.11, width / 2 - 0.11].forEach((px, pIdx) => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.56, 0.22), mats.darkWood);
+      post.position.set(px, 0.81, -0.52);
       post.castShadow = true;
       post.receiveShadow = true;
       rackGroup.add(post);
 
-      const postCap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.07, 0.24), mats.darkWood);
-      postCap.position.set(px, 1.545, -0.52);
+      const sideCheek = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.92, 0.18), mats.brass);
+      sideCheek.position.set(px, 0.68, -0.12);
+      sideCheek.rotation.x = -0.62;
+      sideCheek.castShadow = true;
+      rackGroup.add(sideCheek);
+
+      const postCap = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.28), mats.brass);
+      postCap.position.set(px, 1.61, -0.52);
       rackGroup.add(postCap);
 
-      rackPegs.push(
-        { x: px, y: 1.43, z: -0.415, axis: 'z', radius: 0.017, length: 0.032 },
-        { x: px, y: 0.57, z: -0.415, axis: 'z', radius: 0.017, length: 0.032 },
+      const sideSign = pIdx === 0 ? -1 : 1;
+      const flankBoss = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.12, 0.04, 10),
+        mats.brass,
       );
+      flankBoss.rotation.z = Math.PI / 2;
+      flankBoss.position.set(px + sideSign * 0.095, 1.05, -0.52);
+      rackGroup.add(flankBoss);
     });
 
-    const headerBeam = new THREE.Mesh(new THREE.BoxGeometry(width + 0.04, 0.13, 0.21), mats.darkWood);
-    headerBeam.position.set(0, 1.44, -0.52);
-    headerBeam.castShadow = true;
-    rackGroup.add(headerBeam);
-    const headerCap = new THREE.Mesh(new THREE.BoxGeometry(width + 0.14, 0.06, 0.28), mats.darkWood);
-    headerCap.position.set(0, 1.535, -0.51);
-    headerCap.rotation.x = 0.08;
-    rackGroup.add(headerCap);
-
-    const backBoard = new THREE.Mesh(new THREE.BoxGeometry(width - 0.28, 1.18, 0.08), mats.woodSubfloor);
-    backBoard.position.set(0, 0.82, -0.54);
+    // 3. Royal Navy & Gold Armory Backboard & Overhead Crest Canopy
+    const backBoard = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.24, 1.24, 0.08),
+      mats.darkWood,
+    );
+    backBoard.position.set(0, 0.88, -0.55);
     backBoard.castShadow = true;
     backBoard.receiveShadow = true;
     rackGroup.add(backBoard);
 
-    buildWoodPlankPanelsInstanced(
-      rackGroup,
-      [
-        { cx: 0, cy: 0.14, cz: 0.672, rotY: 0, width: width - 0.14, height: 0.27, grainAxis: 'horizontal', plankWidth: 0.13, plankThickness: 0.022, palette: DARK_TIMBER_PALETTE },
-        { cx: 0, cy: 0.14, cz: -0.672, rotY: Math.PI, width: width - 0.14, height: 0.27, grainAxis: 'horizontal', plankWidth: 0.13, plankThickness: 0.022, palette: DARK_TIMBER_PALETTE },
-        { cx: -width * 0.5 + 0.012, cy: 0.14, cz: 0, rotY: -Math.PI / 2, width: 1.22, height: 0.27, grainAxis: 'horizontal', plankWidth: 0.13, plankThickness: 0.022, palette: DARK_TIMBER_PALETTE },
-        { cx: width * 0.5 - 0.012, cy: 0.14, cz: 0, rotY: Math.PI / 2, width: 1.22, height: 0.27, grainAxis: 'horizontal', plankWidth: 0.13, plankThickness: 0.022, palette: DARK_TIMBER_PALETTE },
-        // Lower deck 3D beveled planks
-        { cx: 0, cy: 0.274, cz: 0, rotX: -Math.PI / 2, width: width - 0.02, height: 1.34, grainAxis: 'horizontal', plankWidth: 0.21, plankThickness: 0.022, wearDarkening: 0.04, palette: WARM_WOOD_PALETTE },
-        // Stepped middle shelf 3D beveled top planks
-        { cx: 0, cy: 0.602, cz: -0.21, rotX: -Math.PI / 2, width: width - 0.1, height: 0.62, grainAxis: 'horizontal', plankWidth: 0.19, plankThickness: 0.024, wearDarkening: 0.05, palette: WARM_WOOD_PALETTE },
-        // Rear post front & outer side vertical planks
-        { cx: -width / 2 + 0.12, cy: 0.86, cz: -0.428, rotY: 0, width: 0.17, height: 1.32, grainAxis: 'vertical', plankWidth: 0.16, plankThickness: 0.018, palette: DARK_TIMBER_PALETTE },
-        { cx: -width / 2 + 0.036, cy: 0.86, cz: -0.52, rotY: -Math.PI / 2, width: 0.18, height: 1.32, grainAxis: 'vertical', plankWidth: 0.16, plankThickness: 0.018, palette: DARK_TIMBER_PALETTE },
-        { cx: width / 2 - 0.12, cy: 0.86, cz: -0.428, rotY: 0, width: 0.17, height: 1.32, grainAxis: 'vertical', plankWidth: 0.16, plankThickness: 0.018, palette: DARK_TIMBER_PALETTE },
-        { cx: width / 2 - 0.036, cy: 0.86, cz: -0.52, rotY: Math.PI / 2, width: 0.18, height: 1.32, grainAxis: 'vertical', plankWidth: 0.16, plankThickness: 0.018, palette: DARK_TIMBER_PALETTE },
-        // Backboard vertical planks (front & back)
-        { cx: 0, cy: 0.82, cz: -0.502, rotY: 0, width: width - 0.3, height: 1.16, grainAxis: 'vertical', plankWidth: 0.21, plankThickness: 0.022, palette: WARM_WOOD_PALETTE },
-        { cx: 0, cy: 0.82, cz: -0.578, rotY: Math.PI, width: width - 0.3, height: 1.16, grainAxis: 'vertical', plankWidth: 0.21, plankThickness: 0.022, palette: WARM_WOOD_PALETTE },
-      ],
-      mats.realWoodPlank,
-      { seed: 1530 + Math.round(Math.abs(cx * 11 + cz * 19)), castShadow: true, receiveShadow: true },
+    const backNavyTapestry = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.42, 1.0, 0.03),
+      royalNavyMat,
     );
-    buildTimberPegsInstanced(rackGroup, rackPegs, mats.woodJoineryPeg);
+    backNavyTapestry.position.set(0, 0.94, -0.505);
+    rackGroup.add(backNavyTapestry);
 
-    // Subtle weapon-placement scratch & shelf-wear patina on both display tiers
-    buildWorkshopFloorDecals(rackGroup, [
-      { kind: 'table_wear', x: 0, z: 0.36, scaleX: width - 0.52, scaleZ: 0.44, rotY: -0.06, strength: 0.54, y: 0.299 },
-      { kind: 'drag_scratches', x: 0, z: 0.36, scaleX: width - 0.45, scaleZ: 0.48, rotY: 0.04, strength: 0.5, y: 0.3 },
-      { kind: 'table_wear', x: 0, z: -0.2, scaleX: width - 0.55, scaleZ: 0.42, rotY: 0.05, strength: 0.54, y: 0.631 },
-      { kind: 'drag_scratches', x: 0, z: -0.2, scaleX: width - 0.5, scaleZ: 0.44, rotY: -0.05, strength: 0.5, y: 0.632 },
-    ]);
+    const backCrimsonInset = new THREE.Mesh(
+      new THREE.BoxGeometry(width - 0.56, 0.88, 0.035),
+      mats.crimson,
+    );
+    backCrimsonInset.position.set(0, 0.94, -0.5);
+    rackGroup.add(backCrimsonInset);
 
-    // Weathered decorative wood patch slat nailed onto front base
-    const wornSlat = new THREE.Mesh(new THREE.BoxGeometry(Math.min(1.1, width * 0.48), 0.1, 0.04), mats.lightWood);
-    wornSlat.position.set(-0.22, 0.14, 0.71);
-    wornSlat.rotation.z = -0.045;
-    rackGroup.add(wornSlat);
+    const headerBeam = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 0.08, 0.15, 0.24),
+      mats.whiteMarble,
+    );
+    headerBeam.position.set(0, 1.5, -0.51);
+    headerBeam.castShadow = true;
+    rackGroup.add(headerBeam);
 
-    const colSpacing = items.length > 1 ? 0.72 : 0.82;
+    const headerCap = new THREE.Mesh(
+      new THREE.BoxGeometry(width + 0.18, 0.065, 0.32),
+      mats.brass,
+    );
+    headerCap.position.set(0, 1.6, -0.5);
+    rackGroup.add(headerCap);
+
+    // Center Overhead Armory Crest Plaque
+    const crestPlaque = new THREE.Mesh(
+      new THREE.BoxGeometry(0.78, 0.24, 0.08),
+      mats.brass,
+    );
+    crestPlaque.position.set(0, 1.56, -0.39);
+    rackGroup.add(crestPlaque);
+
+    const crestInner = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 0.18, 0.09),
+      royalNavyMat,
+    );
+    crestInner.position.set(0, 1.56, -0.385);
+    rackGroup.add(crestInner);
+
+    // 4. Dedicated Physical Weapon Slots (6 wide, evenly spaced slots with Hilt Cradle + Upper Blade Fork)
+    const singleWeaponSpread = items.length === 1;
+    const colSpacing = items.length > 1 ? 0.78 : 0.82;
     const startX = -((items.length - 1) * colSpacing) / 2;
 
     items.forEach((wId, itemIdx) => {
       const ix = startX + itemIdx * colSpacing;
       for (let s = 0; s < 6; s++) {
-        const tierRow = s % 2;
-        const depthOffset = Math.floor(s / 2);
-        const px = ix + (depthOffset - 1) * 0.19;
-        const py = tierRow === 0 ? 0.32 : 0.65;
-        const pz = tierRow === 0 ? 0.38 - depthOffset * 0.08 : -0.14 - depthOffset * 0.08;
+        // Slots 0, 1, 2 fill the front lower deck from left to right; Slots 3, 4, 5 fill the elevated rear gallery from left to right
+        const tierRow = singleWeaponSpread ? Math.floor(s / 3) : s % 2;
+        const colInTier = singleWeaponSpread ? s % 3 : Math.floor(s / 2);
+        const lateralStep = singleWeaponSpread ? 0.68 : 0.24;
+        const px = ix + (colInTier - 1) * lateralStep;
+        const py = tierRow === 0 ? 0.32 : 0.7;
+        const pz = tierRow === 0 ? 0.34 : -0.18;
 
-        const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.05, 8), mats.darkWood);
+        // Physical Slot Cradle Mesh (`ped` — toggled by `ped.visible = unlocked && i < maxSlots`)
+        const ped = new THREE.Mesh(
+          new THREE.BoxGeometry(0.24, 0.045, 0.26),
+          mats.darkWood,
+        );
         ped.position.set(px, py, pz);
+        ped.castShadow = true;
+        ped.receiveShadow = true;
+
+        // Brass Hilt Cup Rim on top of the slot cradle
+        const hiltCup = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.085, 0.1, 0.04, 10),
+          mats.brass,
+        );
+        hiltCup.position.set(0, 0.032, 0.02);
+        ped.add(hiltCup);
+
+        // Angled Back Support Stand + Upper Blade Rest Yoke behind each sword slot
+        const supportPost = new THREE.Mesh(
+          new THREE.BoxGeometry(0.045, 0.46, 0.045),
+          mats.iron,
+        );
+        supportPost.position.set(0, 0.22, -0.075);
+        supportPost.rotation.x = -0.18;
+        ped.add(supportPost);
+
+        const bladeFork = new THREE.Mesh(
+          new THREE.BoxGeometry(0.15, 0.038, 0.075),
+          mats.brass,
+        );
+        bladeFork.position.set(0, 0.43, -0.1);
+        ped.add(bladeFork);
+
         rackGroup.add(ped);
         rackPedestalsByTier[slotTierKey][wId].push(ped);
 
+        // Dedicated Weapon Anchor resting directly inside the Hilt Cup & leaning against the Upper Blade Fork
         const slotAnchor = new THREE.Group();
-        slotAnchor.position.set(px, py + 0.03, pz);
-        slotAnchor.rotation.x = 0.22;
-        slotAnchor.scale.setScalar(1.36);
+        slotAnchor.position.set(px, py + 0.052, pz + 0.02);
+        // Slight backward presentation tilt (-0.18 rad) so handle, crossguard, and full blade are 100% visible without clipping
+        slotAnchor.rotation.set(-0.18, 0, 0);
+        slotAnchor.scale.setScalar(1.18);
+        slotAnchor.userData.baseScale = 1.18;
+        slotAnchor.userData.baseY = py + 0.052;
         slotAnchor.visible = false;
         slotAnchor.add(createWeaponMeshById(wId, mats, 1));
         rackGroup.add(slotAnchor);
@@ -3288,13 +3890,20 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
       new THREE.MeshBasicMaterial({ visible: false }),
     );
     hitbox.position.set(0, 0.88, 0);
-    hitbox.userData = { interactType: 'rack', rackType: 'wood', category, weaponId: items[0], minTier };
+    hitbox.userData = {
+      interactType: 'rack',
+      rackType: 'wood',
+      category,
+      weaponId: items[0],
+      minTier,
+    };
     rackGroup.add(hitbox);
     interactables.push(hitbox);
+    return rackGroup;
   };
 
-  buildWoodenDisplayRack('swords', -7.35, 2.7, Math.PI / 2, ['woodenSword']);
-  buildWoodenDisplayRack('daggers', -7.35, -1.7, Math.PI / 2, ['woodenDagger']);
+  const t1SwordRackGroup = buildWoodenDisplayRack('swords', -8.6, 2.7, Math.PI / 2, ['woodenSword']);
+  const t1DaggerRackGroup = buildWoodenDisplayRack('daggers', -8.6, -1.7, Math.PI / 2, ['woodenDagger']);
 
   // --- Tier 2 Larger Ornate Stone Display Racks (3D Coursed Stone Base, Stepped Non-Clipping Shelf & White Reliefs!) ---
   const buildStoneDisplayRack = (
@@ -3540,6 +4149,33 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   stockerRig.group.visible = false;
   root.add(stockerRig.group);
 
+  const employee4Rig = createStaffCharacter('producer', mats);
+  employee4Rig.group.position.set(-1.6, 0, -4.2);
+  employee4Rig.group.visible = false;
+  root.add(employee4Rig.group);
+
+  const cashier2Rig = createStaffCharacter('cashier', mats);
+  cashier2Rig.group.position.set(-14.1, 0, 4.95);
+  cashier2Rig.group.rotation.y = -Math.PI / 2;
+  cashier2Rig.group.visible = false;
+  root.add(cashier2Rig.group);
+
+  const employee5Rig = createStaffCharacter('stocker', mats);
+  employee5Rig.group.position.set(0.6, 0, -4.2);
+  employee5Rig.group.visible = false;
+  root.add(employee5Rig.group);
+
+  const treasurerRig = createStaffCharacter('treasurer', mats);
+  treasurerRig.group.position.set(6.85, 0, -1.65);
+  treasurerRig.group.visible = false;
+  root.add(treasurerRig.group);
+
+  const armyCashierRig = createStaffCharacter('armyCashier', mats);
+  armyCashierRig.group.position.set(-33.35, 0, -3.0);
+  armyCashierRig.group.rotation.y = -Math.PI / 2;
+  armyCashierRig.group.visible = false;
+  root.add(armyCashierRig.group);
+
   return {
     root,
     tier1Group,
@@ -3568,6 +4204,12 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     rackPedestalsByTier,
     tier2WoodClearanceRack,
     tier3ClearanceRack: ironWorkshop.tier3ClearanceRack,
+    t1Counter,
+    t1SwordRackGroup,
+    t1DaggerRackGroup,
+    t1ForgeOutputBenchGroup,
+    orderBoardGroup,
+    orderCollectionGroup,
     registerGroup,
     registerTiers,
     officeDoorBarrier,
@@ -3578,9 +4220,16 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     playerRig,
     staffRigs: {
       cashier: cashierRig,
+      cashier2: cashier2Rig,
       producer: producerRig,
       stocker: stockerRig,
+      employee4: employee4Rig,
+      employee5: employee5Rig,
+      treasurer: treasurerRig,
+      armyCashier: armyCashierRig,
     },
+    hall2DividingWallGroup,
+    hall2PreExpansionProps,
     interactables,
   };
 }
@@ -4461,13 +5110,14 @@ function createEvolvingBlacksmithRig(
   c4.add(c4Crown);
   base.body.add(c4);
 
+  base.group.scale.set(0.84, 1.14, 0.84);
   return {
     ...base,
     hammerArm: base.rightArm,
     woodMalletGroup,
     steelHammerGroup,
     ironForgeOutfit,
-    characterTiers: [c1, c2, c3, c4],
+    characterTiers: [c1, c2, c3, c4] as [THREE.Group, THREE.Group, THREE.Group, THREE.Group],
   };
 }
 
@@ -4598,26 +5248,6 @@ function createArtisanRigBase(
   shadow.renderOrder = 3;
   group.add(shadow);
 
-  if (opts.isPlayer) {
-    const playerRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.35, 0.45, 20),
-      new THREE.MeshBasicMaterial({
-        color: 0xffd25a,
-        transparent: true,
-        opacity: 0.85,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -6,
-        polygonOffsetUnits: -6,
-      }),
-    );
-    playerRing.rotation.x = -Math.PI / 2;
-    playerRing.position.y = 0.054;
-    playerRing.renderOrder = 4;
-    group.add(playerRing);
-  }
-
   const tunicMat = createTintedFabricMaterial(mats, opts.tunicHex, 0.85, 0.04);
   const skinMat = new THREE.MeshStandardMaterial({ color: opts.skinHex ?? 0xefc29c, roughness: 0.72 });
   const hatMat = createTintedLeatherMaterial(mats, opts.hatHex, 0.66, 0.08);
@@ -4677,38 +5307,37 @@ function createArtisanRigBase(
   body.add(toolPouch);
 
   if (opts.isPlayer) {
-    const cloakMat = createTintedFabricMaterial(mats, 0x69593b, 0.88, 0.03);
-    const hoodBack = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.23, 0.26, 10), cloakMat);
-    hoodBack.position.set(0, 0.69, -0.05);
-    hoodBack.rotation.x = -0.18;
-    hoodBack.castShadow = true;
-    body.add(hoodBack);
-    const hoodPeak = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.22, 8), cloakMat);
-    hoodPeak.position.set(0, 0.82, -0.02);
-    hoodPeak.rotation.x = -0.35;
-    hoodPeak.castShadow = true;
-    body.add(hoodPeak);
-    const mantle = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 0.22, 10), cloakMat);
-    mantle.position.set(0, 0.44, -0.02);
-    mantle.castShadow = true;
-    body.add(mantle);
-    const clasp = new THREE.Mesh(new THREE.OctahedronGeometry(0.038, 0), mats.brass);
-    clasp.position.set(0, 0.45, 0.225);
-    body.add(clasp);
-    const pack = new THREE.Mesh(createBeveledBoxGeometry(0.28, 0.32, 0.15, 0.014), mats.leather);
-    pack.position.set(0, 0.26, -0.22);
-    pack.castShadow = true;
-    body.add(pack);
-    const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.3, 8), cloakMat);
-    bedroll.rotation.z = Math.PI / 2;
-    bedroll.position.set(0, 0.43, -0.22);
-    bedroll.castShadow = true;
-    body.add(bedroll);
-    for (const bx of [-0.08, 0.08]) {
-      const packStrap = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.28, 0.022), mats.brass);
-      packStrap.position.set(bx, 0.26, -0.298);
-      body.add(packStrap);
+    // Exclusive Mini Roman Centurion Armor (polished steel breastplate, matte-gold pauldrons, crimson cape)
+    const goldArmorMat = new THREE.MeshStandardMaterial({
+      color: 0xe0b354,
+      roughness: 0.32,
+      metalness: 0.78,
+    });
+    const crimsonCapeMat = createTintedFabricMaterial(mats, 0xb8292b, 0.74, 0.05);
+
+    const lorica = new THREE.Mesh(createBeveledBoxGeometry(0.36, 0.34, 0.29, 0.018), mats.steel);
+    lorica.position.set(0, 0.28, 0.01);
+    lorica.castShadow = true;
+    body.add(lorica);
+
+    const chestEmblem = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), goldArmorMat);
+    chestEmblem.scale.set(1, 1.2, 0.4);
+    chestEmblem.position.set(0, 0.31, 0.165);
+    body.add(chestEmblem);
+
+    for (const px of [-0.23, 0.23]) {
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), goldArmorMat);
+      pauldron.scale.set(1.05, 0.82, 1.05);
+      pauldron.position.set(px, 0.45, 0);
+      pauldron.castShadow = true;
+      body.add(pauldron);
     }
+
+    const cape = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.07), crimsonCapeMat);
+    cape.position.set(0, 0.25, -0.18);
+    cape.rotation.x = 0.14;
+    cape.castShadow = true;
+    body.add(cape);
   }
 
   const head = new THREE.Mesh(pool.head, skinMat);
@@ -4726,9 +5355,57 @@ function createArtisanRigBase(
     capBand.position.y = 0.692;
     body.add(capBand);
   } else {
-    const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), mats.brass);
-    crest.position.set(0, 0.84, 0.12);
-    body.add(crest);
+    // Exclusive Mini Roman Centurion Galea Helmet + Cheek Guards + Sweeping Crimson Plume Crest
+    const goldTrimMat = new THREE.MeshStandardMaterial({
+      color: 0xe0b354,
+      roughness: 0.3,
+      metalness: 0.82,
+    });
+    const crimsonPlumeMat = new THREE.MeshStandardMaterial({
+      color: 0xd42c2c,
+      emissive: 0x540a0a,
+      emissiveIntensity: 0.22,
+      roughness: 0.56,
+      metalness: 0.06,
+    });
+
+    const helmDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.186, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6),
+      mats.steel,
+    );
+    helmDome.position.y = 0.635;
+    helmDome.castShadow = true;
+    body.add(helmDome);
+
+    const browBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.19, 0.192, 0.042, 14),
+      goldTrimMat,
+    );
+    browBand.position.y = 0.675;
+    body.add(browBand);
+
+    for (const cx of [-0.145, 0.145]) {
+      const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.11, 0.09), mats.steel);
+      cheek.position.set(cx, 0.58, 0.05);
+      body.add(cheek);
+    }
+
+    const plumeGroup = new THREE.Group();
+    plumeGroup.position.set(0, 0.82, -0.01);
+    const crestBase = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.055, 0.22), goldTrimMat);
+    crestBase.castShadow = true;
+    plumeGroup.add(crestBase);
+    for (let i = 0; i < 5; i++) {
+      const t = i / 4;
+      const zOff = 0.12 - t * 0.29;
+      const yOff = 0.095 + Math.sin(t * Math.PI) * 0.075 - t * 0.03;
+      const seg = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.095, 5, 8), crimsonPlumeMat);
+      seg.position.set(0, yOff, zOff);
+      seg.rotation.x = -0.34 + t * 0.88;
+      seg.castShadow = true;
+      plumeGroup.add(seg);
+    }
+    body.add(plumeGroup);
   }
 
   const gloveMat = opts.isSmith ? mats.leather : skinMat;
@@ -4745,43 +5422,511 @@ function createArtisanRigBase(
   body.add(rightArm);
 
   const carryMount = new THREE.Group();
-  carryMount.position.set(0.0, 0.28, 0.32);
-  carryMount.rotation.x = Math.PI * 0.15;
-  carryMount.scale.setScalar(0.75);
+  // Anchored at the character's right-hand grip position so weapon handles sit directly in the hand
+  carryMount.position.set(0.22, 0.28, 0.24);
+  carryMount.rotation.set(0, 0, 0);
+  carryMount.scale.setScalar(0.76);
   body.add(carryMount);
 
   return { group, leftLeg, rightLeg, leftArm, rightArm, body, carryMount };
 }
 
 function createPlayerCharacter(mats: ShopMaterials): StaffRig {
-  return createArtisanRigBase(mats, {
-    tunicHex: 0x7b6344,
-    apronHex: 0x5c3c24,
-    hatHex: 0x69593b,
+  const rig = createArtisanRigBase(mats, {
+    tunicHex: 0x991b1b,
+    hatHex: 0xe0b354,
     isPlayer: true,
   });
+
+  // Exclusive slim & slightly taller (~1.07x) Mini Roman Centurion Shop Owner
+  rig.group.scale.set(0.88, 1.23, 0.88);
+
+  // Calm Matte-Gold Ground Ring beneath the Player's feet for instant visual tracking
+  const groundRing = new THREE.Group();
+  groundRing.position.y = 0.036;
+  const innerRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.44, 0.55, 36),
+    new THREE.MeshBasicMaterial({
+      color: 0xe0b354,
+      transparent: true,
+      opacity: 0.86,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  innerRing.rotation.x = -Math.PI / 2;
+  groundRing.add(innerRing);
+
+  const outerGlow = new THREE.Mesh(
+    new THREE.RingGeometry(0.55, 0.72, 36),
+    new THREE.MeshBasicMaterial({
+      color: 0xc99636,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  outerGlow.rotation.x = -Math.PI / 2;
+  groundRing.add(outerGlow);
+  rig.group.add(groundRing);
+  rig.groundRing = groundRing;
+
+  return rig;
 }
 
-function createStaffCharacter(role: 'cashier' | 'producer' | 'stocker', mats: ShopMaterials): StaffRig {
+/**
+ * Exclusive Cashiers #1 & #2: Bald Bearded Elder Merchant
+ * Exclusive Delivery Employees #2..#5: Unified Green Shirt + Leather Suspenders Worker Team
+ * Exclusive Treasurer #6: Sleek Black Suit & Crimson-Gold Necktie Executive Collector
+ */
+export function createStaffCharacter(
+  role: 'cashier' | 'producer' | 'stocker' | 'treasurer' | 'armyCashier',
+  mats: ShopMaterials,
+): StaffRig {
+  const pool = getCharacterGeoPool(mats);
+  const group = new THREE.Group();
+
+  const shadow = new THREE.Mesh(pool.shadowDisc, mats.shadowDisc);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.052;
+  shadow.renderOrder = 3;
+  group.add(shadow);
+
+  if (role === 'armyCashier') {
+    // Royal Army Quartermaster Cashier (#7): Deep Crimson Officer Tunic, Gilded Epaulettes, Brass Belt & Officer Cap
+    const tunicMat = new THREE.MeshStandardMaterial({ color: 0x8b1e2d, roughness: 0.72, metalness: 0.06 });
+    const trouserMat = new THREE.MeshStandardMaterial({ color: 0x252c3e, roughness: 0.78, metalness: 0.04 });
+    const bootMat = new THREE.MeshStandardMaterial({ color: 0x2a1d14, roughness: 0.56, metalness: 0.08 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xe0b354, roughness: 0.3, metalness: 0.72 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1a2030, roughness: 0.65, metalness: 0.1 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xefc29a, roughness: 0.62, metalness: 0.02 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x2d1f16, roughness: 0.6, metalness: 0.05 });
+
+    const leftLeg = new THREE.Mesh(pool.leg, trouserMat);
+    leftLeg.position.set(-0.095, 0.18, 0);
+    leftLeg.castShadow = true;
+    attachBootDetails(leftLeg, pool, bootMat);
+    group.add(leftLeg);
+
+    const rightLeg = new THREE.Mesh(pool.leg, trouserMat);
+    rightLeg.position.set(0.095, 0.18, 0);
+    rightLeg.castShadow = true;
+    attachBootDetails(rightLeg, pool, bootMat);
+    group.add(rightLeg);
+
+    const body = new THREE.Group();
+    body.position.y = 0.36;
+    group.add(body);
+
+    const torso = new THREE.Mesh(pool.torso, tunicMat);
+    torso.position.y = 0.24;
+    torso.castShadow = true;
+    body.add(torso);
+
+    // Crossed gold military sash & brass belt buckle
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.42, 0.03), goldMat);
+    sash.position.set(0, 0.29, 0.185);
+    sash.rotation.z = 0.48;
+    body.add(sash);
+
+    for (const side of [-1, 1]) {
+      const epaulette = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.045, 0.14), goldMat);
+      epaulette.position.set(side * 0.21, 0.45, 0);
+      body.add(epaulette);
+    }
+
+    const belt = new THREE.Mesh(pool.belt, trimMat);
+    belt.position.y = 0.13;
+    body.add(belt);
+    const buckle = new THREE.Mesh(pool.buckle, goldMat);
+    buckle.position.set(0, 0.13, 0.206);
+    body.add(buckle);
+
+    const head = new THREE.Mesh(pool.head, skinMat);
+    head.position.y = 0.63;
+    head.castShadow = true;
+    body.add(head);
+    attachFacialDetails(body, pool, skinMat, hairMat, 0.63);
+
+    // Royal Army Officer Cap with Gold Visor & Emblem
+    const capBase = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.185, 0.11, 14), trimMat);
+    capBase.position.set(0, 0.78, 0);
+    capBase.castShadow = true;
+    body.add(capBase);
+
+    const capTop = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.19, 0.06, 14), tunicMat);
+    capTop.position.set(0, 0.85, -0.01);
+    body.add(capTop);
+
+    const capBand = new THREE.Mesh(new THREE.CylinderGeometry(0.197, 0.197, 0.032, 14), goldMat);
+    capBand.position.set(0, 0.74, 0);
+    body.add(capBand);
+
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.022, 0.12), trimMat);
+    visor.position.set(0, 0.725, 0.16);
+    visor.rotation.x = 0.18;
+    body.add(visor);
+
+    const capBadge = new THREE.Mesh(new THREE.OctahedronGeometry(0.038, 0), goldMat);
+    capBadge.position.set(0, 0.795, 0.195);
+    body.add(capBadge);
+
+    const leftArm = new THREE.Group();
+    leftArm.position.set(-0.24, 0.42, 0);
+    attachArmDetails(leftArm, pool, tunicMat, goldMat, skinMat);
+    body.add(leftArm);
+
+    const rightArm = new THREE.Group();
+    rightArm.position.set(0.24, 0.42, 0);
+    attachArmDetails(rightArm, pool, tunicMat, goldMat, skinMat);
+    body.add(rightArm);
+
+    const carryMount = new THREE.Group();
+    carryMount.position.set(0.22, 0.28, 0.24);
+    carryMount.scale.setScalar(0.76);
+    body.add(carryMount);
+
+    group.scale.set(0.83, 1.15, 0.83);
+    return { group, leftLeg, rightLeg, leftArm, rightArm, body, carryMount };
+  }
+
+  if (role === 'treasurer') {
+    // Slim Mini-Arcade Executive Treasurer: Tailored Black Suit, Crisp White Shirt, Crimson-Gold Tie, Gold Coin Pouch
+    const suitMat = new THREE.MeshStandardMaterial({ color: 0x1b202d, roughness: 0.76, metalness: 0.06 });
+    const lapelMat = new THREE.MeshStandardMaterial({ color: 0x121622, roughness: 0.52, metalness: 0.14 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x10131c, roughness: 0.28, metalness: 0.16 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.86, metalness: 0.02 });
+    const tieMat = new THREE.MeshStandardMaterial({ color: 0xb82936, roughness: 0.54, metalness: 0.08 });
+    const goldAccentMat = new THREE.MeshStandardMaterial({
+      color: 0xe0b354,
+      roughness: 0.28,
+      metalness: 0.72,
+    });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf0c49d, roughness: 0.64, metalness: 0.02 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x1e1a18, roughness: 0.58, metalness: 0.06 });
+
+    const leftLeg = new THREE.Mesh(pool.leg, suitMat);
+    leftLeg.position.set(-0.095, 0.18, 0);
+    leftLeg.castShadow = true;
+    attachBootDetails(leftLeg, pool, shoeMat);
+    group.add(leftLeg);
+
+    const rightLeg = new THREE.Mesh(pool.leg, suitMat);
+    rightLeg.position.set(0.095, 0.18, 0);
+    rightLeg.castShadow = true;
+    attachBootDetails(rightLeg, pool, shoeMat);
+    group.add(rightLeg);
+
+    const body = new THREE.Group();
+    body.position.y = 0.36;
+    group.add(body);
+
+    const torso = new THREE.Mesh(pool.torso, suitMat);
+    torso.position.y = 0.24;
+    torso.castShadow = true;
+    body.add(torso);
+
+    // Crisp white collared shirt V-insert
+    const shirtFront = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.24, 0.03), shirtMat);
+    shirtFront.position.set(0, 0.33, 0.176);
+    body.add(shirtFront);
+
+    // Suit jacket lapels framing the shirt
+    for (const side of [-1, 1]) {
+      const lapel = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.26, 0.036), lapelMat);
+      lapel.position.set(side * 0.095, 0.32, 0.182);
+      lapel.rotation.z = side * 0.16;
+      body.add(lapel);
+    }
+
+    // Crimson Necktie (knot + blade + matte gold tie clip)
+    const tieKnot = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.048, 0.034), tieMat);
+    tieKnot.position.set(0, 0.42, 0.194);
+    body.add(tieKnot);
+    const tieBlade = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.20, 0.024), tieMat);
+    tieBlade.position.set(0, 0.30, 0.196);
+    body.add(tieBlade);
+    const tieClip = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.018, 0.03), goldAccentMat);
+    tieClip.position.set(0, 0.31, 0.205);
+    body.add(tieClip);
+
+    // Matte gold pocket square / lapel coin pin + sleek belt & gold buckle
+    const lapelPin = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.015, 10), goldAccentMat);
+    lapelPin.rotation.x = Math.PI / 2;
+    lapelPin.position.set(-0.115, 0.36, 0.198);
+    body.add(lapelPin);
+
+    const belt = new THREE.Mesh(pool.belt, lapelMat);
+    belt.position.y = 0.13;
+    body.add(belt);
+    const buckle = new THREE.Mesh(pool.buckle, goldAccentMat);
+    buckle.position.set(0, 0.13, 0.206);
+    body.add(buckle);
+
+    // Gilded coin satchel at right hip
+    const satchel = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 0.09), lapelMat);
+    satchel.position.set(0.21, 0.11, 0.04);
+    satchel.castShadow = true;
+    body.add(satchel);
+    const satchelClasp = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.035, 0.1), goldAccentMat);
+    satchelClasp.position.set(0.21, 0.13, 0.045);
+    body.add(satchelClasp);
+
+    // Head + Neat Swept Executive Hair + Expressive Face
+    const head = new THREE.Mesh(pool.head, skinMat);
+    head.position.y = 0.63;
+    head.castShadow = true;
+    body.add(head);
+    attachFacialDetails(body, pool, skinMat, hairMat, 0.63);
+
+    const hairCrown = new THREE.Mesh(
+      new THREE.SphereGeometry(0.184, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56),
+      hairMat,
+    );
+    hairCrown.position.set(0, 0.655, -0.01);
+    hairCrown.castShadow = true;
+    body.add(hairCrown);
+    const hairSweep = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.065, 0.12), hairMat);
+    hairSweep.position.set(0.02, 0.76, 0.085);
+    hairSweep.rotation.z = -0.1;
+    body.add(hairSweep);
+
+    // Sleek dark-rimmed executive glasses
+    for (const gx of [-0.056, 0.056]) {
+      const frame = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.007, 6, 12), lapelMat);
+      frame.position.set(gx, 0.65, 0.168);
+      body.add(frame);
+    }
+
+    const leftArm = new THREE.Group();
+    leftArm.position.set(-0.24, 0.42, 0);
+    attachArmDetails(leftArm, pool, suitMat, shirtMat, skinMat);
+    body.add(leftArm);
+
+    const rightArm = new THREE.Group();
+    rightArm.position.set(0.24, 0.42, 0);
+    attachArmDetails(rightArm, pool, suitMat, shirtMat, skinMat);
+    body.add(rightArm);
+
+    const carryMount = new THREE.Group();
+    carryMount.position.set(0.22, 0.28, 0.24);
+    carryMount.scale.setScalar(0.76);
+    body.add(carryMount);
+
+    // Unified slim Mini-Arcade Executive proportions
+    group.scale.set(0.83, 1.15, 0.83);
+    return { group, leftLeg, rightLeg, leftArm, rightArm, body, carryMount };
+  }
+
   if (role === 'cashier') {
-    return createArtisanRigBase(mats, {
-      tunicHex: 0x2f7553,
-      apronHex: 0x1f4f37,
-      hatHex: 0xebb446,
-    });
+    // Exclusive Bald Bearded Elder Merchant (never used by customers or delivery workers)
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c29b, roughness: 0.56, metalness: 0.03 });
+    const beardMat = new THREE.MeshStandardMaterial({ color: 0xd8dde6, roughness: 0.78, metalness: 0.02 });
+    const vestMat = createTintedFabricMaterial(mats, 0x7c1d32, 0.78, 0.06);
+    const sleeveMat = createTintedFabricMaterial(mats, 0xf3ead8, 0.85, 0.02);
+    const apronMat = createTintedLeatherMaterial(mats, 0x4e321d, 0.65, 0.08);
+
+    const leftLeg = new THREE.Mesh(pool.leg, mats.darkWood);
+    leftLeg.position.set(-0.1, 0.18, 0);
+    leftLeg.castShadow = true;
+    attachBootDetails(leftLeg, pool, mats.leather);
+    group.add(leftLeg);
+
+    const rightLeg = new THREE.Mesh(pool.leg, mats.darkWood);
+    rightLeg.position.set(0.1, 0.18, 0);
+    rightLeg.castShadow = true;
+    attachBootDetails(rightLeg, pool, mats.leather);
+    group.add(rightLeg);
+
+    const body = new THREE.Group();
+    body.position.y = 0.36;
+    group.add(body);
+
+    const torso = new THREE.Mesh(pool.torso, vestMat);
+    torso.position.y = 0.25;
+    torso.castShadow = true;
+    body.add(torso);
+
+    // Merchant leather coin apron + gold buttons
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.34, 0.05), apronMat);
+    apron.position.set(0, 0.16, 0.185);
+    apron.castShadow = true;
+    body.add(apron);
+    const belt = new THREE.Mesh(pool.belt, mats.leather);
+    belt.position.y = 0.16;
+    body.add(belt);
+    const buckle = new THREE.Mesh(pool.buckle, mats.brass);
+    buckle.position.set(0, 0.16, 0.215);
+    body.add(buckle);
+
+    // Smooth Bald Head + Silver Side-Tuft Hair + Full Sculpted Elder Beard & Mustache
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.185, 16, 12), skinMat);
+    head.position.y = 0.65;
+    head.castShadow = true;
+    body.add(head);
+
+    // Silver side & back hair fringe (leaving the top clearly bald!)
+    const sideHair = new THREE.Mesh(
+      new THREE.TorusGeometry(0.17, 0.036, 7, 14, Math.PI * 1.25),
+      beardMat,
+    );
+    sideHair.rotation.x = Math.PI / 2;
+    sideHair.rotation.z = -Math.PI * 0.125;
+    sideHair.position.set(0, 0.655, -0.015);
+    body.add(sideHair);
+
+    // Full merchant beard + bushy mustache + friendly brows
+    const beard = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.26, 10), beardMat);
+    beard.rotation.x = Math.PI;
+    beard.position.set(0, 0.48, 0.11);
+    beard.castShadow = true;
+    body.add(beard);
+    const mustache = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.14, 4, 8), beardMat);
+    mustache.rotation.z = Math.PI / 2;
+    mustache.position.set(0, 0.58, 0.175);
+    body.add(mustache);
+
+    // Brass-rimmed merchant spectacles
+    for (const gx of [-0.058, 0.058]) {
+      const glassRim = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.008, 6, 12), mats.brass);
+      glassRim.position.set(gx, 0.66, 0.175);
+      body.add(glassRim);
+    }
+
+    const leftArm = new THREE.Group();
+    leftArm.position.set(-0.245, 0.42, 0);
+    attachArmDetails(leftArm, pool, sleeveMat, mats.leather, skinMat);
+    body.add(leftArm);
+
+    const rightArm = new THREE.Group();
+    rightArm.position.set(0.245, 0.42, 0);
+    attachArmDetails(rightArm, pool, sleeveMat, mats.leather, skinMat);
+    body.add(rightArm);
+
+    const carryMount = new THREE.Group();
+    carryMount.position.set(0.22, 0.28, 0.24);
+    carryMount.scale.setScalar(0.76);
+    body.add(carryMount);
+
+    // Unified slim Mini-Arcade Elder Cashier proportions
+    group.scale.set(0.84, 1.14, 0.84);
+    return { group, leftLeg, rightLeg, leftArm, rightArm, body, carryMount };
   }
-  if (role === 'producer') {
-    return createArtisanRigBase(mats, {
-      tunicHex: 0x8f4328,
-      apronHex: 0x5c2e1c,
-      hatHex: 0xebb446,
-    });
-  }
-  return createArtisanRigBase(mats, {
-    tunicHex: 0x3b6799,
-    apronHex: 0x734928,
-    hatHex: 0x996230,
+
+  // Unified Delivery Team Uniform (Employees #2 to #5): Vibrant Green Shirt + Brown Leather Suspenders
+  const greenShirtMat = new THREE.MeshStandardMaterial({
+    color: 0x2ea85a,
+    roughness: 0.72,
+    metalness: 0.04,
   });
+  const suspenderMat = new THREE.MeshStandardMaterial({
+    color: 0x6b3e1f,
+    roughness: 0.58,
+    metalness: 0.12,
+  });
+  const pantsMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2f24,
+    roughness: 0.8,
+    metalness: 0.03,
+  });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xefc29c, roughness: 0.68, metalness: 0.02 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x432b18, roughness: 0.78, metalness: 0.04 });
+
+  const leftLeg = new THREE.Mesh(pool.leg, pantsMat);
+  leftLeg.position.set(-0.1, 0.18, 0);
+  leftLeg.castShadow = true;
+  attachBootDetails(leftLeg, pool, mats.darkWood);
+  group.add(leftLeg);
+
+  const rightLeg = new THREE.Mesh(pool.leg, pantsMat);
+  rightLeg.position.set(0.1, 0.18, 0);
+  rightLeg.castShadow = true;
+  attachBootDetails(rightLeg, pool, mats.darkWood);
+  group.add(rightLeg);
+
+  const body = new THREE.Group();
+  body.position.y = 0.36;
+  group.add(body);
+
+  const torso = new THREE.Mesh(pool.torso, greenShirtMat);
+  torso.position.y = 0.24;
+  torso.castShadow = true;
+  body.add(torso);
+
+  // Dark trousers waist + leather belt
+  const belt = new THREE.Mesh(pool.belt, suspenderMat);
+  belt.position.y = 0.12;
+  body.add(belt);
+  const buckle = new THREE.Mesh(pool.buckle, mats.brass);
+  buckle.position.set(0, 0.12, 0.205);
+  body.add(buckle);
+
+  // Iconic Brown Leather Suspenders over shoulders (front + back straps + shiny brass buttons!)
+  for (const sx of [-0.105, 0.105]) {
+    const frontStrap = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.37, 0.03), suspenderMat);
+    frontStrap.position.set(sx, 0.31, 0.185);
+    frontStrap.castShadow = true;
+    body.add(frontStrap);
+
+    const topStrap = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.03, 0.39), suspenderMat);
+    topStrap.position.set(sx, 0.49, 0);
+    body.add(topStrap);
+
+    const backStrap = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.37, 0.03), suspenderMat);
+    backStrap.position.set(sx, 0.31, -0.185);
+    body.add(backStrap);
+
+    const brassButton = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.018, 8), mats.brass);
+    brassButton.rotation.x = Math.PI / 2;
+    brassButton.position.set(sx, 0.16, 0.204);
+    body.add(brassButton);
+  }
+  // Cross leather brace on back for extra workshop craftsmanship
+  const backCross = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.026), suspenderMat);
+  backCross.position.set(0, 0.34, -0.195);
+  body.add(backCross);
+
+  const head = new THREE.Mesh(pool.head, skinMat);
+  head.position.y = 0.63;
+  head.castShadow = true;
+  body.add(head);
+  attachFacialDetails(body, pool, skinMat, hairMat, 0.63);
+
+  // Clean cropped hair + green workshop headband
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.172, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairMat,
+  );
+  hairCap.position.set(0, 0.645, -0.01);
+  hairCap.castShadow = true;
+  body.add(hairCap);
+  const headband = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.176, 0.176, 0.038, 12),
+    greenShirtMat,
+  );
+  headband.position.y = 0.68;
+  body.add(headband);
+
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.24, 0.42, 0);
+  attachArmDetails(leftArm, pool, greenShirtMat, mats.leather, skinMat);
+  body.add(leftArm);
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.24, 0.42, 0);
+  attachArmDetails(rightArm, pool, greenShirtMat, mats.leather, skinMat);
+  body.add(rightArm);
+
+  const carryMount = new THREE.Group();
+  carryMount.position.set(0.22, 0.28, 0.24);
+  carryMount.rotation.set(0, 0, 0);
+  carryMount.scale.setScalar(0.76);
+  body.add(carryMount);
+
+  // Unified slim Mini-Arcade Delivery Worker proportions
+  group.scale.set(0.83, 1.13, 0.83);
+  return { group, leftLeg, rightLeg, leftArm, rightArm, body, carryMount };
 }
 
 function createStoneArchSpan(

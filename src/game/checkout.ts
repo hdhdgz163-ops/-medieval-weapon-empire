@@ -3,8 +3,8 @@ import { CHECKOUT_QUEUE_SLOTS } from './pathfinding';
 import { CustomerAgent, ShopSaveState, WeaponId } from './types';
 
 export const CHECKOUT_COUNTER_BOUNDS = {
-  minX: 4.15,
-  maxX: 5.55,
+  minX: 5.35,
+  maxX: 6.75,
   minZ: 2.5,
   maxZ: 5.5,
 } as const;

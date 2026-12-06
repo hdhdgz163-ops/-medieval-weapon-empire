@@ -30,34 +30,43 @@ export const PauseModal: React.FC<PauseModalProps> = ({
       aria-label={t.pauseTitle}
       data-testid="pause-modal"
       className="fixed inset-0 z-30 flex items-center justify-center p-4"
-      style={{ backgroundColor: 'rgba(10, 7, 5, 0.78)' }}
+      style={{ backgroundColor: 'rgba(14, 18, 31, 0.80)' }}
     >
       <div className="panel-medieval animate-modal-pop w-full max-w-sm rounded-3xl p-5 sm:p-6">
-        <h2 className="text-xl sm:text-2xl font-extrabold text-[#fdf5e6] text-center">
+        <h2 className="text-xl sm:text-2xl font-extrabold text-[#F5EFE2] text-center">
           {t.pauseTitle}
         </h2>
 
-        <div className="grid grid-cols-3 gap-2.5 my-5">
-          <div className="card-medieval p-3 rounded-2xl text-center">
-            <div className="text-xs text-[#bba88a]">{t.goldLabel}</div>
-            <div className="text-base sm:text-lg font-extrabold font-mono-num text-[#f3c45d] mt-0.5">
-              {Math.round(hud.gold)}
-            </div>
-          </div>
-          <div className="card-medieval p-3 rounded-2xl text-center">
-            <div className="text-xs text-[#bba88a]">{t.servedLabel}</div>
-            <div className="text-base sm:text-lg font-extrabold font-mono-num text-[#fdf5e6] mt-0.5">
-              {hud.customersServed}
-            </div>
-          </div>
-          <div className="card-medieval p-3 rounded-2xl text-center">
-            <div className="text-xs text-[#bba88a]">{t.profitLabel}</div>
+        <div className="grid grid-cols-3 gap-2 my-5">
+          <div className="rounded-2xl border border-[#333E5A] bg-[#141928] px-2 py-3 text-center overflow-hidden">
+            <div className="text-xs text-[#A8B2C8]">{t.goldLabel}</div>
             <div
-              className={`text-base sm:text-lg font-extrabold font-mono-num mt-0.5 ${
-                hud.totalProfit >= 0 ? 'text-[#7fd18b]' : 'text-[#e58478]'
+              dir="ltr"
+              className="text-xs sm:text-sm font-extrabold font-mono-num text-[#E0B354] mt-1 truncate"
+            >
+              {Math.round(hud.gold).toLocaleString('en-US')}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-[#333E5A] bg-[#141928] px-2 py-3 text-center overflow-hidden">
+            <div className="text-xs text-[#A8B2C8]">{t.servedLabel}</div>
+            <div
+              dir="ltr"
+              className="text-xs sm:text-sm font-extrabold font-mono-num text-[#F5EFE2] mt-1 truncate"
+            >
+              {hud.customersServed.toLocaleString('en-US')}
+            </div>
+          </div>
+          <div className="rounded-2xl border border-[#333E5A] bg-[#141928] px-2 py-3 text-center overflow-hidden">
+            <div className="text-xs text-[#A8B2C8]">{t.profitLabel}</div>
+            <div
+              dir="ltr"
+              className={`text-xs sm:text-sm font-extrabold font-mono-num mt-1 truncate ${
+                hud.totalProfit >= 0 ? 'text-[#52CC8D]' : 'text-[#E07A7A]'
               }`}
             >
-              {hud.totalProfit >= 0 ? `+${Math.round(hud.totalProfit)}` : Math.round(hud.totalProfit)}
+              {hud.totalProfit >= 0
+                ? `+${Math.round(hud.totalProfit).toLocaleString('en-US')}`
+                : Math.round(hud.totalProfit).toLocaleString('en-US')}
             </div>
           </div>
         </div>

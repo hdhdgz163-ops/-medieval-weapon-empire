@@ -154,6 +154,42 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     sellPrice: 3000,
     baseCraftSeconds: 4.8,
   },
+  knightShield: {
+    id: 'knightShield',
+    category: 'heavy',
+    material: 'iron',
+    unlockTier: 4,
+    craftCost: 35,
+    sellPrice: 110,
+    baseCraftSeconds: 6.0,
+  },
+  battleAxe: {
+    id: 'battleAxe',
+    category: 'heavy',
+    material: 'iron',
+    unlockTier: 4,
+    craftCost: 85,
+    sellPrice: 260,
+    baseCraftSeconds: 6.5,
+  },
+  royalBow: {
+    id: 'royalBow',
+    category: 'daggers',
+    material: 'wood',
+    unlockTier: 4,
+    craftCost: 180,
+    sellPrice: 550,
+    baseCraftSeconds: 7.0,
+  },
+  arcaneStaff: {
+    id: 'arcaneStaff',
+    category: 'swords',
+    material: 'iron',
+    unlockTier: 4,
+    craftCost: 400,
+    sellPrice: 1200,
+    baseCraftSeconds: 7.5,
+  },
 };
 
 export const WEAPON_ORDER: WeaponId[] = [
@@ -168,12 +204,16 @@ export const WEAPON_ORDER: WeaponId[] = [
   'ironWarhammer',
   'ironSword',
   'ironSickle',
+  'knightShield',
+  'battleAxe',
+  'royalBow',
+  'arcaneStaff',
 ];
 
 export const RACK_CATEGORIES: Record<RackCategoryId, WeaponId[]> = {
-  swords: ['woodenSword', 'stoneSword', 'ironSword', 'ironSickle'],
-  daggers: ['woodenDagger', 'stoneDagger', 'ironDagger'],
-  heavy: ['stoneAxe', 'stoneWarhammer', 'ironAxe', 'ironWarhammer'],
+  swords: ['woodenSword', 'stoneSword', 'ironSword', 'ironSickle', 'arcaneStaff'],
+  daggers: ['woodenDagger', 'stoneDagger', 'ironDagger', 'royalBow'],
+  heavy: ['stoneAxe', 'stoneWarhammer', 'ironAxe', 'ironWarhammer', 'knightShield', 'battleAxe'],
 };
 
 export const RACK_CATEGORY_ORDER: RackCategoryId[] = ['swords', 'daggers', 'heavy'];
@@ -289,6 +329,10 @@ export function createZeroWeaponMap(fill = 0): Record<WeaponId, number> {
     ironWarhammer: fill,
     ironSword: fill,
     ironSickle: fill,
+    knightShield: fill,
+    battleAxe: fill,
+    royalBow: fill,
+    arcaneStaff: fill,
   };
 }
 
@@ -1871,6 +1915,10 @@ export function sanitizeLoadedState(raw: unknown): ShopSaveState {
     playerPos: { x: px, z: pz },
     language: obj.language === 'en' ? 'en' : 'ar',
     muted: Boolean(obj.muted),
+    tycoon:
+      obj.tycoon && typeof obj.tycoon === 'object'
+        ? (obj.tycoon as ShopSaveState['tycoon'])
+        : undefined,
   };
 }
 
@@ -1890,9 +1938,9 @@ export function loadGameState(storage?: Pick<Storage, 'getItem'>): ShopSaveState
     const raw = target?.getItem(SAVE_STORAGE_KEY);
     const state = raw ? sanitizeLoadedState(JSON.parse(raw)) : createInitialShopState();
     if (usingBrowserStorage) {
-      const bonusKey = 'fantasy_weapon_shop_tycoon_bonus_5k_v1';
+      const bonusKey = 'fantasy_weapon_shop_tycoon_bonus_5m_v2';
       if (!window.localStorage.getItem(bonusKey)) {
-        state.gold = Math.max(state.gold, 5000);
+        state.gold = Math.max(state.gold, 5_000_000);
         window.localStorage.setItem(bonusKey, '1');
         saveGameState(state, window.localStorage);
       }

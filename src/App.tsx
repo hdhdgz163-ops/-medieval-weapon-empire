@@ -6,6 +6,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { ManagementTab, ShopManagementSheet } from './components/ShopManagementSheet';
 import { SpecialOrdersModal } from './components/SpecialOrdersModal';
 import { TitleScreen } from './components/TitleScreen';
+import { TycoonModals, TycoonModalType } from './components/TycoonModals';
 import { soundEngine } from './game/audio';
 import {
   clearGameState,
@@ -32,6 +33,13 @@ import {
 } from './game/settings';
 import { ShopSceneController } from './game/ShopSceneController';
 import {
+  EmployeeId,
+  ensureTycoonModeState,
+  ensureTycoonRackLevelsMap,
+  getPlayerCarryCapacity,
+  TycoonPadId,
+} from './game/tycoon';
+import {
   GameScreenState,
   HudSnapshot,
   RackCategoryId,
@@ -42,6 +50,7 @@ import {
 
 function makeInitialSnapshot(): HudSnapshot {
   const s = loadGameState();
+  const tycoon = ensureTycoonModeState(s);
   const maxPerWeapon = getDisplaySlotsPerWeapon(s);
   const unlockedCount = getUnlockedWeaponsForTier(s.shopTier).length;
   return {
@@ -70,6 +79,14 @@ function makeInitialSnapshot(): HudSnapshot {
     totalReadyCount: getTotalReadyCount(s),
     playerCarrying: null,
     playerCarryingOrderId: null,
+    playerCarryStack: [],
+    playerCarryCapacity: getPlayerCarryCapacity(tycoon.playerCarryLevel),
+    tycoon: {
+      ...tycoon,
+      factory: { ...tycoon.factory },
+      builtPads: { ...tycoon.builtPads },
+      rackLevels: { ...ensureTycoonRackLevelsMap(tycoon) },
+    },
     maxPerWeapon,
     totalStock: getTotalDisplayedStock(s),
     maxTotalStock: maxPerWeapon * unlockedCount,
@@ -111,7 +128,6 @@ function makeInitialSnapshot(): HudSnapshot {
 export default function App() {
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<ShopSceneController | null>(null);
-  const toastTimerRef = useRef<number | null>(null);
   const tier2BannerTimerRef = useRef<number | null>(null);
 
   const initialLoaded = useRef(loadGameState());
@@ -135,6 +151,7 @@ export default function App() {
   const [hud, setHud] = useState<HudSnapshot>(() => makeInitialSnapshot());
   const [hudHidden, setHudHidden] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tycoonModal, setTycoonModal] = useState<TycoonModalType>(null);
   const [focusedWeapon, setFocusedWeapon] = useState<WeaponId | null>(null);
   const [focusedCategory, setFocusedCategory] = useState<RackCategoryId | 'all'>('all');
   const [upgradedBannerTier, setUpgradedBannerTier] = useState<2 | 3 | null>(null);
@@ -153,41 +170,26 @@ export default function App() {
     focusedSmith: null,
   });
 
-  const [goldenRewardReveal, setGoldenRewardReveal] = useState<number | null>(null);
-  const goldenRevealTimerRef = useRef<number | null>(null);
-
-  const [toast, setToast] = useState<{
-    message: string;
-    tone: 'gold' | 'craft' | 'upgrade' | 'warn';
+  const [goldFlyTrigger, setGoldFlyTrigger] = useState<{
+    id: number;
+    amount: number;
+    x: number;
+    y: number;
   } | null>(null);
 
   const anyModalOpenRef = useRef(false);
   anyModalOpenRef.current =
-    goldenModalOpen || ordersModal.open || managementSheet.open || settingsOpen;
+    Boolean(tycoonModal) ||
+    goldenModalOpen ||
+    ordersModal.open ||
+    managementSheet.open ||
+    settingsOpen;
 
   const hasSavedProgress =
-    hud.shopTier > 1 ||
+    Boolean(hud.tycoon?.builtPads.factory_wooden_sword) ||
     hud.customersServed > 0 ||
     hud.totalCraftSpent > 0 ||
-    hud.registerLevel > 1 ||
-    hud.officeUnlocked ||
-    hud.blacksmiths[0].level > 1 ||
-    hud.upgrades.craftSpeed > 1 ||
-    hud.upgrades.displayCapacity > 1 ||
-    hud.upgrades.serviceSpeed > 1;
-
-  const showToast = useCallback(
-    (message: string, tone: 'gold' | 'craft' | 'upgrade' | 'warn') => {
-      setToast({ message, tone });
-      if (toastTimerRef.current) {
-        window.clearTimeout(toastTimerRef.current);
-      }
-      toastTimerRef.current = window.setTimeout(() => {
-        setToast(null);
-      }, 2400);
-    },
-    [],
-  );
+    hud.officeUnlocked;
 
   const triggerTierCelebration = useCallback((tier: 2 | 3) => {
     setUpgradedBannerTier(tier);
@@ -237,23 +239,28 @@ export default function App() {
 
     const controller = new ShopSceneController(mount, saved, {
       onHudUpdate: (snapshot) => setHud(snapshot),
-      onToast: (message, tone) => showToast(message, tone),
+      onToast: () => {},
+      onGoldCollected: (amount, x, y) => {
+        setGoldFlyTrigger({ id: Date.now() + Math.random(), amount, x, y });
+      },
       onFocusWeapon: (weaponId) => setFocusedWeapon(weaponId),
-      onFocusCategory: (category) => {
-        setFocusedCategory(category);
+      onFocusCategory: () => {
         setGoldenModalOpen(false);
         setOrdersModal((prev) => ({ ...prev, open: false }));
-        setManagementSheet({ open: true, tab: 'craft', focusedSmith: null });
+        setManagementSheet((prev) => ({ ...prev, open: false }));
+        setTycoonModal('factory');
       },
       onOpenOfficeModal: () => {
         setGoldenModalOpen(false);
         setOrdersModal((prev) => ({ ...prev, open: false }));
-        setManagementSheet({ open: true, tab: 'staff', focusedSmith: null });
+        setManagementSheet((prev) => ({ ...prev, open: false }));
+        setTycoonModal('hr');
       },
-      onOpenSmithsModal: (smithIdx) => {
+      onOpenSmithsModal: () => {
         setGoldenModalOpen(false);
         setOrdersModal((prev) => ({ ...prev, open: false }));
-        setManagementSheet({ open: true, tab: 'smiths', focusedSmith: smithIdx ?? null });
+        setManagementSheet((prev) => ({ ...prev, open: false }));
+        setTycoonModal('factory');
       },
       onShopTierUpgraded: (newTier) => {
         triggerTierCelebration(newTier >= 3 ? 3 : 2);
@@ -286,9 +293,7 @@ export default function App() {
     controllerRef.current = controller;
 
     return () => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (tier2BannerTimerRef.current) window.clearTimeout(tier2BannerTimerRef.current);
-      if (goldenRevealTimerRef.current) window.clearTimeout(goldenRevealTimerRef.current);
       soundEngine.stopMusic();
       controller.dispose();
       controllerRef.current = null;
@@ -296,17 +301,35 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Automatically surface Offline Rewards modal if player returns with pending offline earnings
+  const autoOpenedOfflineRef = useRef(false);
+  useEffect(() => {
+    if (
+      screenState === 'playing' &&
+      !autoOpenedOfflineRef.current &&
+      (hud.tycoon?.pendingOfflineGold ?? 0) > 0
+    ) {
+      autoOpenedOfflineRef.current = true;
+      setTycoonModal('offline');
+    }
+  }, [screenState, hud.tycoon?.pendingOfflineGold]);
+
+  const isHrRoomStageOpen =
+    screenState === 'playing' &&
+    tycoonModal === 'hr' &&
+    Boolean(hud.tycoon?.builtPads.hr_room);
+
+  useEffect(() => {
+    controllerRef.current?.setHrRoomMode(isHrRoomStageOpen, 1);
+  }, [isHrRoomStageOpen]);
+
   const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
   const handleRestoreDefaults = useCallback(() => {
-    setSettings((prev) => {
-      const next = resetDefaultSettings(prev.language);
-      showToast(STRINGS[next.language].settingsResetToast, 'upgrade');
-      return next;
-    });
-  }, [showToast]);
+    setSettings((prev) => resetDefaultSettings(prev.language));
+  }, []);
 
   const enterPlaying = useCallback(() => {
     if (document.activeElement instanceof HTMLElement) {
@@ -320,14 +343,16 @@ export default function App() {
   const handleResetShop = useCallback(() => {
     clearGameState();
     const fresh = createInitialShopState();
+    ensureTycoonModeState(fresh);
     fresh.language = settings.language;
     fresh.muted = settings.muted;
     controllerRef.current?.replaceState(fresh);
     setFocusedWeapon(null);
     setFocusedCategory('all');
     setUpgradedBannerTier(null);
-    setGoldenRewardReveal(null);
+    setGoldFlyTrigger(null);
     setGoldenModalOpen(false);
+    setTycoonModal(null);
     setOrdersModal({ open: false, tab: 'active' });
     setManagementSheet({ open: false, tab: 'craft', focusedSmith: null });
     setSettingsOpen(false);
@@ -343,6 +368,11 @@ export default function App() {
         return;
       }
       if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+        if (tycoonModal && e.key === 'Escape') {
+          e.preventDefault();
+          setTycoonModal(null);
+          return;
+        }
         if (settingsOpen && e.key === 'Escape') {
           e.preventDefault();
           setSettingsOpen(false);
@@ -365,6 +395,7 @@ export default function App() {
         }
         if (screenState === 'playing') {
           e.preventDefault();
+          setTycoonModal(null);
           setGoldenModalOpen(false);
           setOrdersModal((prev) => ({ ...prev, open: false }));
           setManagementSheet((prev) => ({ ...prev, open: false }));
@@ -378,28 +409,12 @@ export default function App() {
       if (e.key.toLowerCase() === 'm') {
         setSettings((prev) => ({ ...prev, muted: !prev.muted }));
       }
-      if (
-        e.key.toLowerCase() === 'v' &&
-        !e.repeat &&
-        screenState === 'playing' &&
-        !settingsOpen &&
-        !goldenModalOpen &&
-        !ordersModal.open &&
-        !managementSheet.open
-      ) {
-        const activeTag = document.activeElement?.tagName;
-        if (activeTag !== 'INPUT' && activeTag !== 'SELECT') {
-          setSettings((prev) => ({
-            ...prev,
-            cameraMode: prev.cameraMode === 'first' ? 'third' : 'first',
-          }));
-        }
-      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     screenState,
+    tycoonModal,
     settingsOpen,
     goldenModalOpen,
     ordersModal.open,
@@ -476,6 +491,10 @@ export default function App() {
     controllerRef.current?.triggerPrimaryInteract();
   }, []);
 
+  const handleBuildPad = useCallback((padId: TycoonPadId) => {
+    controllerRef.current?.triggerBuildPad(padId);
+  }, []);
+
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#cce2eb]">
       <div
@@ -497,14 +516,14 @@ export default function App() {
         />
       )}
 
-      {screenState === 'playing' && (
+      {screenState === 'playing' && !isHrRoomStageOpen && (
         <GameHud
           hud={hud}
           settings={settings}
           hudHidden={hudHidden}
-          toast={toast}
+          activeTycoonModal={tycoonModal}
           upgradedBannerTier={upgradedBannerTier}
-          goldenRewardReveal={goldenRewardReveal}
+          goldFlyTrigger={goldFlyTrigger}
           onToggleHudHidden={() => setHudHidden((prev) => !prev)}
           onToggleCameraMode={() =>
             setSettings((prev) => ({
@@ -516,6 +535,7 @@ export default function App() {
           onUpgradeShopTier={handleUpgradeShopTier}
           onOpenManageShop={(tab?: ManagementTab) => {
             setGoldenModalOpen(false);
+            setTycoonModal(null);
             setOrdersModal((prev) => ({ ...prev, open: false }));
             setManagementSheet((prev) => ({
               open: true,
@@ -525,21 +545,89 @@ export default function App() {
           }}
           onOpenOrders={(tab) => {
             setGoldenModalOpen(false);
+            setTycoonModal(null);
             setManagementSheet((prev) => ({ ...prev, open: false }));
             setOrdersModal({ open: true, tab: tab ?? 'active' });
           }}
           onOpenGoldenOffer={() => {
+            setTycoonModal(null);
             setOrdersModal((prev) => ({ ...prev, open: false }));
             setManagementSheet((prev) => ({ ...prev, open: false }));
             setGoldenModalOpen(true);
           }}
+          onOpenTycoonModal={(modal) => {
+            setGoldenModalOpen(false);
+            setOrdersModal((prev) => ({ ...prev, open: false }));
+            setManagementSheet((prev) => ({ ...prev, open: false }));
+            setTycoonModal(modal);
+          }}
+          onCollectCashPile={() => {
+            controllerRef.current?.triggerCollectCashPile();
+          }}
           onJoystickChange={handleJoystickChange}
           onPrimaryInteract={handlePrimaryInteract}
           onPause={() => {
+            setTycoonModal(null);
             setGoldenModalOpen(false);
             setOrdersModal((prev) => ({ ...prev, open: false }));
             setManagementSheet((prev) => ({ ...prev, open: false }));
             setScreenState('paused');
+          }}
+        />
+      )}
+
+      {screenState === 'playing' && tycoonModal && (
+        <TycoonModals
+          hud={hud}
+          language={settings.language}
+          activeModal={tycoonModal}
+          onClose={() => setTycoonModal(null)}
+          onClaimStarterBonus={() => {
+            controllerRef.current?.triggerClaimStarterBonus();
+          }}
+          onClaimDailyReward={() => {
+            controllerRef.current?.triggerClaimDailyReward();
+          }}
+          onClaimOfflineReward={() => {
+            controllerRef.current?.triggerClaimOfflineReward();
+            setTycoonModal(null);
+          }}
+          onBuildPad={handleBuildPad}
+          onUpgradeFactory={(weaponId) => {
+            controllerRef.current?.triggerUpgradeFactory(weaponId);
+          }}
+          onUpgradeRack={(weaponId) => {
+            controllerRef.current?.triggerUpgradeWeaponRack(weaponId);
+          }}
+          onUpgradeMechanical={(weaponId) => {
+            controllerRef.current?.triggerUpgradeFactoryMechanical(weaponId);
+          }}
+          onUpgradeArmySupplyRack={() => {
+            controllerRef.current?.triggerUpgradeArmySupplyRack();
+          }}
+          onUpgradeExtraShelf={(hall) => {
+            controllerRef.current?.triggerUpgradeExtraShelf(hall);
+          }}
+          onUpgradePlayerCarry={() => {
+            controllerRef.current?.triggerUpgradePlayerCarry();
+          }}
+          onUpgradePlayerSpeed={() => {
+            controllerRef.current?.triggerUpgradePlayerSpeed();
+          }}
+          onHireEmployee={(empId: EmployeeId) => {
+            controllerRef.current?.triggerHireTycoonEmployee(empId);
+          }}
+          onUpgradeEmployee={(empId: EmployeeId, track) => {
+            controllerRef.current?.triggerUpgradeTycoonEmployee(empId, track);
+          }}
+          onSelectHrEmployee={(empId: EmployeeId) => {
+            controllerRef.current?.selectHrRoomEmployee(empId);
+          }}
+          onHireStaff={(role) => {
+            controllerRef.current?.triggerHireStaff(role);
+          }}
+          onUpgradeStaff={(role) => {
+            controllerRef.current?.triggerUpgradeStaff(role);
           }}
         />
       )}
@@ -556,31 +644,27 @@ export default function App() {
             const res = controllerRef.current?.resolveGoldenCheckout(txId, 'golden_10x');
             setGoldenModalOpen(false);
             if (res?.ok && res.payout > 0) {
-              setGoldenRewardReveal(res.payout);
-              if (goldenRevealTimerRef.current) {
-                window.clearTimeout(goldenRevealTimerRef.current);
-              }
-              goldenRevealTimerRef.current = window.setTimeout(() => {
-                setGoldenRewardReveal(null);
-              }, 3400);
+              setGoldFlyTrigger({
+                id: Date.now() + Math.random(),
+                amount: res.payout,
+                x: window.innerWidth * 0.5,
+                y: window.innerHeight * 0.45,
+              });
             }
           }}
           onResolveAdReward={(txId, explicitAmount) => {
             const res = controllerRef.current?.resolveGoldenCheckout(txId, 'ad_reward', explicitAmount);
             setGoldenModalOpen(false);
             if (res?.ok && res.payout > 0) {
-              setGoldenRewardReveal(res.payout);
-              if (goldenRevealTimerRef.current) {
-                window.clearTimeout(goldenRevealTimerRef.current);
-              }
-              goldenRevealTimerRef.current = window.setTimeout(() => {
-                setGoldenRewardReveal(null);
-              }, 3400);
+              setGoldFlyTrigger({
+                id: Date.now() + Math.random(),
+                amount: res.payout,
+                x: window.innerWidth * 0.5,
+                y: window.innerHeight * 0.45,
+              });
             }
           }}
-          onAdFailed={() => {
-            showToast(STRINGS[settings.language].goldenAdFailedToast, 'warn');
-          }}
+          onAdFailed={() => {}}
           onClose={() => setGoldenModalOpen(false)}
         />
       )}

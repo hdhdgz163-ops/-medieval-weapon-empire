@@ -599,40 +599,56 @@ function getTrimMaterial(mats: ShopMaterials, tier: WeaponVisualTier): THREE.Mes
   return mats.darkWood;
 }
 
-// 1. WOODEN SWORD (سيف خشبي) — carved oak blade, central ridge, wooden crossguard, wrapped grip
+// 1. WOODEN SWORD (السيف الخشبي) — upgraded heroic sword silhouette with matte warm carved wood
 function buildWoodenSword(mats: ShopMaterials, tier: WeaponVisualTier): THREE.Group {
   const g = new THREE.Group();
   const trim = getTrimMaterial(mats, tier);
+  const warmWoodBladeMat = new THREE.MeshStandardMaterial({
+    color: 0xc88d52,
+    roughness: 0.82,
+    metalness: 0.02,
+  });
+  const warmWoodSpineMat = new THREE.MeshStandardMaterial({
+    color: 0xa66b35,
+    roughness: 0.85,
+    metalness: 0.02,
+  });
 
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.24, 8), mats.leather);
-  grip.position.y = 0.12;
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.25, 10), mats.leather);
+  grip.position.y = 0.125;
   g.add(grip);
 
-  const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), trim);
-  pommel.position.y = 0.0;
+  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), trim);
+  pommel.position.y = -0.01;
   g.add(pommel);
 
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.048, 0.075), mats.darkWood);
-  guard.position.y = 0.25;
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.052, 0.082), mats.darkWood);
+  guard.position.y = 0.26;
   g.add(guard);
+  for (const gx of [-0.165, 0.165]) {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 6), mats.darkWood);
+    cap.position.set(gx, 0.265, 0);
+    g.add(cap);
+  }
 
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.62, 0.028), mats.lightWood);
-  blade.position.y = 0.58;
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.65, 0.03), warmWoodBladeMat);
+  blade.position.y = 0.61;
+  blade.castShadow = true;
   g.add(blade);
 
-  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.56, 0.038), mats.wood);
-  spine.position.y = 0.56;
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.59, 0.042), warmWoodSpineMat);
+  spine.position.y = 0.59;
   g.add(spine);
 
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.056, 0.14, 4), mats.lightWood);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.064, 0.16, 4), warmWoodBladeMat);
   tip.rotation.y = Math.PI / 4;
-  tip.scale.set(1.1, 1, 0.38);
-  tip.position.y = 0.96;
+  tip.scale.set(1.08, 1, 0.36);
+  tip.position.y = 1.015;
   g.add(tip);
 
   if (tier >= 2) {
-    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.036, 0.082), trim);
-    collar.position.y = 0.26;
+    const collar = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.04, 0.088), trim);
+    collar.position.y = 0.285;
     g.add(collar);
   }
   return g;
@@ -977,42 +993,54 @@ function buildIronWarhammer(mats: ShopMaterials, tier: WeaponVisualTier): THREE.
 }
 
 // 10. IRON SWORD (سيف حديدي) — cruciform longsword with tapered steel blade, fuller groove, wheel pommel
+// 2. IRON SWORD (السيف الحديدي) — matching heroic sword silhouette in bright metallic steel + gilded bronze/gold guard
 function buildIronSword(mats: ShopMaterials, tier: WeaponVisualTier): THREE.Group {
   const g = new THREE.Group();
-  const trim = tier >= 3 ? mats.goldTrimAccent : mats.forgedIron;
+  const trim = tier >= 2 ? mats.brass : mats.goldTrimAccent;
+  const brightSteelMat = new THREE.MeshStandardMaterial({
+    color: 0xe6eef7,
+    roughness: 0.22,
+    metalness: 0.92,
+    envMapIntensity: 1.35,
+  });
 
-  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.28, 10), mats.leather);
-  grip.position.y = 0.14;
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.036, 0.27, 10), mats.leather);
+  grip.position.y = 0.135;
   g.add(grip);
 
-  const pommel = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.042, 12), trim);
-  pommel.rotation.x = Math.PI / 2;
-  pommel.position.y = -0.01;
+  const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.056, 0), trim);
+  pommel.position.y = -0.015;
   g.add(pommel);
 
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.042, 0.074), mats.forgedIron);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.052, 0.08), trim);
   guard.position.y = 0.29;
+  guard.castShadow = true;
   g.add(guard);
 
-  [-0.195, 0.195].forEach((gx) => {
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.056, 0.058), trim);
-    cap.position.set(gx, 0.29, 0);
+  [-0.205, 0.205].forEach((gx) => {
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.04, 8, 6), trim);
+    cap.position.set(gx, 0.295, 0);
     g.add(cap);
   });
 
-  // Tapered double-edged forged steel blade + recessed central fuller
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.74, 0.024), mats.honedSteel);
+  const centerGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), mats.arcaneGlow);
+  centerGem.position.set(0, 0.29, 0.044);
+  g.add(centerGem);
+
+  // Gleaming metallic steel blade with chamfered central ridge
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.74, 0.026), brightSteelMat);
   blade.position.y = 0.68;
+  blade.castShadow = true;
   g.add(blade);
 
-  const fuller = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.56, 0.028), mats.forgedIron);
-  fuller.position.y = 0.62;
+  const fuller = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.62, 0.036), mats.forgedIron);
+  fuller.position.y = 0.64;
   g.add(fuller);
 
-  const point = new THREE.Mesh(new THREE.ConeGeometry(0.074, 0.2, 4), mats.honedSteel);
+  const point = new THREE.Mesh(new THREE.ConeGeometry(0.076, 0.21, 4), brightSteelMat);
   point.rotation.y = Math.PI / 4;
   point.scale.set(1.02, 1, 0.34);
-  point.position.y = 1.15;
+  point.position.y = 1.155;
   g.add(point);
 
   return g;
@@ -1069,6 +1097,352 @@ function buildIronSickle(mats: ShopMaterials, tier: WeaponVisualTier): THREE.Gro
   return g;
 }
 
+// 3. KNIGHT SHIELD (درع الفارس) — sculpted royal heater shield with gilded border, heraldic crest & rivets
+function buildKnightShield(mats: ShopMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const purpleMat = new THREE.MeshStandardMaterial({
+    color: 0x5b21b6,
+    roughness: 0.32,
+    metalness: 0.28,
+  });
+  const goldMat = mats.brass;
+
+  // Outer gilded bevel frame
+  const rimShape = new THREE.Shape();
+  rimShape.moveTo(-0.245, 0.305);
+  rimShape.lineTo(0.245, 0.305);
+  rimShape.lineTo(0.245, 0.02);
+  rimShape.quadraticCurveTo(0.235, -0.225, 0, -0.375);
+  rimShape.quadraticCurveTo(-0.235, -0.225, -0.245, 0.02);
+  rimShape.closePath();
+
+  const rimGeo = new THREE.ExtrudeGeometry(rimShape, {
+    depth: 0.044,
+    bevelEnabled: true,
+    bevelThickness: 0.01,
+    bevelSize: 0.01,
+    bevelSegments: 2,
+  });
+  rimGeo.center();
+  const rimMesh = new THREE.Mesh(rimGeo, goldMat);
+  rimMesh.castShadow = true;
+  g.add(rimMesh);
+
+  // Inner royal violet heraldic field
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.205, 0.265);
+  shape.lineTo(0.205, 0.265);
+  shape.lineTo(0.205, 0.02);
+  shape.quadraticCurveTo(0.195, -0.185, 0, -0.318);
+  shape.quadraticCurveTo(-0.195, -0.185, -0.205, 0.02);
+  shape.closePath();
+
+  const bodyGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.048,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.006,
+    bevelSegments: 2,
+  });
+  bodyGeo.center();
+  const body = new THREE.Mesh(bodyGeo, purpleMat);
+  body.position.z = 0.008;
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
+
+  // Gold heraldic cross, central steel-rimmed boss & ruby gem
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.48, 0.024), goldMat);
+  crossV.position.set(0, -0.02, 0.036);
+  g.add(crossV);
+
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.056, 0.024), goldMat);
+  crossH.position.set(0, 0.07, 0.036);
+  g.add(crossH);
+
+  const boss = new THREE.Mesh(new THREE.SphereGeometry(0.072, 12, 8), mats.steel);
+  boss.scale.set(1, 1, 0.55);
+  boss.position.set(0, 0.07, 0.046);
+  g.add(boss);
+
+  const bossGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), mats.ruby);
+  bossGem.position.set(0, 0.07, 0.076);
+  g.add(bossGem);
+
+  // Rear leather grip
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.2, 0.058), mats.leather);
+  grip.position.set(0, 0, -0.048);
+  g.add(grip);
+
+  g.position.y = 0.08;
+  return g;
+}
+
+/**
+ * Second distinct Decorative Shield style (Round Crimson & Gold Royal Buckler)
+ * mounted purely as decorative heraldry on Hall 1 & Hall 2 walls.
+ */
+export function createWallDecorativeShieldMesh(mats: ShopMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const crimsonField = new THREE.MeshStandardMaterial({
+    color: 0x991b1b,
+    roughness: 0.38,
+    metalness: 0.25,
+  });
+  const navyAccent = new THREE.MeshStandardMaterial({
+    color: 0x1e3a8a,
+    roughness: 0.36,
+    metalness: 0.25,
+  });
+
+  const outerRim = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.042, 10, 24), mats.brass);
+  outerRim.castShadow = true;
+  g.add(outerRim);
+
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.37, 0.37, 0.045, 24), crimsonField);
+  disc.rotation.x = Math.PI / 2;
+  disc.castShadow = true;
+  g.add(disc);
+
+  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.022, 8, 20), navyAccent);
+  innerRing.position.z = 0.024;
+  g.add(innerRing);
+
+  // 8 brass border studs around the perimeter
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI * 2) / 8;
+    const stud = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 6), mats.brass);
+    stud.position.set(Math.cos(a) * 0.31, Math.sin(a) * 0.31, 0.028);
+    g.add(stud);
+  }
+
+  const centerBoss = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 8), mats.brass);
+  centerBoss.scale.set(1, 1, 0.58);
+  centerBoss.position.z = 0.035;
+  g.add(centerBoss);
+
+  const centerStar = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), mats.steel);
+  centerStar.position.z = 0.088;
+  g.add(centerStar);
+
+  return g;
+}
+
+// 4. ROYAL SPEAR (الرمح الملكي — internal save key 'battleAxe')
+// Sleek oak polearm, gilded winged spear collar, honed steel diamond spearhead, crimson royal tassel
+function buildBattleAxe(mats: ShopMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const polishedSteel = new THREE.MeshStandardMaterial({
+    color: 0xe6eef8,
+    roughness: 0.2,
+    metalness: 0.92,
+  });
+  const royalCrimson = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    roughness: 0.55,
+    metalness: 0.08,
+  });
+  const goldMat = mats.brass;
+
+  // Long dark-oak spear shaft
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 1.02, 10), mats.darkWood);
+  shaft.position.y = 0.02;
+  shaft.castShadow = true;
+  g.add(shaft);
+
+  // Golden bottom butt-cap & wrapped leather hand-grip
+  const buttCap = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.09, 8), goldMat);
+  buttCap.rotation.x = Math.PI;
+  buttCap.position.y = -0.52;
+  g.add(buttCap);
+
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.032, 0.22, 10), mats.leather);
+  grip.position.y = -0.18;
+  g.add(grip);
+
+  // Gilded decorative spear collar + twin royal winged lugs
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.03, 0.11, 10), goldMat);
+  collar.position.y = 0.48;
+  g.add(collar);
+
+  for (const side of [-1, 1]) {
+    const lug = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.12, 4), goldMat);
+    lug.position.set(side * 0.068, 0.495, 0);
+    lug.rotation.z = side * -1.15;
+    g.add(lug);
+  }
+
+  // Flowing crimson royal pennant tassel hanging right below the collar
+  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.18, 6), royalCrimson);
+  tassel.rotation.x = Math.PI;
+  tassel.position.set(0.048, 0.36, 0);
+  tassel.rotation.z = 0.28;
+  g.add(tassel);
+
+  // Gleaming forged-steel sculpted diamond spearhead + golden central rib
+  const headBase = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.11, 4), polishedSteel);
+  headBase.rotation.x = Math.PI;
+  headBase.rotation.y = Math.PI / 4;
+  headBase.scale.set(1.0, 1.0, 0.36);
+  headBase.position.y = 0.56;
+  g.add(headBase);
+
+  const spearBlade = new THREE.Mesh(new THREE.ConeGeometry(0.068, 0.34, 4), polishedSteel);
+  spearBlade.rotation.y = Math.PI / 4;
+  spearBlade.scale.set(1.0, 1.0, 0.36);
+  spearBlade.position.y = 0.785;
+  spearBlade.castShadow = true;
+  g.add(spearBlade);
+
+  const goldRib = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.24, 0.032), goldMat);
+  goldRib.position.y = 0.67;
+  g.add(goldRib);
+
+  return g;
+}
+
+// 5. ROYAL BOW (القوس الملكي) — graceful emerald & gold recurve war bow with taut string & nocked royal arrow
+function buildRoyalBow(mats: ShopMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const emeraldMat = new THREE.MeshStandardMaterial({
+    color: 0x059669,
+    roughness: 0.28,
+    metalness: 0.36,
+  });
+  const goldMat = mats.brass;
+
+  // Sculpted recurve limbs
+  const limbArc = new THREE.Mesh(
+    new THREE.TorusGeometry(0.37, 0.028, 10, 22, Math.PI * 1.18),
+    emeraldMat,
+  );
+  limbArc.rotation.z = Math.PI * 0.41;
+  limbArc.position.set(0.12, 0.06, 0);
+  limbArc.castShadow = true;
+  g.add(limbArc);
+
+  // Decorative gold inner inlay along bow arc
+  const goldArc = new THREE.Mesh(
+    new THREE.TorusGeometry(0.352, 0.012, 8, 18, Math.PI * 1.06),
+    goldMat,
+  );
+  goldArc.rotation.z = Math.PI * 0.47;
+  goldArc.position.set(0.12, 0.06, 0);
+  g.add(goldArc);
+
+  // Gold & leather riser grip + recurve tip finials
+  const riser = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.17, 10), goldMat);
+  riser.position.set(-0.24, 0.06, 0);
+  g.add(riser);
+  const riserWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.041, 0.041, 0.1, 10), mats.leather);
+  riserWrap.position.set(-0.24, 0.06, 0);
+  g.add(riserWrap);
+
+  for (const sy of [-1, 1]) {
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.095, 6), goldMat);
+    tip.position.set(0.2, 0.06 + sy * 0.36, 0);
+    tip.rotation.z = sy * -0.42;
+    g.add(tip);
+  }
+
+  // Taut bowstring
+  const stringMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.008, 0.008, 0.74, 6),
+    mats.whiteMarble,
+  );
+  stringMesh.position.set(0.165, 0.06, 0);
+  g.add(stringMesh);
+
+  // Nocked golden royal arrow with white/emerald fletching
+  const arrowShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.62, 6), goldMat);
+  arrowShaft.rotation.z = Math.PI / 2;
+  arrowShaft.position.set(-0.08, 0.06, 0.02);
+  g.add(arrowShaft);
+
+  const arrowHead = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.105, 4), mats.steel);
+  arrowHead.rotation.z = Math.PI / 2;
+  arrowHead.position.set(-0.4, 0.06, 0.02);
+  g.add(arrowHead);
+
+  const fletch = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.055, 0.012), mats.feathers);
+  fletch.position.set(0.17, 0.06, 0.02);
+  g.add(fletch);
+
+  return g;
+}
+
+// 6. ARCANE STAFF (العصا السحرية) — obsidian & gold-ringed luxury staff with glowing rotating cyan crystal & orbiting sparkle motes
+function buildArcaneStaff(mats: ShopMaterials): THREE.Group {
+  const g = new THREE.Group();
+  const obsidianMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.24,
+    metalness: 0.68,
+  });
+  const crystalMat = new THREE.MeshStandardMaterial({
+    color: 0x67e8f9,
+    emissive: 0x06b6d4,
+    emissiveIntensity: 1.45,
+    roughness: 0.1,
+    metalness: 0.22,
+  });
+  const moteMat = new THREE.MeshBasicMaterial({
+    color: 0xa5f3fc,
+  });
+
+  // Obsidian shaft + golden base finial
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.96, 10), obsidianMat);
+  shaft.position.y = 0.04;
+  shaft.castShadow = true;
+  g.add(shaft);
+
+  const baseTip = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.09, 8), mats.brass);
+  baseTip.rotation.x = Math.PI;
+  baseTip.position.y = -0.48;
+  g.add(baseTip);
+
+  // Gold filigree rings along shaft
+  for (const ry of [-0.34, 0.02, 0.36]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.013, 6, 12), mats.brass);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = ry;
+    g.add(ring);
+  }
+
+  // Sculpted golden crescent cradle embracing the crystal
+  const cradleArc = new THREE.Mesh(
+    new THREE.TorusGeometry(0.125, 0.02, 8, 16, Math.PI * 1.15),
+    mats.brass,
+  );
+  cradleArc.rotation.z = Math.PI * 0.92;
+  cradleArc.position.set(0, 0.56, 0);
+  g.add(cradleArc);
+
+  // Glowing rotating faceted cyan arcane crystal
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.108, 0), crystalMat);
+  crystal.scale.set(0.84, 1.42, 0.84);
+  crystal.position.y = 0.62;
+  crystal.userData.arcaneCrystal = true;
+  g.add(crystal);
+
+  // Subtle translucent energy aura halo + 3 orbiting sparkle motes
+  const orbiterGroup = new THREE.Group();
+  orbiterGroup.position.y = 0.62;
+  orbiterGroup.userData.arcaneOrbiter = true;
+  for (let m = 0; m < 3; m++) {
+    const a = (m * Math.PI * 2) / 3;
+    const mote = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.024, 0),
+      m % 2 === 0 ? moteMat : mats.brass,
+    );
+    mote.position.set(Math.cos(a) * 0.16, (m - 1) * 0.045, Math.sin(a) * 0.16);
+    orbiterGroup.add(mote);
+  }
+  g.add(orbiterGroup);
+
+  return g;
+}
+
 export function createWeaponMeshById(
   weaponId: WeaponId,
   mats: ShopMaterials,
@@ -1097,6 +1471,14 @@ export function createWeaponMeshById(
       return buildIronSword(mats, tier);
     case 'ironSickle':
       return buildIronSickle(mats, tier);
+    case 'knightShield':
+      return buildKnightShield(mats);
+    case 'battleAxe':
+      return buildBattleAxe(mats);
+    case 'royalBow':
+      return buildRoyalBow(mats);
+    case 'arcaneStaff':
+      return buildArcaneStaff(mats);
   }
 }
 
@@ -1113,14 +1495,14 @@ export function drawCustomerBadge(
 
   ctx.fillStyle =
     mode === 'happy'
-      ? 'rgba(34, 96, 52, 0.94)'
+      ? 'rgba(29, 75, 55, 0.94)'
       : mode === 'golden'
-        ? 'rgba(54, 34, 10, 0.96)'
+        ? 'rgba(46, 34, 18, 0.95)'
         : mode === 'order_offer'
-          ? 'rgba(28, 38, 62, 0.95)'
+          ? 'rgba(30, 37, 56, 0.95)'
           : mode === 'empty_handed'
-            ? 'rgba(72, 24, 24, 0.94)'
-            : 'rgba(29, 20, 14, 0.94)';
+            ? 'rgba(30, 37, 56, 0.94)'
+            : 'rgba(30, 37, 56, 0.94)';
   ctx.beginPath();
   ctx.roundRect(10, 6, canvas.width - 20, canvas.height - 12, 16);
   ctx.fill();
@@ -1128,31 +1510,56 @@ export function drawCustomerBadge(
   ctx.lineWidth = mode === 'golden' ? 4.0 : 3.2;
   ctx.strokeStyle =
     mode === 'happy'
-      ? '#7fe39f'
+      ? '#2eb872'
       : mode === 'golden'
-        ? '#ffd95e'
+        ? '#e0b354'
         : mode === 'order_offer'
           ? '#8ec7ff'
           : mode === 'empty_handed'
-            ? '#f87171'
-            : '#e5ae42';
+            ? '#e0b354'
+            : '#e0b354';
   ctx.stroke();
 
   ctx.save();
   if (mode === 'empty_handed') {
-    ctx.strokeStyle = '#fca5a5';
-    ctx.lineWidth = 4.2;
+    // Clean Amber Hourglass icon (waiting / empty rack — zero text)
+    ctx.translate(64, 32);
+    ctx.strokeStyle = '#e0b354';
+    ctx.fillStyle = '#e0b354';
+    ctx.lineWidth = 3;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Top & bottom caps
+    ctx.fillRect(-13, -17, 26, 4);
+    ctx.fillRect(-13, 13, 26, 4);
+    // Glass frame
     ctx.beginPath();
-    ctx.moveTo(52, 20);
-    ctx.lineTo(76, 44);
-    ctx.moveTo(76, 20);
-    ctx.lineTo(52, 44);
+    ctx.moveTo(-10, -13);
+    ctx.lineTo(10, -13);
+    ctx.lineTo(2, 0);
+    ctx.lineTo(10, 13);
+    ctx.lineTo(-10, 13);
+    ctx.lineTo(-2, 0);
+    ctx.closePath();
     ctx.stroke();
+    // Amber sand inside lower & upper bulb
+    ctx.fillStyle = '#f5c767';
+    ctx.beginPath();
+    ctx.moveTo(-6, -10);
+    ctx.lineTo(6, -10);
+    ctx.lineTo(0, -3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-7, 11);
+    ctx.lineTo(7, 11);
+    ctx.lineTo(0, 4);
+    ctx.closePath();
+    ctx.fill();
   } else if (mode === 'golden') {
     // Royal crown + golden coin glow
     ctx.translate(64, 34);
-    ctx.fillStyle = '#ffd95e';
+    ctx.fillStyle = '#e0b354';
     ctx.strokeStyle = '#8b570f';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
@@ -1167,14 +1574,14 @@ export function drawCustomerBadge(
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = '#e62943';
+    ctx.fillStyle = '#d93848';
     ctx.beginPath();
     ctx.arc(0, 2, 4, 0, Math.PI * 2);
     ctx.fill();
   } else if (mode === 'order_offer') {
     // Sealed parchment scroll icon
     ctx.translate(64, 32);
-    ctx.fillStyle = '#f2dec0';
+    ctx.fillStyle = '#f5efe2';
     ctx.strokeStyle = '#8f5d2a';
     ctx.lineWidth = 2.2;
     ctx.beginPath();
@@ -1198,31 +1605,49 @@ export function drawCustomerBadge(
   } else if (mode === 'pay') {
     ctx.beginPath();
     ctx.arc(64, 32, 16, 0, Math.PI * 2);
-    ctx.fillStyle = '#f2bf49';
+    ctx.fillStyle = '#e0b354';
     ctx.fill();
     ctx.lineWidth = 2.5;
     ctx.strokeStyle = '#8c5a12';
     ctx.stroke();
     ctx.beginPath();
-    ctx.moveTo(64, 24);
-    ctx.lineTo(64, 40);
+    ctx.arc(64, 32, 9.5, 0, Math.PI * 2);
     ctx.strokeStyle = '#7a4b0b';
-    ctx.lineWidth = 2.6;
+    ctx.lineWidth = 2;
     ctx.stroke();
   } else if (mode === 'happy') {
+    // Vibrant Heart + Twin Golden Sparkle Stars icon (zero text)
+    ctx.translate(64, 34);
+    ctx.fillStyle = '#ef5365';
+    ctx.strokeStyle = '#f5efe2';
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(34, 33);
-    ctx.lineTo(44, 42);
-    ctx.lineTo(60, 22);
-    ctx.strokeStyle = '#9ef0b5';
-    ctx.lineWidth = 4.5;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(84, 32, 12, 0, Math.PI * 2);
-    ctx.fillStyle = '#f2bf49';
+    ctx.moveTo(0, 12);
+    ctx.bezierCurveTo(-18, 0, -18, -15, -7, -15);
+    ctx.bezierCurveTo(-2, -15, 0, -10, 0, -8);
+    ctx.bezierCurveTo(0, -10, 2, -15, 7, -15);
+    ctx.bezierCurveTo(18, -15, 18, 0, 0, 12);
+    ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+
+    const drawMiniStar = (sx: number, sy: number, r: number) => {
+      ctx.fillStyle = '#e0b354';
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - r);
+      ctx.lineTo(sx + r * 0.34, sy - r * 0.34);
+      ctx.lineTo(sx + r, sy);
+      ctx.lineTo(sx + r * 0.34, sy + r * 0.34);
+      ctx.lineTo(sx, sy + r);
+      ctx.lineTo(sx - r * 0.34, sy + r * 0.34);
+      ctx.lineTo(sx - r, sy);
+      ctx.lineTo(sx - r * 0.34, sy - r * 0.34);
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawMiniStar(-24, -8, 8);
+    drawMiniStar(24, -6, 7);
+    drawMiniStar(20, 10, 4.5);
   } else if (weaponId === 'woodenSword' || weaponId === 'stoneSword' || weaponId === 'ironSword') {
     const isStone = weaponId === 'stoneSword';
     const isIron = weaponId === 'ironSword';
@@ -1282,6 +1707,94 @@ export function drawCustomerBadge(
       ctx.fillRect(-16, -15, 4, 13);
       ctx.fillRect(12, -15, 4, 13);
     }
+  } else if (weaponId === 'knightShield') {
+    ctx.translate(64, 32);
+    ctx.fillStyle = '#7e22ce';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -18);
+    ctx.lineTo(15, -13);
+    ctx.lineTo(15, 2);
+    ctx.quadraticCurveTo(14, 14, 0, 20);
+    ctx.quadraticCurveTo(-14, 14, -15, 2);
+    ctx.lineTo(-15, -13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -11);
+    ctx.lineTo(0, 12);
+    ctx.moveTo(-8, -2);
+    ctx.lineTo(8, -2);
+    ctx.stroke();
+  } else if (weaponId === 'battleAxe') {
+    // Royal Spear badge icon
+    ctx.translate(64, 32);
+    ctx.rotate(-Math.PI / 4);
+    ctx.fillStyle = '#7c4a21';
+    ctx.fillRect(-2.5, -10, 5, 30);
+    // Crimson royal tassel
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(2.5, -5);
+    ctx.lineTo(10, 4);
+    ctx.lineTo(4, 6);
+    ctx.closePath();
+    ctx.fill();
+    // Golden collar
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(-6, -10, 12, 4);
+    // Diamond steel spearhead
+    ctx.fillStyle = '#e2e8f0';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(7, -10);
+    ctx.lineTo(0, -6);
+    ctx.lineTo(-7, -10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  } else if (weaponId === 'royalBow') {
+    ctx.translate(64, 32);
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(8, 0, 18, Math.PI * 0.62, Math.PI * 1.38);
+    ctx.stroke();
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(2, -16);
+    ctx.lineTo(2, 16);
+    ctx.stroke();
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(-16, 0);
+    ctx.lineTo(16, 0);
+    ctx.stroke();
+  } else if (weaponId === 'arcaneStaff') {
+    ctx.translate(64, 32);
+    ctx.rotate(-Math.PI / 6);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(-2.5, -6, 5, 26);
+    ctx.fillStyle = '#22d3ee';
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(0, -20);
+    ctx.lineTo(10, -10);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(-10, -10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
   ctx.restore();
 

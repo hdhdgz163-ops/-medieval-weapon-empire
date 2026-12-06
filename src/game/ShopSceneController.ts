@@ -99,6 +99,11 @@ import {
   StaffRig,
 } from './models';
 import {
+  REGULAR_CUSTOMER_GLB_POOL,
+  updateCharacterGlbAnimation,
+} from './characterGlbLoader';
+import { HrRoomStage } from './hrRoomStage';
+import {
   acceptSpecialOrder,
   assignStockToOrder,
   canCraftForOrder,
@@ -120,6 +125,7 @@ import {
 import {
   advanceAgentAlongPath,
   applyCustomerPersonalSpace,
+  applyWorkerSeparationSteering,
   buildBrowseToCheckoutPath,
   buildEnterAndBrowsePath,
   buildLeaveShopPath,
@@ -130,17 +136,29 @@ import {
   buildStockerToOrderCollectionPath,
   buildStockerToOutputPath,
   buildStockerToRackPath,
+  buildTycoonBrowseToCheckoutPath,
+  buildTycoonEnterAndBrowsePath,
+  buildTycoonLeaveShopPath,
   CHECKOUT_QUEUE_SLOTS,
   detectNearbyZone,
+  FACTORY_WORKER_PICKUP_SLOTS,
+  getCheckoutQueueSlot,
   getRackCategoryForWeapon,
   getRackLookTarget,
   getRackStandWaypoint,
+  getTycoonFactoryWorkerPickupSlot,
+  getTycoonRackLookTarget,
+  getTycoonRackWorkerDropSlot,
   isClearanceWeaponForTier,
+  isPointNearCheckout2Counter,
   Point2D,
+  RACK_WORKER_DROP_SLOTS,
   resolveCircleObstacles,
+  selectBestCheckoutCounter,
   selectFreeRackBrowseSlot,
   SMITH_BAY_POSITIONS,
   WAYPOINTS,
+  WORKER_IDLE_SLOTS,
 } from './pathfinding';
 import { createShopTextures, disposeShopTextures, MaterialTextureSet } from './textures';
 import {
@@ -162,6 +180,133 @@ import {
   WeaponMaterial,
   WeaponVisualTier,
 } from './types';
+import {
+  assignSmartEmployeeTask,
+  awardTycoonXp,
+  buildTycoonPad,
+  canBuildTycoonPad,
+  canClaimDailyLoginReward,
+  canClaimStarterBonus,
+  canHireEmployee,
+  canUpgradeEmployee,
+  canUpgradeFactoryMechanical,
+  canUpgradePlayerCarry,
+  canUpgradePlayerSpeed,
+  canUpgradeTycoonFactory,
+  canUpgradeWeaponFactory,
+  canUpgradeWeaponRack,
+  claimDailyLoginReward,
+  claimOfflineEarnings,
+  claimStarterBonus,
+  depositMatchingWeaponFromStackToRack,
+  depositOneSwordFromStackToRack,
+  EmployeeId,
+  EmployeeUpgradeTrack,
+  ensureTycoonFactoriesMap,
+  ensureTycoonModeState,
+  ensureTycoonRackLevelsMap,
+  FACTORY_LEVEL_TABLE,
+  getBuiltWeaponLines,
+  getEffectiveFactoryBufferCapacity,
+  getEmployeeDualStats,
+  getEmployeeStats,
+  getFactoryCycleProgress01,
+  getFactoryStats,
+  getHighestTierBuiltWeapon,
+  getPlayerCarryCapacity,
+  getPlayerSpeedMultiplier,
+  getRackCapacityForWeapon,
+  getStockerCarryCapacity,
+  getTreasurerCollectionStats,
+  getWeaponFactoryInstance,
+  getWeaponFactoryStats,
+  hireEmployee,
+  isFactoryAtMaxBuffer,
+  isPadVisibleForPurchase,
+  MAX_PLAYER_LEVEL,
+  pickupFactorySwordsToStack,
+  pickupFromWeaponFactoryToStack,
+  PLAYER_LEVEL_XP_TABLE,
+  resetToEmptyTycoonShop,
+  tickAllTycoonFactories,
+  tickTycoonFactory,
+  TYCOON_BUILD_PADS,
+  TYCOON_PAD_ORDER,
+  TYCOON_STORE_EXPANSION_FACTOR,
+  TycoonPadId,
+  TycoonSaveExtension,
+  upgradeEmployee,
+  upgradeFactoryMechanical,
+  upgradePlayerCarry,
+  upgradePlayerSpeed,
+  upgradeTycoonFactory,
+  upgradeWeaponFactory,
+  upgradeWeaponRack,
+  XP_REWARD_SALE,
+} from './tycoon';
+import {
+  animateGroundBuildPadReveal,
+  createCashPileRig,
+  createSingleGoldCoinMesh,
+  createTycoonWorldRigs,
+  getCollectionSlotLocalPosition,
+  syncFactoryVisualLevel,
+  syncWeaponDisplayRackVisual,
+  TycoonWorldRigs,
+  updateCashPileVisual,
+  updateFactoryConveyorAndArm,
+  updateFactoryStatusBillboard,
+  updateGroundBuildPadTexture,
+} from './tycoonFactoryModels';
+import {
+  ARMY_CASH_PILE_POS,
+  ARMY_CASHIER_STAND_SPOT,
+  ARMY_COUNTER_POS,
+  ARMY_ROAD_X,
+  ARMY_SUPPLY_RACK_POS,
+  ARMY_SUPPLY_RACK_STAND_SPOT,
+  canUpgradeArmySupplyRack,
+  canUpgradeExtraShelf,
+  createArmyCartOrder,
+  deliverFromSupplyRackToArmyCart,
+  deliverOneFromStackToArmyCart,
+  depositOneWeaponToArmySupplyRack,
+  depositOneWeaponToExtraShelf,
+  ensureArmyDriveThruState,
+  ensureExtraDisplayShelvesState,
+  EXTRA_RACK_HALL1_POS,
+  EXTRA_RACK_HALL1_STAND_SPOT,
+  EXTRA_RACK_HALL2_POS,
+  EXTRA_RACK_HALL2_STAND_SPOT,
+  getActiveWaitingArmyCart,
+  getArmySupplyRackCapacity,
+  getExtraShelfCapacity,
+  getExtraShelfHallWeapons,
+  getExtraShelfSlot,
+  getFrontQueuedOrWaitingArmyCart,
+  takeWeaponFromExtraShelf,
+  tickArmyDriveThru,
+  upgradeArmySupplyRack,
+  upgradeExtraShelf,
+} from './armyDriveThru';
+import {
+  ArmyDriveThruRig,
+  createArmyDriveThruRig,
+  createExtraDisplayShelfRig,
+  ExtraDisplayShelfRig,
+} from './armyDriveThruModels';
+import {
+  CASHIER_2_CASH_PILE_POS,
+  CASHIER_2_PAD_POS,
+  CASHIER_2_QUEUE_SLOTS,
+  CASHIER_2_STAND_SPOT,
+  getTycoonWeaponSaleXp,
+  getTycoonWeaponSellPrice,
+  isTycoonWeaponId,
+  TYCOON_WEAPON_ORDER,
+  TycoonWeaponId,
+  WEAPON_CATALOG,
+} from './weaponCatalog';
 
 // Reusable scratch math objects (Zero GC inside tick)
 const _mat4 = new THREE.Matrix4();
@@ -186,6 +331,7 @@ interface ParticleSlot {
   maxLife: number;
   size: number;
   isCoin: boolean;
+  isDust?: boolean;
 }
 
 interface ActiveCustomerEntity {
@@ -203,12 +349,15 @@ interface StockerAgentState {
   carrying: WeaponId | null;
   carryingOrderId: string | null;
   lastRack: WeaponId | null;
+  targetWeapon: TycoonWeaponId | null;
+  dropTarget?: 'rack' | 'army_supply' | 'extra_hall1' | 'extra_hall2';
   waypoints: Point2D[];
 }
 
 export interface SceneCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onToast: (message: string, tone: 'gold' | 'craft' | 'upgrade' | 'warn') => void;
+  onGoldCollected?: (amount: number, screenX: number, screenY: number) => void;
   onFocusWeapon?: (weaponId: WeaponId) => void;
   onFocusCategory?: (category: RackCategoryId) => void;
   onOpenOfficeModal?: () => void;
@@ -224,7 +373,7 @@ const BASE_ISO_OFFSET = new THREE.Vector3(7.8, 17.1, 14.9);
 const PLAYER_EYE_Y = 0.8;
 const FP_EYE_HEIGHT = 1.48;
 const PLAYER_RADIUS = 0.36;
-const PLAYER_SPEED = 4.9;
+const PLAYER_SPEED = 3.65;
 
 export class ShopSceneController {
   private container: HTMLElement;
@@ -249,10 +398,64 @@ export class ShopSceneController {
   private particleCursor = 0;
 
   private state: ShopSaveState;
+  private tycoon: TycoonSaveExtension;
+  private tycoonRigs!: TycoonWorldRigs;
+  private playerCarryStack: WeaponId[] = [];
+  private stockerCarryStack: WeaponId[] = [];
+  private playerFactoryPickupTimer = 0;
+  private playerRackDepositTimer = 0;
+  private cashPileSpawnCooldown = 0;
+  private cashPile2SpawnCooldown = 0;
+  private hall2WallSlideT = 0;
+  private activePayingPadId: TycoonPadId | null = null;
+  private activePayingPadProgress = 0;
+  private padCoinSpawnTimer = 0;
+  private lastSwordRackCount = 0;
+  private swordRackSlotAnimScales: number[] = [1, 1, 1, 1, 1, 1];
+  private weaponTransferArcs: Array<{
+    group: THREE.Group;
+    startPos: THREE.Vector3;
+    endPos: THREE.Vector3;
+    elapsed: number;
+    duration: number;
+  }> = [];
+  private flyingGoldCoins: Array<{
+    mesh: THREE.Group;
+    startX: number;
+    startY: number;
+    startZ: number;
+    targetPos?: { x: number; y: number; z: number };
+    soundStep?: number;
+    soundPlayed?: boolean;
+    elapsed: number;
+    delay: number;
+    duration: number;
+  }> = [];
+  private elasticBounces: Array<{
+    target: THREE.Object3D;
+    baseScale: THREE.Vector3;
+    elapsed: number;
+    duration: number;
+  }> = [];
+  private floatingProfitSprites: Array<{
+    sprite: THREE.Sprite;
+    texture: THREE.CanvasTexture;
+    elapsed: number;
+    duration: number;
+    startY: number;
+  }> = [];
+  private workerStepIndices: Record<number, number> = {};
+  private checkout3dBars: Array<{
+    sprite: THREE.Sprite;
+    canvas: HTMLCanvasElement;
+    texture: THREE.CanvasTexture;
+    lastStep: number;
+  }> = [];
   private screenState: GameScreenState = 'title';
   private callbacks: SceneCallbacks;
 
   private customers: ActiveCustomerEntity[] = [];
+  private regularSpawnCounter = 0;
   private spawnTimer = 3.2;
   private specialSpawnTimer = 14;
   private doorOpenAmount = 1;
@@ -299,19 +502,165 @@ export class ShopSceneController {
   private fpCarriedWeapon: WeaponId | null = null;
   private fpCarriedTier: WeaponVisualTier = 1;
 
-  // Stocker NPC state
+  // Stocker NPC state (Employee 2 primary reference + all 4 transport workers Employees 2..5)
   private stocker: StockerAgentState = {
     phase: 'idle',
-    x: WAYPOINTS.stockerIdleSpot.x,
-    z: WAYPOINTS.stockerIdleSpot.z,
+    x: WORKER_IDLE_SLOTS[0].x,
+    z: WORKER_IDLE_SLOTS[0].z,
     rotY: 0,
     walkCycle: 0,
     carrying: null,
     carryingOrderId: null,
     lastRack: null,
+    targetWeapon: null,
     waypoints: [],
   };
 
+  private transportWorkers: Record<
+    2 | 3 | 4 | 5,
+    {
+      slotIndex: 0 | 1 | 2 | 3;
+      agent: StockerAgentState;
+      stack: WeaponId[];
+      idleSpot: Point2D;
+    }
+  > = {
+    2: {
+      slotIndex: 0,
+      agent: this.stocker,
+      stack: this.stockerCarryStack,
+      idleSpot: { ...WORKER_IDLE_SLOTS[0] },
+    },
+    3: {
+      slotIndex: 1,
+      agent: {
+        phase: 'idle',
+        x: WORKER_IDLE_SLOTS[1].x,
+        z: WORKER_IDLE_SLOTS[1].z,
+        rotY: 0,
+        walkCycle: 0,
+        carrying: null,
+        carryingOrderId: null,
+        lastRack: null,
+        targetWeapon: null,
+        waypoints: [],
+      },
+      stack: [],
+      idleSpot: { ...WORKER_IDLE_SLOTS[1] },
+    },
+    4: {
+      slotIndex: 2,
+      agent: {
+        phase: 'idle',
+        x: WORKER_IDLE_SLOTS[2].x,
+        z: WORKER_IDLE_SLOTS[2].z,
+        rotY: 0,
+        walkCycle: 0,
+        carrying: null,
+        carryingOrderId: null,
+        lastRack: null,
+        targetWeapon: null,
+        waypoints: [],
+      },
+      stack: [],
+      idleSpot: { ...WORKER_IDLE_SLOTS[2] },
+    },
+    5: {
+      slotIndex: 3,
+      agent: {
+        phase: 'idle',
+        x: WORKER_IDLE_SLOTS[3].x,
+        z: WORKER_IDLE_SLOTS[3].z,
+        rotY: 0,
+        walkCycle: 0,
+        carrying: null,
+        carryingOrderId: null,
+        lastRack: null,
+        targetWeapon: null,
+        waypoints: [],
+      },
+      stack: [],
+      idleSpot: { ...WORKER_IDLE_SLOTS[3] },
+    },
+  };
+
+  private factoryUpgradeFlashTimers: Partial<Record<TycoonWeaponId, number>> = {};
+  private hrStage!: HrRoomStage;
+  private hrRoomActive = false;
+  private hrStageBackground = new THREE.Color(0x171d2d);
+  private savedShopBackground: THREE.Color | THREE.Texture | null = null;
+  private savedShopFog: THREE.Fog | THREE.FogExp2 | null = null;
+  private pendingLiveSpawnEntries = new Set<EmployeeId>();
+  private cashierWalkIn: {
+    active: boolean;
+    x: number;
+    z: number;
+    rotY: number;
+    walkCycle: number;
+    stepIdx: number;
+    waypoints: Point2D[];
+  } = {
+    active: false,
+    x: 6.25,
+    z: 3.85,
+    rotY: -Math.PI / 2,
+    walkCycle: 0,
+    stepIdx: 0,
+    waypoints: [],
+  };
+  private armyDriveThruRig!: ArmyDriveThruRig;
+  private extraShelfRigs!: Record<1 | 2, ExtraDisplayShelfRig>;
+  private playerArmySupplyTimer = 0;
+  private playerArmyDeliverTimer = 0;
+  private playerExtraShelfTimer = 0;
+  private armyCashPileCooldown = 0;
+  private treasurerAgent: {
+    phase: 'idle' | 'to_pile' | 'returning';
+    x: number;
+    z: number;
+    rotY: number;
+    walkCycle: number;
+    stepIdx: number;
+    targetPile: 1 | 2 | 3 | null;
+    waypoints: Point2D[];
+    collectCooldown: number;
+  } = {
+    phase: 'idle',
+    x: 6.85,
+    z: -1.65,
+    rotY: Math.PI * 0.85,
+    walkCycle: 0,
+    stepIdx: 0,
+    targetPile: null,
+    waypoints: [],
+    collectCooldown: 0,
+  };
+  private armyCashierAgent: {
+    phase: 'idle' | 'to_supply_rack' | 'to_window' | 'walk_in';
+    x: number;
+    z: number;
+    rotY: number;
+    walkCycle: number;
+    stepIdx: number;
+    carryingWeapon: TycoonWeaponId | null;
+    handoffCooldown: number;
+    waypoints: Point2D[];
+  } = {
+    phase: 'idle',
+    x: ARMY_CASHIER_STAND_SPOT.x,
+    z: ARMY_CASHIER_STAND_SPOT.z,
+    rotY: -Math.PI / 2,
+    walkCycle: 0,
+    stepIdx: 0,
+    carryingWeapon: null,
+    handoffCooldown: 0,
+    waypoints: [],
+  };
+  private staffGreetingBubbleTex: THREE.CanvasTexture | null = null;
+  private staffGreetingBubbles = new Map<
+    EmployeeId,
+    { sprite: THREE.Sprite; timer: number; duration: number }
+  >();
   private lastFrameMs = 0;
   private elapsed = 0;
   private frameId = 0;
@@ -321,6 +670,20 @@ export class ShopSceneController {
   constructor(container: HTMLElement, initialState: ShopSaveState, callbacks: SceneCallbacks) {
     this.container = container;
     this.state = initialState;
+    this.tycoon = ensureTycoonModeState(this.state);
+    if (typeof window !== 'undefined') {
+      const testGrantKey = 'medieval_weapon_empire_test_5m_lvl50_v2';
+      if (!window.localStorage.getItem(testGrantKey)) {
+        this.state.gold = Math.max(this.state.gold, 5_000_000);
+        this.tycoon.playerXp = Math.max(
+          this.tycoon.playerXp,
+          PLAYER_LEVEL_XP_TABLE[MAX_PLAYER_LEVEL],
+        );
+        this.tycoon.playerLevel = MAX_PLAYER_LEVEL;
+        window.localStorage.setItem(testGrantKey, '1');
+      }
+    }
+    saveGameState(this.state);
     ensureBoardOrders(this.state);
     refreshOrderStatuses(this.state);
     this.callbacks = callbacks;
@@ -437,7 +800,8 @@ export class ShopSceneController {
     this.keyLight.position.set(...initLight.key.position);
     this.keyLight.target.position.set(...WORKSHOP_SHADOW_FRUSTUM.target);
     this.keyLight.castShadow = !this.isSoftwareGl;
-    this.keyLight.shadow.mapSize.set(2048, 2048);
+    const shadowMapRes = Math.min(width, height) < 768 ? 1024 : 2048;
+    this.keyLight.shadow.mapSize.set(shadowMapRes, shadowMapRes);
     this.keyLight.shadow.camera.left = WORKSHOP_SHADOW_FRUSTUM.left;
     this.keyLight.shadow.camera.right = WORKSHOP_SHADOW_FRUSTUM.right;
     this.keyLight.shadow.camera.top = WORKSHOP_SHADOW_FRUSTUM.top;
@@ -464,7 +828,41 @@ export class ShopSceneController {
     this.textures = createShopTextures(maxAniso);
     this.materials = createShopMaterials(this.textures);
     this.world = createShopWorld(this.materials, this.isSoftwareGl);
+    this.tycoonRigs = createTycoonWorldRigs(this.world.root, this.materials);
+    this.armyDriveThruRig = createArmyDriveThruRig(this.materials, createCashPileRig);
+    this.world.root.add(this.armyDriveThruRig.root);
+    this.extraShelfRigs = {
+      1: createExtraDisplayShelfRig(1, this.materials),
+      2: createExtraDisplayShelfRig(2, this.materials),
+    };
+    this.world.root.add(this.extraShelfRigs[1].root);
+    this.world.root.add(this.extraShelfRigs[2].root);
     this.scene.add(this.world.root);
+
+    this.hrStage = new HrRoomStage(this.scene, this.materials);
+    this.hrStage.syncFromTycoon(this.tycoon);
+
+    // 3D Floating Checkout Progress Bars positioned directly above Cashier #1 & Cashier #2 counters
+    const barPositions: Array<[number, number, number]> = [
+      [6.05, 2.38, 4.0],
+      [CASHIER_2_PAD_POS.x, 2.38, CASHIER_2_PAD_POS.z],
+    ];
+    for (const [bx, by, bz] of barPositions) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 64;
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }),
+      );
+      sprite.position.set(bx, by, bz);
+      sprite.scale.set(1.55, 0.39, 1);
+      sprite.renderOrder = 26;
+      sprite.visible = false;
+      this.world.root.add(sprite);
+      this.checkout3dBars.push({ sprite, canvas, texture, lastStep: -1 });
+    }
 
     this.fpViewmodel = createFirstPersonViewmodel(this.materials);
     this.fpViewmodel.root.visible = false;
@@ -548,6 +946,56 @@ export class ShopSceneController {
       fpPitch: Number(this.fpPitch.toFixed(4)),
       playerBodyVisible: this.world.playerRig.group.visible,
       playerCarrying: this.playerCarrying,
+      playerCarryStack: [...this.playerCarryStack],
+      playerCarryCapacity: getPlayerCarryCapacity(this.tycoon.playerCarryLevel),
+      playerSpeedLevel: this.tycoon.playerSpeedLevel,
+      playerSpeedMultiplier: getPlayerSpeedMultiplier(this.tycoon.playerSpeedLevel),
+      playerLevel: this.tycoon.playerLevel,
+      playerXp: this.tycoon.playerXp,
+      storeExpansionFactor: TYCOON_STORE_EXPANSION_FACTOR,
+      stockerCarryStack: [...this.stockerCarryStack],
+      stockerCarryCapacity: getEmployeeDualStats(2, this.tycoon.employees[2]).carry,
+      tycoon: {
+        ...this.tycoon,
+        builtPads: { ...this.tycoon.builtPads },
+        factory: { ...this.tycoon.factory },
+        factories: Object.fromEntries(
+          TYCOON_WEAPON_ORDER.map((w) => [w, { ...getWeaponFactoryInstance(this.tycoon, w) }]),
+        ),
+        visiblePads: TYCOON_PAD_ORDER.filter((p) => isPadVisibleForPurchase(this.tycoon, p)),
+        employees: {
+          1: { ...this.tycoon.employees[1] },
+          2: { ...this.tycoon.employees[2] },
+          3: { ...this.tycoon.employees[3] },
+          4: { ...this.tycoon.employees[4] },
+          5: { ...this.tycoon.employees[5] },
+          6: { ...this.tycoon.employees[6] },
+          7: { ...this.tycoon.employees[7] },
+        },
+        armyDriveThru: {
+          ...ensureArmyDriveThruState(this.tycoon),
+          supplyStock: [...ensureArmyDriveThruState(this.tycoon).supplyStock],
+          carts: ensureArmyDriveThruState(this.tycoon).carts.map((c) => ({ ...c })),
+        },
+        extraShelves: {
+          hall1: {
+            level: ensureExtraDisplayShelvesState(this.tycoon).hall1.level,
+            stock: [...ensureExtraDisplayShelvesState(this.tycoon).hall1.stock],
+          },
+          hall2: {
+            level: ensureExtraDisplayShelvesState(this.tycoon).hall2.level,
+            stock: [...ensureExtraDisplayShelvesState(this.tycoon).hall2.stock],
+          },
+        },
+        xpGrantedFlags: { ...this.tycoon.xpGrantedFlags },
+      },
+      hrRoomActive: this.hrRoomActive,
+      treasurerPos: {
+        x: Number(this.treasurerAgent.x.toFixed(3)),
+        z: Number(this.treasurerAgent.z.toFixed(3)),
+      },
+      treasurerPhase: this.treasurerAgent.phase,
+      activeGreetingBubbles: Array.from(this.staffGreetingBubbles.keys()),
       nearbyZone: this.nearbyZone?.zone ?? null,
       targetPos: {
         x: Number(this.controls.target.x.toFixed(4)),
@@ -590,11 +1038,50 @@ export class ShopSceneController {
       blacksmith1Queue: [...this.state.blacksmiths[1].craftQueue],
       fpsStatus: this.framePacer.getStatus(),
       frozenStaticNodes: this.frozenStaticNodeCount,
+      staffGlbs: {
+        player: {
+          glbModelKey: this.world.playerRig.glbModelKey ?? null,
+          hasGlbRoot: Boolean(this.world.playerRig.glbRoot),
+          activeGlbClip: this.world.playerRig.activeGlbClip ?? null,
+        },
+        cashier: {
+          glbModelKey: this.world.staffRigs.cashier.glbModelKey ?? null,
+          hasGlbRoot: Boolean(this.world.staffRigs.cashier.glbRoot),
+          activeGlbClip: this.world.staffRigs.cashier.activeGlbClip ?? null,
+        },
+        producer: {
+          glbModelKey: this.world.staffRigs.producer.glbModelKey ?? null,
+          hasGlbRoot: Boolean(this.world.staffRigs.producer.glbRoot),
+          activeGlbClip: this.world.staffRigs.producer.activeGlbClip ?? null,
+        },
+        stocker: {
+          glbModelKey: this.world.staffRigs.stocker.glbModelKey ?? null,
+          hasGlbRoot: Boolean(this.world.staffRigs.stocker.glbRoot),
+          activeGlbClip: this.world.staffRigs.stocker.activeGlbClip ?? null,
+        },
+        blacksmiths: this.world.blacksmithBays.map((b) => ({
+          id: b.id,
+          glbModelKey: b.smithRig.glbModelKey ?? null,
+          hasGlbRoot: Boolean(b.smithRig.glbRoot),
+          activeGlbClip: b.smithRig.activeGlbClip ?? null,
+        })),
+      },
+      activeCustomerGlbs: this.customers.map((c) => ({
+        id: c.agent.id,
+        kind: c.agent.kind,
+        phase: c.agent.phase,
+        glbModelKey: c.rig.glbModelKey ?? null,
+        hasGlbRoot: Boolean(c.rig.glbRoot),
+        activeGlbClip: c.rig.activeGlbClip ?? null,
+        x: Number(c.agent.x.toFixed(2)),
+        z: Number(c.agent.z.toFixed(2)),
+      })),
     });
 
     (window as unknown as {
       __armoryDebugSpawnGolden?: () => boolean;
       __armoryDebugSpawnSpecial?: (archetype?: SpecialCustomerArchetype) => boolean;
+      __armoryDebugStockAndSpawn?: () => number;
     }).__armoryDebugSpawnGolden = () => {
       if (this.screenState !== 'playing') return false;
       this.state.shopOpen = true;
@@ -608,6 +1095,160 @@ export class ShopSceneController {
       this.state.shopOpen = true;
       this.doorOpenAmount = 1;
       return this.spawnSpecialCustomer(archetype);
+    };
+    (window as unknown as {
+      __armoryDebugStockAndSpawn?: () => number;
+    }).__armoryDebugStockAndSpawn = () => {
+      this.state.shopOpen = true;
+      this.doorOpenAmount = 1;
+      this.state.inventory.woodenSword = Math.max(3, this.state.inventory.woodenSword ?? 0);
+      this.state.inventory.woodenDagger = Math.max(3, this.state.inventory.woodenDagger ?? 0);
+      this.syncRackVisuals();
+      this.spawnCustomer(false);
+      this.spawnCustomer(false);
+      this.spawnCustomer(true);
+      const demoCoords = [
+        { x: -1.8, z: 4.5, rotY: Math.PI },
+        { x: 1.4, z: 5.2, rotY: Math.PI },
+        { x: 0.0, z: 6.1, rotY: Math.PI },
+      ];
+      this.customers.forEach((c, idx) => {
+        const pt = demoCoords[idx % demoCoords.length];
+        c.agent.x = pt.x;
+        c.agent.z = pt.z;
+        c.agent.rotY = pt.rotY;
+        c.agent.waypoints = c.agent.waypoints.filter((w) => w.z < 6.0);
+        c.rig.group.position.set(pt.x, 0, pt.z);
+        c.rig.group.rotation.y = pt.rotY;
+      });
+      this.emitHudSnapshot();
+      return this.customers.length;
+    };
+    (window as unknown as {
+      __armoryDebugTeleportPlayer?: (x: number, z: number) => void;
+      __armoryDebugFastForward?: (seconds: number) => void;
+    }).__armoryDebugTeleportPlayer = (x: number, z: number) => {
+      this.playerX = x;
+      this.playerZ = z;
+      this.state.playerPos.x = x;
+      this.state.playerPos.z = z;
+      this.world.playerRig.group.position.set(x, 0, z);
+    };
+    (window as unknown as {
+      __armoryDebugFastForward?: (seconds: number) => void;
+    }).__armoryDebugFastForward = (seconds: number) => {
+      let rem = Math.max(0, seconds);
+      while (rem > 0.0001) {
+        const step = Math.min(rem, 0.05);
+        rem -= step;
+        this.updatePlayer(step);
+        this.updateTycoonFactory(step);
+        this.updateCustomers(step);
+        this.updateStaff(step);
+      }
+      this.updateCameraFraming(0.5);
+      this.emitHudSnapshot();
+    };
+    (window as unknown as {
+      __armoryDebugSetGoldAndXp?: (gold: number, xpToAdd?: number) => void;
+      __armoryDebugBuildPad?: (padId: TycoonPadId) => boolean;
+      __armoryDebugUpgradeFactory?: (weaponId?: TycoonWeaponId) => boolean;
+    }).__armoryDebugSetGoldAndXp = (gold: number, xpToAdd = 0) => {
+      this.state.gold = Math.max(0, Math.round(gold));
+      if (xpToAdd > 0) {
+        awardTycoonXp(this.tycoon, xpToAdd);
+      }
+      this.syncWorldUpgradesAndStaff();
+      saveGameState(this.state);
+      this.emitHudSnapshot();
+    };
+    (window as unknown as {
+      __armoryDebugBuildPad?: (padId: TycoonPadId) => boolean;
+    }).__armoryDebugBuildPad = (padId: TycoonPadId) => this.triggerBuildPad(padId);
+    (window as unknown as {
+      __armoryDebugUpgradeFactory?: (weaponId?: TycoonWeaponId) => boolean;
+      __armoryDebugUpgradeRack?: (weaponId?: TycoonWeaponId) => boolean;
+      __armoryDebugUpgradeMechanical?: (weaponId?: TycoonWeaponId) => boolean;
+    }).__armoryDebugUpgradeFactory = (weaponId: TycoonWeaponId = 'woodenSword') =>
+      this.triggerUpgradeFactory(weaponId);
+    (window as unknown as {
+      __armoryDebugUpgradeRack?: (weaponId?: TycoonWeaponId) => boolean;
+    }).__armoryDebugUpgradeRack = (weaponId: TycoonWeaponId = 'woodenSword') =>
+      this.triggerUpgradeWeaponRack(weaponId);
+    (window as unknown as {
+      __armoryDebugUpgradeMechanical?: (weaponId?: TycoonWeaponId) => boolean;
+      __armoryDebugHireEmployee?: (empId: EmployeeId) => boolean;
+      __armoryDebugUpgradeArmySupplyRack?: () => boolean;
+      __armoryDebugUpgradeExtraShelf?: (hall: 1 | 2) => boolean;
+      __armoryDebugForceArmyCart?: (weaponId?: TycoonWeaponId) => boolean;
+      __armoryDebugStockSupplyRack?: (weaponId: TycoonWeaponId, qty?: number) => number;
+      __armoryDebugStockExtraShelf?: (hall: 1 | 2, weaponId: TycoonWeaponId, qty?: number) => number;
+    }).__armoryDebugUpgradeMechanical = (weaponId: TycoonWeaponId = 'woodenSword') =>
+      this.triggerUpgradeFactoryMechanical(weaponId);
+    (window as unknown as {
+      __armoryDebugHireEmployee?: (empId: EmployeeId) => boolean;
+    }).__armoryDebugHireEmployee = (empId: EmployeeId) => this.triggerHireTycoonEmployee(empId);
+    (window as unknown as {
+      __armoryDebugUpgradeArmySupplyRack?: () => boolean;
+    }).__armoryDebugUpgradeArmySupplyRack = () => this.triggerUpgradeArmySupplyRack();
+    (window as unknown as {
+      __armoryDebugUpgradeExtraShelf?: (hall: 1 | 2) => boolean;
+    }).__armoryDebugUpgradeExtraShelf = (hall: 1 | 2) => this.triggerUpgradeExtraShelf(hall);
+    (window as unknown as {
+      __armoryDebugForceArmyCart?: (weaponId?: TycoonWeaponId) => boolean;
+    }).__armoryDebugForceArmyCart = (weaponId?: TycoonWeaponId) => {
+      if (!this.tycoon.builtPads.army_drive_thru) return false;
+      const ad = ensureArmyDriveThruState(this.tycoon);
+      const active = ad.carts.filter((c) => c.phase !== 'leaving');
+      if (active.length >= 3) return false;
+      const cart = createArmyCartOrder(this.state, this.tycoon, active.length, Math.random, weaponId);
+      if (active.length === 0) {
+        cart.posZ = -3.0;
+        cart.phase = 'waiting';
+      } else {
+        cart.posZ = active.length === 1 ? -8.2 : -13.4;
+        cart.phase = 'entering';
+      }
+      ad.carts.push(cart);
+      this.armyDriveThruRig.syncFromState(true, ad, this.elapsed);
+      saveGameState(this.state);
+      this.emitHudSnapshot();
+      return true;
+    };
+    (window as unknown as {
+      __armoryDebugStockSupplyRack?: (weaponId: TycoonWeaponId, qty?: number) => number;
+    }).__armoryDebugStockSupplyRack = (weaponId: TycoonWeaponId, qty = 4) => {
+      if (!this.tycoon.builtPads.army_drive_thru) return 0;
+      const ad = ensureArmyDriveThruState(this.tycoon);
+      const cap = getArmySupplyRackCapacity(ad);
+      let added = 0;
+      for (let i = 0; i < qty && ad.supplyStock.length < cap; i++) {
+        ad.supplyStock.push(weaponId);
+        added++;
+      }
+      this.armyDriveThruRig.syncFromState(true, ad, this.elapsed);
+      saveGameState(this.state);
+      this.emitHudSnapshot();
+      return added;
+    };
+    (window as unknown as {
+      __armoryDebugStockExtraShelf?: (hall: 1 | 2, weaponId: TycoonWeaponId, qty?: number) => number;
+    }).__armoryDebugStockExtraShelf = (hall: 1 | 2, weaponId: TycoonWeaponId, qty = 4) => {
+      const slot = getExtraShelfSlot(this.tycoon, hall);
+      const cap = getExtraShelfCapacity(this.tycoon, hall);
+      let added = 0;
+      for (let i = 0; i < qty && slot.stock.length < cap; i++) {
+        slot.stock.push(weaponId);
+        added++;
+      }
+      this.extraShelfRigs[hall].syncFromSlot(
+        Boolean(this.tycoon.builtPads[hall === 1 ? 'extra_rack_hall_1' : 'extra_rack_hall_2']),
+        slot,
+        this.elapsed,
+      );
+      saveGameState(this.state);
+      this.emitHudSnapshot();
+      return added;
     };
 
     this.lastFrameMs = performance.now();
@@ -639,7 +1280,7 @@ export class ShopSceneController {
     this.fpCamera.updateProjectionMatrix();
 
     this.renderer.setSize(width, height);
-    this.renderer.render(this.scene, this.activeCamera);
+    this.renderActiveView(0);
   }
 
   private onContextLost = (e: Event) => {
@@ -663,7 +1304,7 @@ export class ShopSceneController {
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.screenState !== 'playing') return;
+    if (this.screenState !== 'playing' || this.hrRoomActive) return;
     const k = e.key.toLowerCase();
     if (
       k === 'w' ||
@@ -701,6 +1342,7 @@ export class ShopSceneController {
   }
 
   private onPointerDown = (e: PointerEvent) => {
+    if (this.hrRoomActive) return;
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
     if (this.cameraMode === 'first' && this.screenState === 'playing' && this.fpLookPointerId === null) {
       this.fpLookPointerId = e.pointerId;
@@ -711,6 +1353,7 @@ export class ShopSceneController {
 
   private onPointerMove = (e: PointerEvent) => {
     if (
+      this.hrRoomActive ||
       this.cameraMode !== 'first' ||
       this.screenState !== 'playing' ||
       e.pointerId !== this.fpLookPointerId
@@ -735,6 +1378,7 @@ export class ShopSceneController {
   };
 
   private onPointerUp = (e: PointerEvent) => {
+    if (this.hrRoomActive) return;
     const isLookPointer = e.pointerId === this.fpLookPointerId;
     const dist = isLookPointer
       ? this.fpDragTravel
@@ -806,6 +1450,7 @@ export class ShopSceneController {
       }
     } else if (hitData.interactType === 'smith' && hitData.smithIndex !== undefined) {
       const idx = hitData.smithIndex as 0 | 1 | 2;
+      if (!this.world.blacksmithBays[idx]?.root.visible) return;
       const smith = this.state.blacksmiths[idx];
       if (smith.unlocked && smith.activeCraft) {
         this.hammerSmithCraft(idx, 0.35);
@@ -813,6 +1458,7 @@ export class ShopSceneController {
         this.callbacks.onOpenSmithsModal?.(idx);
       }
     } else if (hitData.interactType === 'checkout') {
+      if (!this.tycoon.builtPads.checkout_counter) return;
       if (!this.isPlayerAtCheckout()) {
         const t = STRINGS[this.state.language];
         this.callbacks.onToast(t.moveCloserToCheckoutToast, 'warn');
@@ -821,6 +1467,7 @@ export class ShopSceneController {
         this.tryStartManualCheckout();
       }
     } else if (hitData.interactType === 'office_door') {
+      if (!this.world.officeDoorBarrier.visible) return;
       if (!this.state.officeUnlocked) {
         this.triggerUnlockOffice();
       }
@@ -829,9 +1476,11 @@ export class ShopSceneController {
         this.callbacks.onOpenOfficeModal?.();
       }
     } else if (hitData.interactType === 'order_board') {
+      if (!this.world.orderBoardGroup.visible) return;
       soundEngine.playUiClick(1.05);
       this.callbacks.onOpenOrdersModal?.('board');
     } else if (hitData.interactType === 'order_collection') {
+      if (!this.world.orderCollectionGroup.visible) return;
       if (this.playerCarrying && this.playerCarryingOrderId) {
         this.tryPlaceOrderCarriedWeapon();
       } else {
@@ -846,35 +1495,17 @@ export class ShopSceneController {
     }
   };
 
-  public setCameraMode(mode: CameraViewMode) {
-    const changed = this.cameraMode !== mode;
-    this.cameraMode = mode;
+  public setCameraMode(_mode: CameraViewMode) {
+    // Section 10: First-Person view mode is permanently disabled; lock camera to elevated Tycoon view
+    this.cameraMode = 'third';
     this.fpLookPointerId = null;
-
-    if (mode === 'first') {
-      this.controls.enabled = false;
-      this.world.playerRig.group.visible = false;
-      this.fpViewmodel.root.visible = true;
-      if (changed) {
-        let yaw = this.playerRotY - Math.PI;
-        while (yaw > Math.PI) yaw -= Math.PI * 2;
-        while (yaw < -Math.PI) yaw += Math.PI * 2;
-        this.fpYaw = yaw;
-        this.fpPitch = -0.08;
-      }
-      this.fpHeadBob = 0;
-      this.fpCamera.position.set(this.playerX, FP_EYE_HEIGHT, this.playerZ);
-      this.fpCamera.rotation.set(this.fpPitch, this.fpYaw, 0, 'YXZ');
-      this.activeCamera = this.fpCamera;
-    } else {
-      this.world.playerRig.group.visible = true;
-      this.fpViewmodel.root.visible = false;
-      this.controls.enabled = this.screenState === 'playing';
-      this.activeCamera = this.camera;
-      this.controls.target.set(this.playerX, PLAYER_EYE_Y, this.playerZ);
-      this.camera.position.copy(this.controls.target).add(BASE_ISO_OFFSET);
-      this.controls.update();
-    }
+    this.world.playerRig.group.visible = true;
+    this.fpViewmodel.root.visible = false;
+    this.controls.enabled = this.screenState === 'playing';
+    this.activeCamera = this.camera;
+    this.controls.target.set(this.playerX, PLAYER_EYE_Y, this.playerZ);
+    this.camera.position.copy(this.controls.target).add(BASE_ISO_OFFSET);
+    this.controls.update();
     this.renderer.render(this.scene, this.activeCamera);
   }
 
@@ -967,8 +1598,14 @@ export class ShopSceneController {
       this.world.doorRightPivot,
       this.world.playerRig.group,
       this.world.staffRigs.cashier.group,
+      this.world.staffRigs.cashier2.group,
       this.world.staffRigs.producer.group,
       this.world.staffRigs.stocker.group,
+      this.world.staffRigs.employee4.group,
+      this.world.staffRigs.employee5.group,
+      this.world.staffRigs.treasurer.group,
+      this.world.hall2DividingWallGroup,
+      this.world.hall2PreExpansionProps,
       this.world.registerGroup,
       this.world.interactionRing,
       this.world.officeDoorBarrier,
@@ -976,7 +1613,19 @@ export class ShopSceneController {
       this.world.tier3ClearanceRack,
       this.world.forgeLight,
       this.world.forgeLightBay1,
+      this.tycoonRigs.woodenSwordFactory.root,
+      this.tycoonRigs.hall2Wing.root,
+      this.tycoonRigs.cashPile.group,
+      this.tycoonRigs.cashPile2.group,
     ]);
+    for (const wid of TYCOON_WEAPON_ORDER) {
+      dynamicRoots.add(this.tycoonRigs.factories[wid].root);
+      const rRig = this.tycoonRigs.displayRacks[wid];
+      if (rRig) dynamicRoots.add(rRig.root);
+    }
+    for (const padId of TYCOON_PAD_ORDER) {
+      dynamicRoots.add(this.tycoonRigs.buildPads[padId].group);
+    }
     for (const bay of this.world.blacksmithBays) {
       dynamicRoots.add(bay.root);
     }
@@ -1011,6 +1660,13 @@ export class ShopSceneController {
         dynamicRoots.add(s);
       }
     }
+    if (this.armyDriveThruRig) {
+      dynamicRoots.add(this.armyDriveThruRig.root);
+    }
+    if (this.extraShelfRigs) {
+      dynamicRoots.add(this.extraShelfRigs[1].root);
+      dynamicRoots.add(this.extraShelfRigs[2].root);
+    }
 
     this.frozenStaticNodeCount = freezeStaticSubtree(this.world.root, dynamicRoots);
   }
@@ -1026,6 +1682,15 @@ export class ShopSceneController {
     }
     this.customers = [];
     this.state = nextState;
+    this.tycoon = ensureTycoonModeState(this.state);
+    this.state.gold = Math.max(this.state.gold, 5_000_000);
+    this.tycoon.playerXp = Math.max(
+      this.tycoon.playerXp,
+      PLAYER_LEVEL_XP_TABLE[MAX_PLAYER_LEVEL],
+    );
+    this.tycoon.playerLevel = MAX_PLAYER_LEVEL;
+    this.playerCarryStack = [];
+    this.stockerCarryStack = [];
     ensureBoardOrders(this.state);
     refreshOrderStatuses(this.state);
     this.doorOpenAmount = nextState.shopOpen ? 1 : 0;
@@ -1050,17 +1715,106 @@ export class ShopSceneController {
 
     this.stocker = {
       phase: 'idle',
-      x: WAYPOINTS.stockerIdleSpot.x,
-      z: WAYPOINTS.stockerIdleSpot.z,
+      x: WORKER_IDLE_SLOTS[0].x,
+      z: WORKER_IDLE_SLOTS[0].z,
       rotY: 0,
       walkCycle: 0,
       carrying: null,
       carryingOrderId: null,
       lastRack: null,
+      targetWeapon: null,
       waypoints: [],
     };
+    this.transportWorkers[2].agent = this.stocker;
+    this.transportWorkers[2].stack = this.stockerCarryStack;
+    for (const empId of [2, 3, 4, 5] as const) {
+      const worker = this.transportWorkers[empId];
+      worker.agent.phase = 'idle';
+      worker.agent.x = worker.idleSpot.x;
+      worker.agent.z = worker.idleSpot.z;
+      worker.agent.rotY = 0;
+      worker.agent.walkCycle = 0;
+      worker.agent.carrying = null;
+      worker.agent.carryingOrderId = null;
+      worker.agent.lastRack = null;
+      worker.agent.targetWeapon = null;
+      worker.agent.waypoints = [];
+      worker.stack.length = 0;
+    }
+    this.cashPile2SpawnCooldown = 0;
+    this.hall2WallSlideT = this.tycoon.builtPads.hall_2_expansion ? 1 : 0;
     this.clearCarryMesh(this.world.staffRigs.stocker);
-    this.world.staffRigs.stocker.group.position.set(this.stocker.x, 0, this.stocker.z);
+    this.clearCarryMesh(this.world.staffRigs.producer);
+    this.clearCarryMesh(this.world.staffRigs.employee4);
+    this.clearCarryMesh(this.world.staffRigs.employee5);
+    this.world.staffRigs.stocker.group.position.set(
+      this.transportWorkers[2].idleSpot.x,
+      0,
+      this.transportWorkers[2].idleSpot.z,
+    );
+    this.world.staffRigs.producer.group.position.set(
+      this.transportWorkers[3].idleSpot.x,
+      0,
+      this.transportWorkers[3].idleSpot.z,
+    );
+    this.world.staffRigs.employee4.group.position.set(
+      this.transportWorkers[4].idleSpot.x,
+      0,
+      this.transportWorkers[4].idleSpot.z,
+    );
+    this.world.staffRigs.employee5.group.position.set(
+      this.transportWorkers[5].idleSpot.x,
+      0,
+      this.transportWorkers[5].idleSpot.z,
+    );
+
+    this.pendingLiveSpawnEntries.clear();
+    this.clearStaffGreetingBubbles();
+    this.cashierWalkIn = {
+      active: false,
+      x: 6.25,
+      z: 3.85,
+      rotY: -Math.PI / 2,
+      walkCycle: 0,
+      stepIdx: 0,
+      waypoints: [],
+    };
+    this.world.staffRigs.cashier.group.position.set(6.25, 0, 3.85);
+    this.world.staffRigs.cashier.group.rotation.y = -Math.PI / 2;
+
+    this.treasurerAgent = {
+      phase: 'idle',
+      x: 6.85,
+      z: -1.65,
+      rotY: Math.PI * 0.85,
+      walkCycle: 0,
+      stepIdx: 0,
+      targetPile: null,
+      waypoints: [],
+      collectCooldown: 0,
+    };
+    this.world.staffRigs.treasurer.group.position.set(6.85, 0, -1.65);
+    this.world.staffRigs.treasurer.group.rotation.y = Math.PI * 0.85;
+    this.armyCashierAgent = {
+      phase: 'idle',
+      x: ARMY_CASHIER_STAND_SPOT.x,
+      z: ARMY_CASHIER_STAND_SPOT.z,
+      rotY: -Math.PI / 2,
+      walkCycle: 0,
+      stepIdx: 0,
+      carryingWeapon: null,
+      handoffCooldown: 0,
+      waypoints: [],
+    };
+    this.clearCarryMesh(this.world.staffRigs.armyCashier);
+    this.world.staffRigs.armyCashier.group.position.set(
+      ARMY_CASHIER_STAND_SPOT.x,
+      0,
+      ARMY_CASHIER_STAND_SPOT.z,
+    );
+    this.world.staffRigs.armyCashier.group.rotation.y = -Math.PI / 2;
+    this.armyCashPileCooldown = 0;
+    this.hrStage?.syncFromTycoon(this.tycoon);
 
     this.world.playerRig.group.position.set(this.playerX, 0, this.playerZ);
     this.world.playerRig.group.rotation.y = this.playerRotY;
@@ -1088,13 +1842,1075 @@ export class ShopSceneController {
     }
   }
 
+  private createGripPivotedWeapon(weaponId: WeaponId): THREE.Group {
+    const tier = getWeaponVisualTier(this.state.productLevels[weaponId] ?? 1);
+    const mesh = createWeaponMeshById(weaponId, this.materials, tier);
+    // Shift weapon inside a grip pivot so its leather handle (y ≈ +0.12 in local weapon coordinates) rests directly at the character's right hand (0,0,0)
+    const pivot = new THREE.Group();
+    mesh.position.set(0, -0.12, 0);
+    pivot.add(mesh);
+    return pivot;
+  }
+
+  private getSwordRackSlotWorldPosition(slotIndex: number): { x: number; y: number; z: number } {
+    const clamped = Math.max(0, Math.min(5, slotIndex));
+    const isTop = clamped >= 3;
+    const col = clamped % 3;
+    const px = -0.68 + col * 0.68;
+    const py = isTop ? 1.1 : 0.42;
+    const pz = isTop ? -0.14 : 0.24;
+    // t1SwordRackGroup is at (-7.35, 0, 2.7) with rotY = Math.PI / 2 inside tier1Group (scale 1.2, 1, 1.2)
+    return {
+      x: (-7.35 + pz) * 1.2,
+      y: py + 0.32,
+      z: (2.7 - px) * 1.2,
+    };
+  }
+
+  private getFactoryCollectionSlotWorldPosition(
+    slotIndex: number,
+    weaponId: TycoonWeaponId = 'woodenSword',
+  ): { x: number; y: number; z: number } {
+    const loc = getCollectionSlotLocalPosition(Math.max(0, slotIndex));
+    const colPos = this.tycoonRigs?.factories[weaponId]?.collectionWorldPos ?? { x: -5.4, z: -3.45 };
+    return {
+      x: colPos.x + loc.x,
+      y: loc.y + 0.14,
+      z: colPos.z + loc.z,
+    };
+  }
+
+  private getRackSlotWorldPosition(
+    weaponId: WeaponId,
+    slotIndex: number,
+  ): { x: number; y: number; z: number } {
+    if (weaponId === 'woodenSword' || !isTycoonWeaponId(weaponId)) {
+      return this.getSwordRackSlotWorldPosition(slotIndex);
+    }
+    const rRig = this.tycoonRigs?.displayRacks[weaponId];
+    if (rRig && rRig.slots.length > 0) {
+      const idx = Math.max(0, Math.min(rRig.slots.length - 1, slotIndex));
+      const slot = rRig.slots[idx];
+      if (slot) {
+        const wp = new THREE.Vector3();
+        slot.getWorldPosition(wp);
+        return { x: wp.x, y: wp.y, z: wp.z };
+      }
+    }
+    const cfg = WEAPON_CATALOG[weaponId];
+    const col = Math.max(0, slotIndex) % 3;
+    const row = Math.floor(Math.max(0, slotIndex) / 3);
+    return {
+      x: cfg.rackX - 0.78 + col * 0.78,
+      y: row === 0 ? 1.02 : 1.38,
+      z: cfg.rackZ + (row === 0 ? 0.18 : -0.18),
+    };
+  }
+
   private setCarryMesh(rig: StaffRig, weaponId: WeaponId | null) {
     this.clearCarryMesh(rig);
     if (weaponId) {
-      const tier = getWeaponVisualTier(this.state.productLevels[weaponId] ?? 1);
-      const m = createWeaponMeshById(weaponId, this.materials, tier);
+      const m = this.createGripPivotedWeapon(weaponId);
+      // Natural upright grip in right hand, tilted slightly forward away from torso/head
+      m.position.set(0, 0, 0);
+      m.rotation.set(0.32, 0.14, -0.15);
       rig.carryMount.add(m);
     }
+  }
+
+  private setCarryStackMeshes(rig: StaffRig, stack: WeaponId[]) {
+    this.clearCarryMesh(rig);
+    for (let i = 0; i < stack.length; i++) {
+      const wId = stack[i];
+      const m = this.createGripPivotedWeapon(wId);
+      if (i === 0) {
+        // Primary weapon held firmly by its grip in the right hand
+        m.position.set(0, 0, 0);
+        m.rotation.set(0.28, 0.12, -0.14);
+      } else {
+        // Additional weapons stack cleanly above/in front of the right-hand grip without clipping into the character's head or body
+        m.position.set(0.02, i * 0.088, 0.07 + Math.min(i, 6) * 0.015);
+        m.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+      }
+      rig.carryMount.add(m);
+    }
+  }
+
+  private spawnWeaponTransferArc(
+    weaponId: WeaponId,
+    fromX: number,
+    fromY: number,
+    fromZ: number,
+    toX: number,
+    toY: number,
+    toZ: number,
+  ) {
+    const group = this.createGripPivotedWeapon(weaponId);
+    group.scale.setScalar(0.76);
+    group.position.set(fromX, fromY, fromZ);
+    group.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+    this.scene.add(group);
+    this.weaponTransferArcs.push({
+      group,
+      startPos: new THREE.Vector3(fromX, fromY, fromZ),
+      endPos: new THREE.Vector3(toX, toY, toZ),
+      elapsed: 0,
+      duration: 0.21,
+    });
+  }
+
+  private triggerElasticBounce(target: THREE.Object3D | null | undefined) {
+    if (!target) return;
+    const existing = this.elasticBounces.find((b) => b.target === target);
+    if (existing) {
+      existing.elapsed = 0;
+      return;
+    }
+    this.elasticBounces.push({
+      target,
+      baseScale: target.scale.clone(),
+      elapsed: 0,
+      duration: 0.26,
+    });
+  }
+
+  private spawnFloatingProfitSprite(x: number, y: number, z: number, amount: number) {
+    if (amount <= 0) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 96;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 256, 96);
+      // Sleek matte-slate pill with warm matte-gold border
+      ctx.fillStyle = 'rgba(30, 37, 56, 0.92)';
+      ctx.beginPath();
+      ctx.roundRect(18, 16, 220, 64, 32);
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#E0B354';
+      ctx.stroke();
+
+      // Small gold coin icon on left
+      ctx.fillStyle = '#E0B354';
+      ctx.beginPath();
+      ctx.arc(54, 48, 16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#F5EFE2';
+      ctx.beginPath();
+      ctx.arc(50, 44, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Compact +N profit value
+      ctx.fillStyle = '#F5EFE2';
+      ctx.font = '800 34px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`+${amount.toLocaleString('en-US')}`, 144, 50);
+    }
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({
+      map: texture,
+      transparent: true,
+      depthTest: false,
+      opacity: 1,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(x, y, z);
+    sprite.scale.set(1.55, 0.58, 1);
+    sprite.renderOrder = 32;
+    this.scene.add(sprite);
+    this.floatingProfitSprites.push({
+      sprite,
+      texture,
+      elapsed: 0,
+      duration: 0.95,
+      startY: y,
+    });
+  }
+
+  private spawnFlyingGoldCoins(
+    fromX: number,
+    fromZ: number,
+    count: number,
+    targetPos?: { x: number; y: number; z: number },
+  ) {
+    const safeCount = targetPos ? Math.min(4, Math.max(1, count)) : Math.min(10, Math.max(5, count));
+    for (let i = 0; i < safeCount; i++) {
+      const coin = createSingleGoldCoinMesh();
+      const spreadX = targetPos ? (Math.random() - 0.5) * 0.18 : (Math.random() - 0.5) * 0.65;
+      const spreadZ = targetPos ? (Math.random() - 0.5) * 0.18 : (Math.random() - 0.5) * 0.65;
+      const startY = targetPos ? 0.92 : 0.35 + (i % 3) * 0.08;
+      coin.position.set(fromX + spreadX, startY, fromZ + spreadZ);
+      coin.scale.setScalar(targetPos ? 0.92 : 1.15);
+      this.scene.add(coin);
+      this.flyingGoldCoins.push({
+        mesh: coin,
+        startX: fromX + spreadX,
+        startY,
+        startZ: fromZ + spreadZ,
+        targetPos: targetPos ? { ...targetPos } : undefined,
+        soundStep: targetPos ? undefined : i,
+        soundPlayed: false,
+        elapsed: 0,
+        delay: targetPos ? 0 : i * 0.036,
+        duration: targetPos ? 0.24 : 0.42 + Math.random() * 0.08,
+      });
+    }
+  }
+
+  private updateCheckout3dProgressBar(counterIndex: 0 | 1, active: boolean, ratio: number) {
+    const bar = this.checkout3dBars[counterIndex];
+    if (!bar) return;
+    if (!active) {
+      bar.sprite.visible = false;
+      bar.lastStep = -1;
+      return;
+    }
+    bar.sprite.visible = true;
+    const clamped = Math.max(0.03, Math.min(1, ratio));
+    const step = Math.round(clamped * 32);
+    if (bar.lastStep === step) return;
+    bar.lastStep = step;
+
+    const ctx = bar.canvas.getContext('2d');
+    if (!ctx) return;
+    const w = bar.canvas.width;
+    const h = bar.canvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Calm slate-navy & matte-gold 3D progress capsule
+    ctx.fillStyle = 'rgba(30, 37, 56, 0.94)';
+    ctx.beginPath();
+    ctx.roundRect(6, 10, w - 12, h - 20, 22);
+    ctx.fill();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = '#E0B354';
+    ctx.stroke();
+
+    // Inner track
+    const padX = 16;
+    const padY = 19;
+    const trackW = w - padX * 2;
+    const trackH = h - padY * 2;
+    ctx.fillStyle = 'rgba(20, 25, 38, 0.92)';
+    ctx.beginPath();
+    ctx.roundRect(padX, padY, trackW, trackH, 12);
+    ctx.fill();
+
+    // Calm olive-emerald progress fill
+    const fillW = Math.max(16, trackW * clamped);
+    const grad = ctx.createLinearGradient(padX, padY, padX, padY + trackH);
+    grad.addColorStop(0, '#3FD087');
+    grad.addColorStop(1, '#2EB872');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(padX, padY, fillW, trackH, 12);
+    ctx.fill();
+
+    // Subtle top sheen
+    ctx.fillStyle = 'rgba(245, 239, 226, 0.24)';
+    ctx.beginPath();
+    ctx.roundRect(padX + 4, padY + 3, Math.max(8, fillW - 8), trackH * 0.34, 6);
+    ctx.fill();
+
+    bar.texture.needsUpdate = true;
+  }
+
+  private updateWeaponTransferArcs(dt: number) {
+    for (let i = this.weaponTransferArcs.length - 1; i >= 0; i--) {
+      const arc = this.weaponTransferArcs[i];
+      arc.elapsed += dt;
+      const t = Math.min(1, arc.elapsed / arc.duration);
+      const ease = 1 - Math.pow(1 - t, 2);
+      const x = THREE.MathUtils.lerp(arc.startPos.x, arc.endPos.x, ease);
+      const z = THREE.MathUtils.lerp(arc.startPos.z, arc.endPos.z, ease);
+      const baseY = THREE.MathUtils.lerp(arc.startPos.y, arc.endPos.y, ease);
+      const arcHeight = Math.sin(t * Math.PI) * 0.78;
+      arc.group.position.set(x, baseY + arcHeight, z);
+      arc.group.rotation.y += dt * 8.5;
+      const pop = 0.74 + Math.sin(t * Math.PI) * 0.22;
+      arc.group.scale.setScalar(pop);
+      if (t >= 1) {
+        this.scene.remove(arc.group);
+        this.disposeChildGeometries(arc.group);
+        this.weaponTransferArcs.splice(i, 1);
+      }
+    }
+
+    // 3D Magnetic Golden Coins (Cash Pile -> Player suction, OR Player -> Build Pad spending)
+    for (let i = this.flyingGoldCoins.length - 1; i >= 0; i--) {
+      const fc = this.flyingGoldCoins[i];
+      fc.elapsed += dt;
+      if (fc.elapsed < fc.delay) continue;
+      const t = Math.min(1, (fc.elapsed - fc.delay) / fc.duration);
+      const ease = 1 - Math.pow(1 - t, 2);
+      const destX = fc.targetPos ? fc.targetPos.x : this.playerX;
+      const destY = fc.targetPos ? fc.targetPos.y : 1.05;
+      const destZ = fc.targetPos ? fc.targetPos.z : this.playerZ;
+      const cx = THREE.MathUtils.lerp(fc.startX, destX, ease);
+      const cz = THREE.MathUtils.lerp(fc.startZ, destZ, ease);
+      const arcPeak = fc.targetPos ? 0.52 : 0.95;
+      const cy = THREE.MathUtils.lerp(fc.startY, destY, ease) + Math.sin(t * Math.PI) * arcPeak;
+      fc.mesh.position.set(cx, cy, cz);
+      fc.mesh.rotation.y += dt * 13;
+      fc.mesh.rotation.x += dt * 6;
+      const baseS = fc.targetPos ? 0.92 : 1.15;
+      const s = t > 0.78 ? baseS * (1 - (t - 0.78) / 0.22) : baseS;
+      fc.mesh.scale.setScalar(Math.max(0.01, s));
+      if (t >= 0.85 && !fc.soundPlayed && fc.soundStep !== undefined) {
+        fc.soundPlayed = true;
+        if (fc.soundStep < 6) {
+          soundEngine.playCoinPickupRising(fc.soundStep);
+        }
+      }
+      if (t >= 1) {
+        this.scene.remove(fc.mesh);
+        this.disposeChildGeometries(fc.mesh);
+        this.flyingGoldCoins.splice(i, 1);
+      }
+    }
+
+    // Elastic squash-and-stretch bounces on Factories and Display Racks
+    for (let i = this.elasticBounces.length - 1; i >= 0; i--) {
+      const b = this.elasticBounces[i];
+      b.elapsed += dt;
+      const t = Math.min(1, b.elapsed / b.duration);
+      if (t >= 1) {
+        b.target.scale.copy(b.baseScale);
+        this.elasticBounces.splice(i, 1);
+      } else {
+        const wave = Math.sin(t * Math.PI * 2) * (1 - t) * 0.11;
+        b.target.scale.set(
+          b.baseScale.x * (1 + wave * 0.85),
+          b.baseScale.y * (1 - wave * 0.75),
+          b.baseScale.z * (1 + wave * 0.85),
+        );
+      }
+    }
+
+    // Sleek floating +N profit sprites above Cashier #1 & #2 counters
+    for (let i = this.floatingProfitSprites.length - 1; i >= 0; i--) {
+      const fp = this.floatingProfitSprites[i];
+      fp.elapsed += dt;
+      const t = Math.min(1, fp.elapsed / fp.duration);
+      const easeOut = 1 - Math.pow(1 - t, 2);
+      fp.sprite.position.y = fp.startY + easeOut * 0.78;
+      const pop = t < 0.16 ? 0.75 + (t / 0.16) * 0.3 : 1.05 - (t - 0.16) * 0.1;
+      fp.sprite.scale.set(1.55 * pop, 0.58 * pop, 1);
+      const mat = fp.sprite.material as THREE.SpriteMaterial;
+      mat.opacity = t > 0.62 ? Math.max(0, 1 - (t - 0.62) / 0.38) : 1;
+      if (t >= 1) {
+        this.scene.remove(fp.sprite);
+        fp.texture.dispose();
+        mat.dispose();
+        this.floatingProfitSprites.splice(i, 1);
+      }
+    }
+
+    // Animate Player Golden Ground Ring (gentle pulse + slow rotation)
+    const pRing = this.world.playerRig.groundRing;
+    if (pRing) {
+      const pulse = 1 + Math.sin(this.elapsed * 3.6) * 0.045;
+      pRing.scale.set(pulse, 1, pulse);
+      pRing.rotation.y = this.elapsed * 0.7;
+    }
+
+    // Animate Arcane Staff glowing crystals & orbiting sparkle motes on Hall 2 racks & factory tray
+    const arcaneRack = this.tycoonRigs.displayRacks.arcaneStaff;
+    if (arcaneRack && arcaneRack.root.visible) {
+      for (const slot of arcaneRack.slots) {
+        if (!slot.visible) continue;
+        slot.traverse((obj) => {
+          if (obj.userData?.arcaneCrystal) {
+            obj.rotation.y += dt * 2.2;
+          } else if (obj.userData?.arcaneOrbiter) {
+            obj.rotation.y -= dt * 3.1;
+          }
+        });
+      }
+    }
+    const arcaneFactory = this.tycoonRigs.factories.arcaneStaff;
+    if (arcaneFactory && arcaneFactory.root.visible) {
+      for (const slot of arcaneFactory.collectionSwords) {
+        if (!slot.visible) continue;
+        slot.traverse((obj) => {
+          if (obj.userData?.arcaneCrystal) {
+            obj.rotation.y += dt * 2.2;
+          } else if (obj.userData?.arcaneOrbiter) {
+            obj.rotation.y -= dt * 3.1;
+          }
+        });
+      }
+    }
+  }
+
+  public triggerClaimStarterBonus(): number {
+    if (!canClaimStarterBonus(this.tycoon)) return 0;
+    const bonus = claimStarterBonus(this.state, this.tycoon);
+    if (bonus > 0) {
+      const msg =
+        this.state.language === 'ar'
+          ? `مكافأة البداية: +${bonus} $ (الرصيد: ${this.state.gold} $)`
+          : `Starter Bonus: +${bonus} $ (Balance: ${this.state.gold} $)`;
+      this.lastEventText = msg;
+      this.callbacks.onToast(msg, 'gold');
+      soundEngine.playGoldenRewardChime();
+      this.emitParticles(this.playerX, 1.4, this.playerZ, 20, true);
+      this.syncWorldUpgradesAndStaff();
+      saveGameState(this.state);
+      this.emitHudSnapshot();
+    }
+    return bonus;
+  }
+
+  public triggerClaimDailyReward(): number {
+    if (!canClaimDailyLoginReward(this.tycoon)) return 0;
+    const reward = claimDailyLoginReward(this.state, this.tycoon);
+    if (reward > 0) {
+      const msg =
+        this.state.language === 'ar'
+          ? `مكافأة الدخول اليومي: +${reward} $!`
+          : `Daily Login Reward: +${reward} $!`;
+      this.lastEventText = msg;
+      this.callbacks.onToast(msg, 'gold');
+      soundEngine.playGoldenRewardChime();
+      this.emitParticles(this.playerX, 1.4, this.playerZ, 22, true);
+      this.syncWorldUpgradesAndStaff();
+      saveGameState(this.state);
+      this.emitHudSnapshot();
+    }
+    return reward;
+  }
+
+  public triggerClaimOfflineReward(): number {
+    const claimed = claimOfflineEarnings(this.state, this.tycoon);
+    if (claimed > 0) {
+      const msg =
+        this.state.language === 'ar'
+          ? `تم تحصيل أرباح الغياب: +${claimed} $!`
+          : `Claimed Offline Earnings: +${claimed} $!`;
+      this.lastEventText = msg;
+      this.callbacks.onToast(msg, 'gold');
+      soundEngine.playCoinSale();
+      this.emitParticles(this.playerX, 1.4, this.playerZ, 20, true);
+      this.syncWorldUpgradesAndStaff();
+      saveGameState(this.state);
+      this.emitHudSnapshot();
+    }
+    return claimed;
+  }
+
+  public triggerBuildPad(padId: TycoonPadId): boolean {
+    const check = canBuildTycoonPad(this.state, this.tycoon, padId);
+    if (!check.ok) {
+      if (check.reason === 'no_gold') {
+        const t = STRINGS[this.state.language];
+        this.callbacks.onToast(t.noGold, 'warn');
+      }
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+
+    const ok = buildTycoonPad(this.state, this.tycoon, padId);
+    if (!ok) return false;
+
+    const def = TYCOON_BUILD_PADS[padId];
+    if (padId === 'hall_2_expansion') {
+      const msg =
+        this.state.language === 'ar'
+          ? 'تمت توسعة المتجر! تم فتح الجناح الملكي'
+          : 'Shop Expanded! Royal Wing Unlocked!';
+      this.lastEventText = msg;
+      this.callbacks.onToast(msg, 'gold');
+      soundEngine.playGoldenRewardChime();
+      soundEngine.playUpgradeFanfare();
+      // Celebratory golden burst along the opened West dividing archway
+      for (const zBurst of [-5.2, -2.0, 1.2, 4.4]) {
+        this.emitParticles(-11.35, 1.4, zBurst, 12, true);
+      }
+      this.hall2WallSlideT = 0.01;
+    } else if (padId === 'army_drive_thru') {
+      const msg =
+        this.state.language === 'ar'
+          ? 'تم فتح توسعة إمداد الجيش (درايف ثرو)!'
+          : 'Army Drive-Thru Supply Window Unlocked!';
+      this.lastEventText = msg;
+      this.callbacks.onToast(msg, 'gold');
+      soundEngine.playGoldenRewardChime();
+      soundEngine.playUpgradeFanfare();
+      this.emitParticles(ARMY_COUNTER_POS.x, 1.5, ARMY_COUNTER_POS.z, 26, true);
+      this.emitParticles(ARMY_SUPPLY_RACK_POS.x, 1.4, ARMY_SUPPLY_RACK_POS.z, 18, true);
+    } else {
+      const title = this.state.language === 'ar' ? def.titleAr : def.titleEn;
+      const msg =
+        this.state.language === 'ar'
+          ? `تم بناء ${title}!`
+          : `Built ${title}!`;
+      this.lastEventText = msg;
+      this.callbacks.onToast(msg, 'upgrade');
+      soundEngine.playUpgradeFanfare();
+      this.emitParticles(def.x, 1.1, def.z, 24, true);
+    }
+    this.syncRackVisuals();
+    this.syncWorldUpgradesAndStaff();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerUpgradeFactory(weaponId: TycoonWeaponId = 'woodenSword'): boolean {
+    const check = canUpgradeWeaponFactory(this.state, this.tycoon, weaponId);
+    if (!check.ok) {
+      if (check.reason === 'no_gold') {
+        const t = STRINGS[this.state.language];
+        this.callbacks.onToast(t.noGold, 'warn');
+      }
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+
+    const ok = upgradeWeaponFactory(this.state, this.tycoon, weaponId);
+    if (!ok) return false;
+
+    const f = getWeaponFactoryInstance(this.tycoon, weaponId);
+    const lv = f.level;
+    const stats = getWeaponFactoryStats(weaponId, lv);
+    const cfg = WEAPON_CATALOG[weaponId];
+    const name = this.state.language === 'ar' ? cfg.factoryNameAr : cfg.factoryNameEn;
+    const msg =
+      this.state.language === 'ar'
+        ? `تم تطوير ${name} إلى ${lv === 5 ? 'MAX' : `Lv.${lv}`} (${stats.productionSeconds.toFixed(1)}ث / سعة ${stats.bufferCapacity})!`
+        : `${name} Upgraded to ${lv === 5 ? 'MAX' : `Lv.${lv}`} (${stats.productionSeconds.toFixed(1)}s / Cap ${stats.bufferCapacity})!`;
+    this.lastEventText = msg;
+    this.callbacks.onToast(msg, 'upgrade');
+    soundEngine.playUpgradeFanfare();
+    this.factoryUpgradeFlashTimers[weaponId] = 0.45;
+    this.emitParticles(cfg.factoryX, 1.8, cfg.machineZ, 28, true);
+    this.emitParticles(cfg.factoryX, 2.5, cfg.machineZ, 12, true);
+    syncFactoryVisualLevel(this.tycoonRigs.factories[weaponId], lv, Boolean(f.mechanicalDual));
+    this.syncWorldUpgradesAndStaff();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerUpgradeWeaponRack(weaponId: TycoonWeaponId = 'woodenSword'): boolean {
+    const check = canUpgradeWeaponRack(this.state, this.tycoon, weaponId);
+    if (!check.ok) {
+      if (check.reason === 'no_gold') {
+        const t = STRINGS[this.state.language];
+        this.callbacks.onToast(t.noGold, 'warn');
+      }
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+
+    const ok = upgradeWeaponRack(this.state, this.tycoon, weaponId);
+    if (!ok) return false;
+
+    const newCap = getRackCapacityForWeapon(this.tycoon, weaponId);
+    const cfg = WEAPON_CATALOG[weaponId];
+    const rackX = weaponId === 'woodenSword' ? WAYPOINTS.rackSwordsSpot.x : cfg.rackX;
+    const rackZ = weaponId === 'woodenSword' ? WAYPOINTS.rackSwordsSpot.z - 0.8 : cfg.rackZ;
+    soundEngine.playUpgradeFanfare();
+    this.emitParticles(rackX, 1.35, rackZ, 24, true);
+    this.triggerElasticBounce(
+      weaponId === 'woodenSword'
+        ? this.world.t1SwordRackGroup
+        : this.tycoonRigs.displayRacks[weaponId]?.root,
+    );
+    this.lastEventText =
+      this.state.language === 'ar'
+        ? `تم تطوير ${cfg.rackNameAr} إلى سعة ${newCap} أسلحة!`
+        : `${cfg.rackNameEn} upgraded to ${newCap} weapons!`;
+    this.syncRackVisuals();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerUpgradeFactoryMechanical(weaponId: TycoonWeaponId = 'woodenSword'): boolean {
+    const check = canUpgradeFactoryMechanical(this.state, this.tycoon, weaponId);
+    if (!check.ok) {
+      if (check.reason === 'no_gold') {
+        const t = STRINGS[this.state.language];
+        this.callbacks.onToast(t.noGold, 'warn');
+      }
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+
+    const ok = upgradeFactoryMechanical(this.state, this.tycoon, weaponId);
+    if (!ok) return false;
+
+    const f = getWeaponFactoryInstance(this.tycoon, weaponId);
+    const cfg = WEAPON_CATALOG[weaponId];
+    soundEngine.playUpgradeFanfare();
+    this.factoryUpgradeFlashTimers[weaponId] = 0.55;
+    this.emitParticles(cfg.factoryX - 1.4, 1.6, cfg.machineZ, 20, true);
+    this.emitParticles(cfg.factoryX + 1.4, 1.6, cfg.machineZ, 20, true);
+    this.emitParticles(cfg.factoryX, 2.6, cfg.machineZ, 18, true);
+    this.lastEventText =
+      this.state.language === 'ar'
+        ? `تم تفعيل التطوير الميكانيكي (خط إنتاج مزدوج) في ${cfg.factoryNameAr}!`
+        : `${cfg.factoryNameEn} Mechanical Dual-Line Activated!`;
+    syncFactoryVisualLevel(this.tycoonRigs.factories[weaponId], f.level, true);
+    this.syncRackVisuals();
+    this.syncWorldUpgradesAndStaff();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerUpgradeArmySupplyRack(): boolean {
+    const check = canUpgradeArmySupplyRack(this.state, this.tycoon);
+    if (!check.ok) {
+      if (check.reason === 'no_gold') {
+        const t = STRINGS[this.state.language];
+        this.callbacks.onToast(t.noGold, 'warn');
+      }
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+    const ok = upgradeArmySupplyRack(this.state, this.tycoon);
+    if (!ok) return false;
+    soundEngine.playUpgradeFanfare();
+    this.emitParticles(ARMY_SUPPLY_RACK_POS.x, 1.6, ARMY_SUPPLY_RACK_POS.z, 24, true);
+    this.lastEventText =
+      this.state.language === 'ar'
+        ? 'تمت توسعة رف إمداد الجيش إلى سعة 10 أسلحة!'
+        : 'Military Supply Rack upgraded to 10 weapons!';
+    this.syncWorldUpgradesAndStaff();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerUpgradeExtraShelf(hall: 1 | 2): boolean {
+    const check = canUpgradeExtraShelf(this.state, this.tycoon, hall);
+    if (!check.ok) {
+      if (check.reason === 'no_gold') {
+        const t = STRINGS[this.state.language];
+        this.callbacks.onToast(t.noGold, 'warn');
+      }
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+    const ok = upgradeExtraShelf(this.state, this.tycoon, hall);
+    if (!ok) return false;
+    const pos = hall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
+    soundEngine.playUpgradeFanfare();
+    this.emitParticles(pos.x, 1.45, pos.z, 24, true);
+    this.triggerElasticBounce(this.extraShelfRigs[hall].root);
+    this.lastEventText =
+      this.state.language === 'ar'
+        ? `تمت توسعة ${hall === 1 ? 'رف العرض الإضافي' : 'الرف الملكي الإضافي'} إلى سعة 6 أسلحة!`
+        : `Extra Display Shelf (Hall ${hall}) upgraded to 6 weapons!`;
+    this.syncWorldUpgradesAndStaff();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerUpgradePlayerCarry(): boolean {
+    const check = canUpgradePlayerCarry(
+      this.state.gold,
+      this.tycoon.playerCarryLevel,
+      this.tycoon.playerLevel,
+    );
+    if (!check.ok) {
+      if (check.reason === 'no_gold') {
+        const t = STRINGS[this.state.language];
+        this.callbacks.onToast(t.noGold, 'warn');
+      }
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+
+    const ok = upgradePlayerCarry(this.state, this.tycoon);
+    if (!ok) return false;
+
+    const newCap = getPlayerCarryCapacity(this.tycoon.playerCarryLevel);
+    const msg =
+      this.state.language === 'ar'
+        ? `سعة الحمل: ${newCap}`
+        : `Carry Capacity: ${newCap}`;
+    this.lastEventText = msg;
+    this.callbacks.onToast(msg, 'upgrade');
+    soundEngine.playUpgradeFanfare();
+    this.emitParticles(this.playerX, 1.4, this.playerZ, 20, true);
+    this.syncWorldUpgradesAndStaff();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerUpgradePlayerSpeed(): boolean {
+    const check = canUpgradePlayerSpeed(
+      this.state.gold,
+      this.tycoon.playerSpeedLevel,
+      this.tycoon.playerLevel,
+    );
+    if (!check.ok) {
+      if (check.reason === 'no_gold') {
+        const t = STRINGS[this.state.language];
+        this.callbacks.onToast(t.noGold, 'warn');
+      }
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+
+    const ok = upgradePlayerSpeed(this.state, this.tycoon);
+    if (!ok) return false;
+
+    const newSpeed = getPlayerSpeedMultiplier(this.tycoon.playerSpeedLevel);
+    const msg =
+      this.state.language === 'ar'
+        ? `سرعة اللاعب: ${newSpeed.toFixed(2)}`
+        : `Player Speed: ${newSpeed.toFixed(2)}`;
+    this.lastEventText = msg;
+    this.callbacks.onToast(msg, 'upgrade');
+    soundEngine.playUpgradeFanfare();
+    this.emitParticles(this.playerX, 1.4, this.playerZ, 20, true);
+    this.syncWorldUpgradesAndStaff();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public setHrRoomMode(active: boolean, initialEmpId?: EmployeeId): void {
+    if (this.hrRoomActive === active) {
+      if (active && initialEmpId) {
+        this.hrStage.selectEmployee(initialEmpId);
+      }
+      return;
+    }
+
+    this.hrRoomActive = active;
+    this.hrStage.setVisible(active);
+
+    if (active) {
+      this.clearHeldInputs();
+      this.hrStage.syncFromTycoon(this.tycoon);
+      if (initialEmpId) {
+        this.hrStage.selectEmployee(initialEmpId);
+      }
+      this.controls.enabled = false;
+    } else {
+      this.controls.enabled = true;
+      const w = Math.max(this.container.clientWidth, 320);
+      const h = Math.max(this.container.clientHeight, 240);
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, w, h);
+      this.launchPendingLiveSpawnEntries();
+    }
+    this.renderActiveView(0);
+  }
+
+  public selectHrRoomEmployee(empId: EmployeeId): void {
+    this.hrStage?.selectEmployee(empId);
+  }
+
+  private getStaffGreetingBubbleTexture(): THREE.CanvasTexture {
+    if (this.staffGreetingBubbleTex) return this.staffGreetingBubbleTex;
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.clearRect(0, 0, 128, 128);
+      // Warm parchment speech bubble + pointer tail
+      ctx.fillStyle = '#F5EFE2';
+      ctx.strokeStyle = '#E0B354';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.roundRect(14, 14, 100, 82, 26);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(52, 94);
+      ctx.lineTo(64, 114);
+      ctx.lineTo(76, 94);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Golden 5-point star icon (icon-only greeting, zero text)
+      ctx.save();
+      ctx.translate(64, 55);
+      ctx.fillStyle = '#E0B354';
+      ctx.strokeStyle = '#9C7222';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? 25 : 11;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.staffGreetingBubbleTex = tex;
+    return tex;
+  }
+
+  private clearStaffGreetingBubbles(): void {
+    for (const entry of this.staffGreetingBubbles.values()) {
+      entry.sprite.parent?.remove(entry.sprite);
+      (entry.sprite.material as THREE.SpriteMaterial).dispose();
+    }
+    this.staffGreetingBubbles.clear();
+  }
+
+  private getShopStaffRig(empId: EmployeeId): StaffRig {
+    switch (empId) {
+      case 1:
+        return this.world.staffRigs.cashier;
+      case 2:
+        return this.world.staffRigs.stocker;
+      case 3:
+        return this.world.staffRigs.producer;
+      case 4:
+        return this.world.staffRigs.employee4;
+      case 5:
+        return this.world.staffRigs.employee5;
+      case 6:
+        return this.world.staffRigs.treasurer;
+      case 7:
+        return this.world.staffRigs.armyCashier;
+    }
+  }
+
+  private attachStaffGreetingBubble(empId: EmployeeId): void {
+    const existing = this.staffGreetingBubbles.get(empId);
+    if (existing) {
+      existing.sprite.parent?.remove(existing.sprite);
+      (existing.sprite.material as THREE.SpriteMaterial).dispose();
+      this.staffGreetingBubbles.delete(empId);
+    }
+    const rig = this.getShopStaffRig(empId);
+    const mat = new THREE.SpriteMaterial({
+      map: this.getStaffGreetingBubbleTexture(),
+      transparent: true,
+      depthTest: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.position.set(0, 2.42, 0);
+    sprite.scale.set(0.96, 0.96, 1);
+    sprite.renderOrder = 28;
+    rig.group.add(sprite);
+    this.staffGreetingBubbles.set(empId, { sprite, timer: 0, duration: 2.8 });
+  }
+
+  private startEmployeeLiveSpawnEntry(empId: EmployeeId): void {
+    const doorStart: Point2D = { x: 8.85, z: -0.4 };
+    const doorExit: Point2D = { x: 7.35, z: -0.4 };
+
+    if (empId === 1) {
+      this.cashierWalkIn = {
+        active: true,
+        x: doorStart.x,
+        z: doorStart.z,
+        rotY: -Math.PI / 2,
+        walkCycle: 0,
+        stepIdx: 0,
+        waypoints: [doorExit, { x: 6.25, z: 3.85 }],
+      };
+      this.world.staffRigs.cashier.group.position.set(doorStart.x, 0, doorStart.z);
+    } else if (empId === 6) {
+      this.treasurerAgent.phase = 'returning';
+      this.treasurerAgent.x = doorStart.x;
+      this.treasurerAgent.z = doorStart.z;
+      this.treasurerAgent.rotY = -Math.PI / 2;
+      this.treasurerAgent.walkCycle = 0;
+      this.treasurerAgent.stepIdx = 0;
+      this.treasurerAgent.targetPile = null;
+      this.treasurerAgent.waypoints = [doorExit, { x: 6.85, z: -1.65 }];
+      this.world.staffRigs.treasurer.group.position.set(doorStart.x, 0, doorStart.z);
+    } else if (empId === 7) {
+      this.armyCashierAgent.phase = 'walk_in';
+      this.armyCashierAgent.x = doorStart.x;
+      this.armyCashierAgent.z = doorStart.z;
+      this.armyCashierAgent.rotY = -Math.PI / 2;
+      this.armyCashierAgent.walkCycle = 0;
+      this.armyCashierAgent.stepIdx = 0;
+      this.armyCashierAgent.carryingWeapon = null;
+      this.clearCarryMesh(this.world.staffRigs.armyCashier);
+      this.armyCashierAgent.waypoints = [
+        doorExit,
+        { x: -13.2, z: 2.2 },
+        { x: ARMY_CASHIER_STAND_SPOT.x, z: ARMY_CASHIER_STAND_SPOT.z },
+      ];
+      this.world.staffRigs.armyCashier.group.position.set(doorStart.x, 0, doorStart.z);
+    } else {
+      const worker = this.transportWorkers[empId as 2 | 3 | 4 | 5];
+      if (worker) {
+        worker.agent.phase = 'returning';
+        worker.agent.x = doorStart.x;
+        worker.agent.z = doorStart.z;
+        worker.agent.rotY = -Math.PI / 2;
+        worker.agent.walkCycle = 0;
+        worker.agent.targetWeapon = null;
+        worker.agent.waypoints = [doorExit, { ...worker.idleSpot }];
+        this.getShopStaffRig(empId).group.position.set(doorStart.x, 0, doorStart.z);
+      }
+    }
+
+    this.attachStaffGreetingBubble(empId);
+    this.emitParticles(doorExit.x, 1.0, doorExit.z, 10, true);
+  }
+
+  private launchPendingLiveSpawnEntries(): void {
+    if (this.pendingLiveSpawnEntries.size === 0) return;
+    const queued = Array.from(this.pendingLiveSpawnEntries);
+    this.pendingLiveSpawnEntries.clear();
+    for (let i = 0; i < queued.length; i++) {
+      this.startEmployeeLiveSpawnEntry(queued[i]);
+    }
+  }
+
+  public triggerHireTycoonEmployee(empId: EmployeeId): boolean {
+    const check = canHireEmployee(this.state, this.tycoon, empId);
+    if (!check.ok) {
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+
+    const ok = hireEmployee(this.state, this.tycoon, empId);
+    if (!ok) return false;
+
+    this.lastEventText = `Employee ${empId}`;
+    soundEngine.playUpgradeFanfare();
+    const fxPos =
+      empId === 1
+        ? { x: 6.25, z: 3.85 }
+        : empId === 6
+          ? { x: 6.85, z: -1.65 }
+          : empId === 7
+            ? { x: ARMY_CASHIER_STAND_SPOT.x, z: ARMY_CASHIER_STAND_SPOT.z }
+            : this.transportWorkers[empId as 2 | 3 | 4 | 5]?.idleSpot ?? { x: 3.2, z: -4.8 };
+    this.emitParticles(fxPos.x, 1.2, fxPos.z, 14, true);
+
+    if (this.hrRoomActive) {
+      this.pendingLiveSpawnEntries.add(empId);
+    } else {
+      this.startEmployeeLiveSpawnEntry(empId);
+    }
+
+    this.syncWorldUpgradesAndStaff();
+    this.hrStage?.triggerCelebrate(empId);
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerUpgradeTycoonEmployee(
+    empId: EmployeeId,
+    track: EmployeeUpgradeTrack = 'speed',
+  ): boolean {
+    const check = canUpgradeEmployee(this.state, this.tycoon, empId, track);
+    if (!check.ok) {
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+
+    const ok = upgradeEmployee(this.state, this.tycoon, empId, track);
+    if (!ok) return false;
+
+    const stats = getEmployeeDualStats(empId, this.tycoon.employees[empId]);
+    this.lastEventText =
+      empId === 1
+        ? `Employee ${empId} (Speed ${stats.speed.toFixed(2)})`
+        : `Employee ${empId} (Speed ${stats.speed.toFixed(2)} / Carry ${stats.carry})`;
+    soundEngine.playUpgradeFanfare();
+    this.syncWorldUpgradesAndStaff();
+    this.hrStage?.triggerCelebrate(empId);
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerCollectCashPile(which: 1 | 2 | 3 | 'all' = 'all'): number {
+    let totalCollected = 0;
+    let originWorldX = this.playerX;
+    let originWorldZ = this.playerZ;
+    if (which === 1 || which === 'all') {
+      const a1 = Math.max(0, Math.round(this.tycoon.cashPileGold ?? 0));
+      if (a1 > 0) {
+        this.tycoon.cashPileGold = 0;
+        totalCollected += a1;
+        originWorldX = this.tycoonRigs.cashPile.worldPos.x;
+        originWorldZ = this.tycoonRigs.cashPile.worldPos.z;
+        updateCashPileVisual(this.tycoonRigs.cashPile, 0);
+        this.spawnFlyingGoldCoins(
+          originWorldX,
+          originWorldZ,
+          Math.min(10, Math.max(6, Math.ceil(a1 / 25))),
+        );
+        this.emitParticles(originWorldX, 0.85, originWorldZ, 14, true);
+        this.spawnFloatingProfitSprite(6.05, 2.05, 4.0, a1);
+      }
+    }
+    if (which === 2 || which === 'all') {
+      const a2 = Math.max(0, Math.round(this.tycoon.cashPile2Gold ?? 0));
+      if (a2 > 0) {
+        this.tycoon.cashPile2Gold = 0;
+        totalCollected += a2;
+        originWorldX = this.tycoonRigs.cashPile2.worldPos.x;
+        originWorldZ = this.tycoonRigs.cashPile2.worldPos.z;
+        updateCashPileVisual(this.tycoonRigs.cashPile2, 0);
+        this.spawnFlyingGoldCoins(
+          originWorldX,
+          originWorldZ,
+          Math.min(10, Math.max(6, Math.ceil(a2 / 25))),
+        );
+        this.emitParticles(originWorldX, 0.85, originWorldZ, 14, true);
+        this.spawnFloatingProfitSprite(-18.4, 2.05, 5.0, a2);
+      }
+    }
+    if (which === 3 || which === 'all') {
+      const ad = ensureArmyDriveThruState(this.tycoon);
+      const a3 = Math.max(0, Math.round(ad.cashPileGold ?? 0));
+      if (a3 > 0) {
+        ad.cashPileGold = 0;
+        totalCollected += a3;
+        originWorldX = this.armyDriveThruRig.cashPile.worldPos.x;
+        originWorldZ = this.armyDriveThruRig.cashPile.worldPos.z;
+        updateCashPileVisual(this.armyDriveThruRig.cashPile, 0);
+        this.spawnFlyingGoldCoins(
+          originWorldX,
+          originWorldZ,
+          Math.min(12, Math.max(6, Math.ceil(a3 / 50))),
+        );
+        this.emitParticles(originWorldX, 0.85, originWorldZ, 16, true);
+        this.spawnFloatingProfitSprite(ARMY_CASH_PILE_POS.x, 2.05, ARMY_CASH_PILE_POS.z, a3);
+      }
+    }
+    if (totalCollected <= 0) return 0;
+    this.state.gold += totalCollected;
+    soundEngine.playCoinPickupRising(0);
+
+    // Project cash pile position to 2D viewport coordinates for HUD flying gold coins + counter bounce
+    _vec3.set(originWorldX, 0.85, originWorldZ).project(this.activeCamera);
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const screenX = rect.left + ((_vec3.x + 1) * 0.5) * rect.width;
+    const screenY = rect.top + ((1 - _vec3.y) * 0.5) * rect.height;
+    this.callbacks.onGoldCollected?.(totalCollected, screenX, screenY);
+
+    this.syncWorldUpgradesAndStaff();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return totalCollected;
   }
 
   private disposeChildGeometries(root: THREE.Object3D) {
@@ -1388,39 +3204,8 @@ export class ShopSceneController {
   }
 
   public triggerUpgradeShopTier(): boolean {
-    const t = STRINGS[this.state.language];
-    if (!purchaseShopTierUpgrade(this.state)) {
-      soundEngine.playUiClick(0.75);
-      return false;
-    }
-
-    this.cachedWeaponTiers = {};
-    this.syncWorldUpgradesAndStaff();
-    this.syncRackVisuals();
-    this.refreshNearbyZone();
-
-    const newTier = this.state.shopTier;
-    if (newTier >= 3) {
-      soundEngine.playIronEmpireUpgradeFanfare();
-    } else {
-      soundEngine.playCrowdCheerApplause();
-    }
-    this.emitParticles(-1.0, 2.0, 1.5, 22, true);
-    this.emitParticles(-6.8, 1.8, -7.2, 20, true);
-    if (newTier >= 3) {
-      this.emitParticles(-3.95, 1.8, -7.2, 20, true);
-    }
-    this.emitParticles(4.8, 1.8, 3.8, 20, true);
-    this.updateParticles(0.016);
-    this.renderer.render(this.scene, this.activeCamera);
-
-    const celebrationMsg = newTier >= 3 ? t.tier3CelebrationTitle : t.tier2CelebrationTitle;
-    this.lastEventText = celebrationMsg;
-    this.callbacks.onToast(celebrationMsg, 'upgrade');
-    this.callbacks.onShopTierUpgraded?.(newTier);
-    saveGameState(this.state);
-    this.emitHudSnapshot();
-    return true;
+    // Section 1: Wood/Stone/Iron era progression is permanently removed; unified store design only
+    return false;
   }
 
   public triggerPrimaryInteract(): boolean {
@@ -1519,41 +3304,64 @@ export class ShopSceneController {
   }
 
   private tryPickUpReadyWeapon(): boolean {
-    if (this.playerCarrying) return false;
+    // Players may ONLY pick up ready weapons when standing inside an actual
+    // built Factory Weapon Collection Platform trigger zone (never near decorative barrels).
+    const maxCarry = getPlayerCarryCapacity(this.tycoon.playerCarryLevel);
+    if (this.playerCarryStack.length >= maxCarry) {
+      return false;
+    }
+
+    let targetWeaponId: TycoonWeaponId | null = null;
+    let bestDist = Infinity;
+    for (const wid of TYCOON_WEAPON_ORDER) {
+      const f = getWeaponFactoryInstance(this.tycoon, wid);
+      if (!f.built || f.readyCount <= 0) continue;
+      const colPos = this.tycoonRigs.factories[wid].collectionWorldPos;
+      const dist = Math.hypot(this.playerX - colPos.x, this.playerZ - colPos.z);
+      if (dist <= 1.65 && dist < bestDist) {
+        bestDist = dist;
+        targetWeaponId = wid;
+      }
+    }
+    if (!targetWeaponId) return false;
+
+    const fInst = getWeaponFactoryInstance(this.tycoon, targetWeaponId);
+    const slotIdxBeforePickup = Math.max(0, fInst.readyCount - 1);
+    const pickedCount = pickupFromWeaponFactoryToStack(
+      this.state,
+      this.tycoon,
+      targetWeaponId,
+      this.playerCarryStack,
+      Math.min(maxCarry, this.playerCarryStack.length + 1),
+    );
+    if (pickedCount <= 0) {
+      return false;
+    }
+
+    const pickedWeapon = this.playerCarryStack[this.playerCarryStack.length - 1] ?? targetWeaponId;
+    const slotWorld = this.getFactoryCollectionSlotWorldPosition(slotIdxBeforePickup, targetWeaponId);
+    this.playerCarrying = this.playerCarryStack[0] ?? pickedWeapon;
+    this.playerCarryingOrderId = null;
+    this.setCarryStackMeshes(this.world.playerRig, this.playerCarryStack);
+    this.spawnWeaponTransferArc(
+      pickedWeapon,
+      slotWorld.x,
+      slotWorld.y,
+      slotWorld.z,
+      this.playerX,
+      0.82 + this.playerCarryStack.length * 0.06,
+      this.playerZ,
+    );
     const t = STRINGS[this.state.language];
-    const picked = takeReadyWeapon(this.state);
-    if (picked) {
-      this.playerCarrying = picked;
-      this.playerCarryingOrderId = null;
-      this.setCarryMesh(this.world.playerRig, picked);
-      const msg = t.pickedUpToast(t.weapons[picked].name);
-      this.lastEventText = msg;
-      this.callbacks.onToast(msg, 'craft');
-      soundEngine.playUiClick(1.1);
-      this.syncRackVisuals();
-      this.refreshNearbyZone();
-      saveGameState(this.state);
-      this.emitHudSnapshot();
-      return true;
-    }
-
-    const orderEntry = takeOrderReadyForStocker(this.state);
-    if (orderEntry) {
-      this.playerCarrying = orderEntry.weaponId;
-      this.playerCarryingOrderId = orderEntry.orderId;
-      this.setCarryMesh(this.world.playerRig, orderEntry.weaponId);
-      const msg = t.specialOrderPickedUpToast(t.weapons[orderEntry.weaponId].name);
-      this.lastEventText = msg;
-      this.callbacks.onToast(msg, 'craft');
-      soundEngine.playUiClick(1.1);
-      this.syncRackVisuals();
-      this.refreshNearbyZone();
-      saveGameState(this.state);
-      this.emitHudSnapshot();
-      return true;
-    }
-
-    return false;
+    const msg = t.pickedUpToast(t.weapons[pickedWeapon].name);
+    this.lastEventText = msg;
+    this.callbacks.onToast(msg, 'craft');
+    soundEngine.playItemPickup();
+    this.syncRackVisuals();
+    this.refreshNearbyZone();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
   }
 
   private tryPlaceOrderCarriedWeapon(): boolean {
@@ -1612,12 +3420,24 @@ export class ShopSceneController {
     return true;
   }
 
-  private isPlayerAtCheckout(): boolean {
-    return isPointNearCheckoutCounter(this.playerX, this.playerZ);
+  private isPlayerAtCheckout(checkoutId?: 1 | 2): boolean {
+    if (checkoutId === 1) return isPointNearCheckoutCounter(this.playerX, this.playerZ);
+    if (checkoutId === 2) {
+      return (
+        Boolean(this.tycoon?.builtPads.checkout_counter_2) &&
+        isPointNearCheckout2Counter(this.playerX, this.playerZ)
+      );
+    }
+    return (
+      isPointNearCheckoutCounter(this.playerX, this.playerZ) ||
+      (Boolean(this.tycoon?.builtPads.checkout_counter_2) &&
+        isPointNearCheckout2Counter(this.playerX, this.playerZ))
+    );
   }
 
-  private getFrontCheckoutCustomer(): ActiveCustomerEntity | undefined {
-    return selectFrontCheckoutCustomer(this.customers);
+  private getFrontCheckoutCustomer(checkoutId: 1 | 2 = 1): ActiveCustomerEntity | undefined {
+    const filtered = this.customers.filter((c) => (c.agent.assignedCheckout ?? 1) === checkoutId);
+    return selectFrontCheckoutCustomer(filtered);
   }
 
   private getActiveGoldenOffer(): GoldenCheckoutOffer | null {
@@ -1636,13 +3456,15 @@ export class ShopSceneController {
       txId: golden.agent.goldenTxId,
       customerId: golden.agent.id,
       weaponId: golden.agent.carryingWeapon,
-      originalPrice: getEffectiveSellPrice(golden.agent.carryingWeapon, this.state),
+      originalPrice: getTycoonWeaponSellPrice(golden.agent.carryingWeapon, this.state),
     };
   }
 
   private tryStartManualCheckout(): boolean {
-    const playerNearCheckout = this.isPlayerAtCheckout();
-    const front = this.getFrontCheckoutCustomer();
+    const targetCheckout: 1 | 2 =
+      this.isPlayerAtCheckout(2) ? 2 : 1;
+    const playerNearCheckout = this.isPlayerAtCheckout(targetCheckout);
+    const front = this.getFrontCheckoutCustomer(targetCheckout);
     const { outcome } = beginOrAdvanceManualCheckout({
       state: this.state,
       playerNearCheckout,
@@ -1698,7 +3520,7 @@ export class ShopSceneController {
       txId: agent.goldenTxId,
       customerId: agent.id,
       weaponId: agent.carryingWeapon,
-      originalPrice: getEffectiveSellPrice(agent.carryingWeapon, this.state),
+      originalPrice: getTycoonWeaponSellPrice(agent.carryingWeapon, this.state),
     };
     if (!this.goldenOfferAutoOpenedTxIds.has(agent.goldenTxId)) {
       this.goldenOfferAutoOpenedTxIds.add(agent.goldenTxId);
@@ -1724,10 +3546,11 @@ export class ShopSceneController {
       return { ok: false, payout: 0 };
     }
 
+    const soldWeapon = entity.agent.carryingWeapon;
     const res = completeGoldenCheckout(
       this.state,
       txId,
-      entity.agent.carryingWeapon,
+      soldWeapon,
       mode,
       adRewardAmount,
     );
@@ -1736,22 +3559,43 @@ export class ShopSceneController {
       return { ok: false, payout: 0 };
     }
 
+    // Align payout with Tycoon 6-weapon sell pricing
+    const tycoonBasePrice = getTycoonWeaponSellPrice(soldWeapon, this.state);
+    const tycoonPayout =
+      mode === 'golden_10x'
+        ? tycoonBasePrice * 10
+        : mode === 'normal'
+          ? tycoonBasePrice
+          : res.payout;
+    const delta = tycoonPayout - res.payout;
+    if (delta !== 0) {
+      this.state.gold = Math.max(0, this.state.gold + delta);
+      this.state.totalRevenue = Math.max(0, this.state.totalRevenue + delta);
+      this.state.totalProfit = Math.max(0, this.state.totalProfit + delta);
+      this.state.goldenSalesRevenue = Math.max(0, (this.state.goldenSalesRevenue ?? 0) + delta);
+    }
+
     entity.agent.paymentCompleted = true;
     entity.agent.carryingWeapon = null;
     entity.agent.carryingWeapons = [];
 
+    awardTycoonXp(this.tycoon, getTycoonWeaponSaleXp(soldWeapon));
+
     const msg =
       mode === 'ad_reward' || mode === 'golden_10x'
-        ? t.goldenRewardToast(res.payout)
-        : t.goldenNormalToast(res.payout);
+        ? t.goldenRewardToast(tycoonPayout)
+        : t.goldenNormalToast(tycoonPayout);
     this.lastEventText = msg;
-    this.callbacks.onToast(msg, 'gold');
+    const cid: 1 | 2 = entity.agent.assignedCheckout ?? 1;
+    const fxX = cid === 2 ? -18.4 : 6.05;
+    const fxZ = cid === 2 ? 5.0 : 4.0;
+    this.spawnFloatingProfitSprite(fxX, 2.05, fxZ, tycoonPayout);
     if (mode === 'ad_reward' || mode === 'golden_10x') {
       soundEngine.playGoldenRewardChime();
-      this.emitParticles(4.85, 1.45, 4.0, 26, true);
+      this.emitParticles(fxX, 1.45, fxZ, 26, true);
     } else {
       soundEngine.playCoinSale();
-      this.emitParticles(4.85, 1.35, 4.0, 14, true);
+      this.emitParticles(fxX, 1.35, fxZ, 14, true);
     }
 
     while (entity.rig.carryMount.children.length > 0) {
@@ -1762,11 +3606,11 @@ export class ShopSceneController {
     drawCustomerBadge(entity.rig.badgeCanvas, entity.rig.badgeTexture, 'happy', null);
     entity.agent.phase = 'leaving';
     entity.agent.queueSlot = 99;
-    entity.agent.waypoints = buildLeaveShopPath('south');
-    this.packCustomerQueue();
+    entity.agent.waypoints = buildTycoonLeaveShopPath(entity.agent.x, 'south');
+    this.packCustomerQueue(cid);
     saveGameState(this.state);
     this.emitHudSnapshot();
-    return { ok: true, payout: res.payout };
+    return { ok: true, payout: tycoonPayout };
   }
 
   public acceptIncomingSpecialOrder(): boolean {
@@ -1937,12 +3781,38 @@ export class ShopSceneController {
   }
 
   private syncRackVisuals() {
-    const maxSlots = getDisplaySlotsPerWeapon(this.state);
+    const woodRackCap = this.tycoon
+      ? getRackCapacityForWeapon(this.tycoon, 'woodenSword')
+      : getDisplaySlotsPerWeapon(this.state);
+    const swordRackBuilt = Boolean(this.tycoon?.builtPads.rack_wooden_sword);
+    const woodLayout: Array<{ x: number; y: number; z: number }> =
+      woodRackCap <= 2
+        ? [
+            { x: -0.46, y: 0.32, z: 0.38 },
+            { x: 0.46, y: 0.32, z: 0.38 },
+          ]
+        : woodRackCap <= 4
+          ? [
+              { x: -0.52, y: 0.32, z: 0.38 },
+              { x: 0.52, y: 0.32, z: 0.38 },
+              { x: -0.52, y: 0.7, z: -0.12 },
+              { x: 0.52, y: 0.7, z: -0.12 },
+            ]
+          : [
+              { x: -0.78, y: 0.32, z: 0.38 },
+              { x: 0, y: 0.32, z: 0.38 },
+              { x: 0.78, y: 0.32, z: 0.38 },
+              { x: -0.78, y: 0.7, z: -0.12 },
+              { x: 0, y: 0.7, z: -0.12 },
+              { x: 0.78, y: 0.7, z: -0.12 },
+            ];
+
     for (const wId of WEAPON_ORDER) {
       const tier = getWeaponVisualTier(this.state.productLevels[wId] ?? 1);
       const tierChanged = this.cachedWeaponTiers[wId] !== tier;
-      const unlocked = isWeaponUnlockedForTier(wId, this.state.shopTier);
-      const count = unlocked ? this.state.inventory[wId] ?? 0 : 0;
+      const unlocked = wId === 'woodenSword' && swordRackBuilt;
+      const wCap = wId === 'woodenSword' ? woodRackCap : getDisplaySlotsPerWeapon(this.state);
+      const count = unlocked ? Math.min(wCap, this.state.inventory[wId] ?? 0) : 0;
 
       for (const tierKey of [1, 2, 3] as const) {
         const slots = this.world.rackSlotsByTier[tierKey][wId];
@@ -1951,21 +3821,69 @@ export class ShopSceneController {
           if (tierChanged) {
             this.replaceAnchorWeaponMesh(slots[i], wId, tier);
           }
+          if (wId === 'woodenSword' && tierKey === 1 && i < woodLayout.length) {
+            const pt = woodLayout[i];
+            pedestals[i].position.set(pt.x, pt.y, pt.z);
+            slots[i].position.set(pt.x, pt.y + 0.052, pt.z + 0.02);
+            slots[i].userData.baseY = pt.y + 0.052;
+          }
+          if (wId === 'woodenSword' && tierKey === 1 && i < count && i >= this.lastSwordRackCount) {
+            this.swordRackSlotAnimScales[i] = 0.28;
+            slots[i].scale.setScalar(0.28);
+          }
           slots[i].visible = i < count;
-          pedestals[i].visible = i < maxSlots;
+          pedestals[i].visible = unlocked && i < wCap;
         }
       }
 
-      const readyCount = unlocked ? this.state.readyBuffer[wId] ?? 0 : 0;
-      const orderReadyCount = this.state.orderReadyBuffer.filter((e) => e.weaponId === wId).length;
+      if (wId === 'woodenSword') {
+        this.lastSwordRackCount = count;
+        const statusStrip = this.world.t1SwordRackGroup.userData.statusStrip as THREE.Mesh | undefined;
+        if (statusStrip) {
+          const mat = statusStrip.material as THREE.MeshStandardMaterial;
+          if (count <= 0) {
+            mat.color.setHex(0x64748b);
+            mat.emissive.setHex(0x334155);
+            mat.emissiveIntensity = 0.35;
+          } else if (count >= woodRackCap) {
+            mat.color.setHex(0xef4444);
+            mat.emissive.setHex(0xdc2626);
+            mat.emissiveIntensity = 0.92;
+          } else {
+            mat.color.setHex(0x22c55e);
+            mat.emissive.setHex(0x16a34a);
+            mat.emissiveIntensity = 0.78;
+          }
+        }
+      }
+
       const outSlots = this.world.forgeOutputSlots[wId];
       for (let i = 0; i < outSlots.length; i++) {
-        if (tierChanged) {
-          this.replaceAnchorWeaponMesh(outSlots[i], wId, tier);
-        }
-        outSlots[i].visible = (unlocked && i < readyCount) || i < readyCount + orderReadyCount;
+        outSlots[i].visible = false;
       }
       this.cachedWeaponTiers[wId] = tier;
+    }
+
+    if (this.tycoonRigs && this.tycoon) {
+      for (const wid of TYCOON_WEAPON_ORDER) {
+        const f = getWeaponFactoryInstance(this.tycoon, wid);
+        const effectiveCap = getEffectiveFactoryBufferCapacity(f);
+        const fRig = this.tycoonRigs.factories[wid];
+        if (fRig) {
+          for (let i = 0; i < fRig.collectionSwords.length; i++) {
+            fRig.collectionSwords[i].visible = i < f.readyCount;
+          }
+          for (let i = 0; i < fRig.collectionSlotCradles.length; i++) {
+            fRig.collectionSlotCradles[i].visible = i < effectiveCap;
+          }
+        }
+        const rRig = this.tycoonRigs.displayRacks[wid];
+        if (rRig) {
+          const rackBuilt = Boolean(this.tycoon.builtPads[WEAPON_CATALOG[wid].rackPadId]);
+          const rCap = getRackCapacityForWeapon(this.tycoon, wid);
+          syncWeaponDisplayRackVisual(rRig, rackBuilt ? (this.state.inventory[wid] ?? 0) : 0, rCap);
+        }
+      }
     }
 
     // Sync Order Collection Zone 3D weapon slots
@@ -1994,29 +3912,36 @@ export class ShopSceneController {
       }
     }
 
-    const clearanceVisible = this.hasClearanceStock();
-    this.world.tier2WoodClearanceRack.visible = this.state.shopTier === 2 && clearanceVisible;
-    this.world.tier3ClearanceRack.visible = this.state.shopTier >= 3 && clearanceVisible;
+    this.world.tier2WoodClearanceRack.visible = false;
+    this.world.tier3ClearanceRack.visible = false;
   }
 
   private syncWorldUpgradesAndStaff() {
-    const tier = this.state.shopTier;
-    const isWoodShop = tier === 1;
-    const isStoneShop = tier === 2;
-    const isIronShop = tier >= 3;
+    // Section 1: Unified store design throughout the game (no Wood/Stone/Iron era switching)
+    this.state.shopTier = 1;
+    const tier = 1;
 
-    this.world.tier1Group.visible = isWoodShop;
-    this.world.tier2Group.visible = isStoneShop;
-    this.world.tier3Group.visible = isIronShop;
-    this.world.doorLeftWood.visible = isWoodShop;
-    this.world.doorRightWood.visible = isWoodShop;
-    this.world.doorLeftStone.visible = isStoneShop;
-    this.world.doorRightStone.visible = isStoneShop;
-    this.world.doorLeftIron.visible = isIronShop;
-    this.world.doorRightIron.visible = isIronShop;
+    this.world.tier1Group.visible = true;
+    this.world.tier2Group.visible = false;
+    this.world.tier3Group.visible = false;
+    this.world.doorLeftWood.visible = true;
+    this.world.doorRightWood.visible = true;
+    this.world.doorLeftStone.visible = false;
+    this.world.doorRightStone.visible = false;
+    this.world.doorLeftIron.visible = false;
+    this.world.doorRightIron.visible = false;
     this.world.doorLeftPivot.rotation.y = this.doorOpenAmount * 1.42;
     this.world.doorRightPivot.rotation.y = -this.doorOpenAmount * 1.42;
-    this.world.registerGroup.position.y = tier >= 2 ? 1.17 : 1.04;
+    this.world.registerGroup.position.y = 1.04;
+    const checkoutBuilt = Boolean(this.tycoon?.builtPads.checkout_counter);
+    const swordRackBuilt = Boolean(this.tycoon?.builtPads.rack_wooden_sword);
+    this.world.registerGroup.visible = checkoutBuilt;
+    this.world.t1Counter.visible = checkoutBuilt;
+    this.world.t1SwordRackGroup.visible = swordRackBuilt;
+    this.world.t1DaggerRackGroup.visible = false;
+    this.world.t1ForgeOutputBenchGroup.visible = false;
+    this.world.orderBoardGroup.visible = false;
+    this.world.orderCollectionGroup.visible = false;
 
     const lightCfg = getTierLightingConfig(tier);
     this.currentLightCfg = lightCfg;
@@ -2035,24 +3960,10 @@ export class ShopSceneController {
     this.rimLight.intensity = lightCfg.rim.intensity;
     this.rimLight.position.set(...lightCfg.rim.position);
 
-    this.world.forgeLight.color.setHex(lightCfg.forgeBay0.color);
-    this.world.forgeLight.distance = lightCfg.forgeBay0.distance;
-    this.world.forgeLight.decay = lightCfg.forgeBay0.decay;
-    this.world.forgeLight.intensity = this.state.blacksmiths[0]?.unlocked
-      ? lightCfg.forgeBay0.baseIntensity
-      : 0;
+    this.world.forgeLight.intensity = 0;
+    this.world.forgeLightBay1.intensity = 0;
 
-    this.world.forgeLightBay1.color.setHex(lightCfg.forgeBay1.color);
-    this.world.forgeLightBay1.distance = lightCfg.forgeBay1.distance;
-    this.world.forgeLightBay1.decay = lightCfg.forgeBay1.decay;
-    this.world.forgeLightBay1.intensity =
-      isIronShop && this.state.blacksmiths[1]?.unlocked
-        ? lightCfg.forgeBay1.baseIntensity
-        : 0;
-
-    soundEngine.setForgeAmbient(
-      this.screenState === 'playing' && isIronShop && !this.state.muted,
-    );
+    soundEngine.setForgeAmbient(false);
 
     for (let i = 0; i < this.world.registerTiers.length; i++) {
       this.world.registerTiers[i].visible = i < this.state.registerLevel;
@@ -2060,29 +3971,254 @@ export class ShopSceneController {
 
     this.world.officeDoorBarrier.visible = !this.state.officeUnlocked;
 
-    this.world.staffRigs.cashier.group.visible = this.state.staff.cashier.hired;
-    this.world.staffRigs.producer.group.visible = this.state.staff.producer.hired;
-    this.world.staffRigs.stocker.group.visible = this.state.staff.stocker.hired;
+    // Section 4: 5 Employees in Tycoon Mode (Employee 1 at Checkout Counter #1 & #2; Employees 2..5 transport workers)
+    const cashier2Built = Boolean(this.tycoon?.builtPads.checkout_counter_2);
+    const hall2Open = Boolean(this.tycoon?.builtPads.hall_2_expansion);
+    this.world.staffRigs.cashier.group.visible =
+      Boolean(this.tycoon?.builtPads.checkout_counter) &&
+      Boolean(this.tycoon?.employees[1].hired);
+    this.world.staffRigs.cashier2.group.visible =
+      cashier2Built && Boolean(this.tycoon?.employees[1].hired);
+    this.world.staffRigs.cashier2.group.position.set(
+      CASHIER_2_STAND_SPOT.x,
+      0,
+      CASHIER_2_STAND_SPOT.z,
+    );
+    this.world.staffRigs.cashier2.group.rotation.y = -Math.PI / 2;
+    this.world.staffRigs.stocker.group.visible = Boolean(this.tycoon?.employees[2].hired);
+    this.world.staffRigs.producer.group.visible = Boolean(this.tycoon?.employees[3].hired);
+    this.world.staffRigs.employee4.group.visible = Boolean(this.tycoon?.employees[4].hired);
+    this.world.staffRigs.employee5.group.visible = Boolean(this.tycoon?.employees[5].hired);
+    this.world.staffRigs.treasurer.group.visible = Boolean(this.tycoon?.employees[6]?.hired);
+    this.world.staffRigs.armyCashier.group.visible =
+      Boolean(this.tycoon?.builtPads.army_drive_thru) &&
+      Boolean(this.tycoon?.employees[7]?.hired);
+    this.hrStage?.syncFromTycoon(this.tycoon);
 
-    const visibleSmiths = getVisibleBlacksmithCount(this.state.shopTier);
+    // Hall 2 West dividing wall & pre-expansion outdoor props visibility
+    this.world.hall2PreExpansionProps.visible = !hall2Open;
+    if (!hall2Open) {
+      this.hall2WallSlideT = 0;
+      this.world.hall2DividingWallGroup.visible = true;
+      this.world.hall2DividingWallGroup.position.y = 0;
+    } else if (this.hall2WallSlideT === 0) {
+      this.hall2WallSlideT = 1;
+      this.world.hall2DividingWallGroup.visible = false;
+    }
+
+    // Hide all legacy blacksmith bays (replaced by Automated Weapon Factories)
     for (let idx = 0; idx < 3; idx++) {
-      const smith = this.state.blacksmiths[idx];
-      const bay = this.world.blacksmithBays[idx];
-      bay.root.visible = idx < visibleSmiths;
-      bay.lockedCover.visible = !smith.unlocked;
-      bay.activeBay.visible = smith.unlocked;
-      bay.woodWorkshopGroup.visible = isWoodShop;
-      bay.stoneForgeGroup.visible = isStoneShop;
-      bay.ironForgeGroup.visible = isIronShop;
-      bay.smithRig.woodMalletGroup.visible = isWoodShop;
-      bay.smithRig.steelHammerGroup.visible = !isWoodShop;
-      bay.smithRig.ironForgeOutfit.visible = isIronShop;
+      this.world.blacksmithBays[idx].root.visible = false;
+    }
 
-      const visualTierIdx = getBlacksmithVisualTier(smith.level, this.state.shopTier) - 1;
-      for (let t = 0; t < 4; t++) {
-        bay.stationTiers[t].visible = t === visualTierIdx;
-        bay.smithRig.characterTiers[t].visible = t === visualTierIdx;
+    if (this.tycoonRigs && this.tycoon) {
+      for (const wid of TYCOON_WEAPON_ORDER) {
+        const f = getWeaponFactoryInstance(this.tycoon, wid);
+        const fRig = this.tycoonRigs.factories[wid];
+        fRig.root.visible = Boolean(f.built);
+        if (f.built) {
+          syncFactoryVisualLevel(fRig, f.level, Boolean(f.mechanicalDual));
+        }
+        const rRig = this.tycoonRigs.displayRacks[wid];
+        if (rRig) {
+          rRig.root.visible = Boolean(this.tycoon.builtPads[WEAPON_CATALOG[wid].rackPadId]);
+        }
       }
+
+      const armyBuilt = Boolean(this.tycoon.builtPads.army_drive_thru);
+      this.tycoonRigs.hall2Wing.root.visible = hall2Open;
+      this.tycoonRigs.hall2Wing.cashier2CounterGroup.visible = cashier2Built;
+      this.tycoonRigs.hall2Wing.setArmyDriveThruOpen(armyBuilt);
+
+      if (this.armyDriveThruRig) {
+        const ad = ensureArmyDriveThruState(this.tycoon);
+        this.armyDriveThruRig.syncFromState(armyBuilt, ad, this.elapsed);
+        this.armyDriveThruRig.cashPile.group.visible = armyBuilt;
+        updateCashPileVisual(this.armyDriveThruRig.cashPile, ad.cashPileGold);
+      }
+
+      if (this.extraShelfRigs) {
+        const shelves = ensureExtraDisplayShelvesState(this.tycoon);
+        this.extraShelfRigs[1].syncFromSlot(
+          Boolean(this.tycoon.builtPads.extra_rack_hall_1),
+          shelves.hall1,
+          this.elapsed,
+        );
+        this.extraShelfRigs[2].syncFromSlot(
+          Boolean(this.tycoon.builtPads.extra_rack_hall_2),
+          shelves.hall2,
+          this.elapsed,
+        );
+      }
+
+      this.tycoonRigs.cashPile.group.visible = Boolean(this.tycoon.builtPads.checkout_counter);
+      updateCashPileVisual(this.tycoonRigs.cashPile, this.tycoon.cashPileGold);
+
+      this.tycoonRigs.cashPile2.group.visible = cashier2Built;
+      updateCashPileVisual(this.tycoonRigs.cashPile2, this.tycoon.cashPile2Gold ?? 0);
+
+      for (const padId of TYCOON_PAD_ORDER) {
+        const padRig = this.tycoonRigs.buildPads[padId];
+        const visible = isPadVisibleForPurchase(this.tycoon, padId);
+        if (!visible) {
+          padRig.group.visible = false;
+          padRig.wasVisible = false;
+        } else {
+          if (!padRig.wasVisible) {
+            padRig.group.visible = true;
+            padRig.revealAnim01 = 0.01;
+            padRig.wasVisible = true;
+          }
+          updateGroundBuildPadTexture(
+            padRig,
+            this.state.gold >= padRig.def.cost,
+            this.state.language,
+          );
+        }
+      }
+    }
+  }
+
+  private updateTycoonFactory(dt: number) {
+    if (!this.tycoon || !this.tycoonRigs) return;
+
+    // Smooth dividing-wall drop animation when Hall 2 unlocks
+    if (this.hall2WallSlideT > 0 && this.hall2WallSlideT < 1) {
+      this.hall2WallSlideT = Math.min(1, this.hall2WallSlideT + dt / 0.55);
+      const ease = this.hall2WallSlideT * this.hall2WallSlideT;
+      this.world.hall2DividingWallGroup.position.y = -ease * 4.8;
+      if (this.hall2WallSlideT >= 1) {
+        this.world.hall2DividingWallGroup.visible = false;
+      }
+    }
+
+    // Smoothly animate newly placed wooden swords popping into their exact rack slots
+    const swordSlots = this.world.rackSlotsByTier[1].woodenSword;
+    for (let i = 0; i < swordSlots.length; i++) {
+      if (this.swordRackSlotAnimScales[i] < 0.999) {
+        this.swordRackSlotAnimScales[i] = Math.min(1, this.swordRackSlotAnimScales[i] + dt * 5.2);
+        const s = this.swordRackSlotAnimScales[i];
+        const eased = 1 - Math.pow(1 - s, 3);
+        swordSlots[i].scale.setScalar(eased);
+      }
+    }
+
+    // Refresh build pad Progressive Surprise Reveal pop-in, affordability & live payment progress
+    for (const padId of TYCOON_PAD_ORDER) {
+      const padRig = this.tycoonRigs.buildPads[padId];
+      const visible = isPadVisibleForPurchase(this.tycoon, padId);
+      animateGroundBuildPadReveal(padRig, visible, dt, this.elapsed);
+      if (padRig.group.visible) {
+        const payProgress = this.activePayingPadId === padId ? this.activePayingPadProgress : 0;
+        updateGroundBuildPadTexture(
+          padRig,
+          this.state.gold >= padRig.def.cost,
+          this.state.language,
+          payProgress,
+        );
+      }
+    }
+
+    const tickResults = tickAllTycoonFactories(this.state, this.tycoon, dt);
+    let anyArrived = false;
+
+    // Tick Army Drive-Thru cart spawning, rolling wheels & visual sync + Extra Display Shelves badge float
+    const armyBuilt = Boolean(this.tycoon.builtPads.army_drive_thru);
+    if (armyBuilt) {
+      const ad = ensureArmyDriveThruState(this.tycoon);
+      const armyTick = tickArmyDriveThru(this.state, this.tycoon, dt);
+      if (armyTick.arrivedCartId) {
+        soundEngine.playDoorBell();
+      }
+      this.armyDriveThruRig.syncFromState(true, ad, this.elapsed);
+      updateCashPileVisual(this.armyDriveThruRig.cashPile, ad.cashPileGold);
+    } else if (this.armyDriveThruRig.root.visible) {
+      this.armyDriveThruRig.root.visible = false;
+    }
+
+    const extraShelves = ensureExtraDisplayShelvesState(this.tycoon);
+    if (this.tycoon.builtPads.extra_rack_hall_1) {
+      this.extraShelfRigs[1].syncFromSlot(true, extraShelves.hall1, this.elapsed);
+    }
+    if (this.tycoon.builtPads.extra_rack_hall_2) {
+      this.extraShelfRigs[2].syncFromSlot(true, extraShelves.hall2, this.elapsed);
+    }
+
+    for (const wid of TYCOON_WEAPON_ORDER) {
+      const f = getWeaponFactoryInstance(this.tycoon, wid);
+      const rig = this.tycoonRigs.factories[wid];
+      if (!f.built) {
+        rig.root.visible = false;
+        continue;
+      }
+      rig.root.visible = true;
+
+      const tickRes = tickResults[wid];
+      const effectiveCap = getEffectiveFactoryBufferCapacity(f);
+      const isMax = isFactoryAtMaxBuffer(f);
+      const isMech = Boolean(f.mechanicalDual);
+      const cfg = WEAPON_CATALOG[wid];
+
+      if (tickRes.spawnedOnConveyor) {
+        this.emitParticles(
+          cfg.factoryX + (isMech ? -1.35 : 0),
+          0.82,
+          cfg.machineZ + (isMech ? 0.25 : 1.17),
+          4,
+          false,
+        );
+      }
+      if (tickRes.spawnedOnLane2) {
+        this.emitParticles(cfg.factoryX + 1.35, 0.82, cfg.machineZ + 0.25, 4, false);
+      }
+      if (tickRes.arrivedAtCollection) {
+        anyArrived = true;
+      }
+
+      updateFactoryConveyorAndArm(
+        rig,
+        dt,
+        f.level,
+        isMax,
+        f.conveyorActive,
+        f.conveyorProgress,
+        f.readyCount,
+        effectiveCap,
+        this.elapsed,
+        isMech,
+        Boolean(f.lane2ConveyorActive),
+        f.lane2ConveyorProgress ?? 0,
+      );
+
+      const flashRem = this.factoryUpgradeFlashTimers[wid] ?? 0;
+      if (flashRem > 0) {
+        const nextFlash = Math.max(0, flashRem - dt);
+        this.factoryUpgradeFlashTimers[wid] = nextFlash;
+        const p = 1 - nextFlash / 0.45;
+        const bounce = nextFlash > 0 ? 1 + Math.sin(p * Math.PI) * 0.12 : 1;
+        rig.root.scale.set(bounce, 1 + Math.sin(p * Math.PI) * 0.16, bounce);
+      } else if (rig.root.scale.x !== 1 || rig.root.scale.y !== 1) {
+        rig.root.scale.set(1, 1, 1);
+      }
+
+      const progress01 = isMax ? 1 : getFactoryCycleProgress01(f);
+      updateFactoryStatusBillboard(
+        rig,
+        f.level,
+        f.readyCount,
+        effectiveCap,
+        progress01,
+        isMax,
+        this.state.language,
+        isMech,
+      );
+    }
+
+    if (anyArrived) {
+      soundEngine.playCraftComplete();
+      this.syncRackVisuals();
+      saveGameState(this.state);
+      this.emitHudSnapshot();
     }
   }
 
@@ -2102,8 +4238,38 @@ export class ShopSceneController {
       slot.maxLife = isCoin ? 0.85 : 0.55;
       slot.size = isCoin ? 0.78 : 0.62;
       slot.isCoin = isCoin;
+      slot.isDust = false;
 
-      _color.setHex(isCoin ? 0xffd54f : 0xff7b24);
+      _color.setHex(isCoin ? 0xe0b354 : 0xff7b24);
+      this.particleMesh.setColorAt(
+        (this.particleCursor - 1 + MAX_PARTICLES) % MAX_PARTICLES,
+        _color,
+      );
+    }
+    if (this.particleMesh.instanceColor) {
+      this.particleMesh.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private emitDustPuff(x: number, z: number) {
+    for (let i = 0; i < 2; i++) {
+      const slot = this.particles[this.particleCursor];
+      this.particleCursor = (this.particleCursor + 1) % MAX_PARTICLES;
+
+      slot.active = true;
+      slot.x = x + (Math.random() - 0.5) * 0.24;
+      slot.y = 0.08 + Math.random() * 0.05;
+      slot.z = z + (Math.random() - 0.5) * 0.24;
+      slot.vx = (Math.random() - 0.5) * 0.45;
+      slot.vy = 0.45 + Math.random() * 0.28;
+      slot.vz = (Math.random() - 0.5) * 0.45;
+      slot.life = 0;
+      slot.maxLife = 0.42;
+      slot.size = 0.82;
+      slot.isCoin = false;
+      slot.isDust = true;
+
+      _color.setHex(0xdcccb2);
       this.particleMesh.setColorAt(
         (this.particleCursor - 1 + MAX_PARTICLES) % MAX_PARTICLES,
         _color,
@@ -2128,15 +4294,21 @@ export class ShopSceneController {
         continue;
       }
 
-      p.vy -= (p.isCoin ? 3.8 : 6.2) * dt;
+      if (p.isDust) {
+        p.vy *= Math.max(0, 1 - 2.2 * dt);
+        p.vx *= Math.max(0, 1 - 3.0 * dt);
+        p.vz *= Math.max(0, 1 - 3.0 * dt);
+      } else {
+        p.vy -= (p.isCoin ? 3.8 : 6.2) * dt;
+      }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
 
       const t = 1 - p.life / p.maxLife;
-      const s = p.size * t;
+      const s = p.isDust ? p.size * (0.55 + (1 - t) * 0.65) * t : p.size * t;
       _vec3.set(p.x, p.y, p.z);
-      _euler.set(p.life * 6, p.life * 8, 0);
+      _euler.set(p.life * (p.isDust ? 1.8 : 6), p.life * (p.isDust ? 2.2 : 8), 0);
       _quat.setFromEuler(_euler);
       _scale.set(s, s, s);
       _mat4.compose(_vec3, _quat, _scale);
@@ -2152,7 +4324,6 @@ export class ShopSceneController {
     let inY = this.joystickVec.y;
 
     if (this.cameraMode === 'first') {
-      // In First Person: ArrowLeft/Right smoothly rotate view yaw; WASD + ArrowUp/Down + Joystick move relative to view
       const turnDir =
         (this.keysDown.has('arrowleft') ? 1 : 0) - (this.keysDown.has('arrowright') ? 1 : 0);
       if (turnDir !== 0) {
@@ -2190,7 +4361,10 @@ export class ShopSceneController {
       const worldDx = _camRight.x * nx + _camFwd.x * ny;
       const worldDz = _camRight.z * nx + _camFwd.z * ny;
 
-      const speed = PLAYER_SPEED * this.moveSensitivity;
+      const speed =
+        PLAYER_SPEED *
+        getPlayerSpeedMultiplier(this.tycoon.playerSpeedLevel) *
+        this.moveSensitivity;
       const targetX = this.playerX + worldDx * speed * clampedMag * dt;
       const targetZ = this.playerZ + worldDz * speed * clampedMag * dt;
       const resolved = resolveCircleObstacles(
@@ -2200,6 +4374,7 @@ export class ShopSceneController {
         this.state.officeUnlocked,
         this.state.shopTier,
         this.hasClearanceStock(),
+        this.tycoon.builtPads,
       );
 
       movedDist = Math.hypot(resolved.x - this.playerX, resolved.z - this.playerZ);
@@ -2215,7 +4390,13 @@ export class ShopSceneController {
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.playerRotY += diff * expSmoothingFactor(14, dt);
       }
-      this.playerWalkCycle += movedDist * 3.6;
+      const prevStepIdx = Math.floor(this.playerWalkCycle / Math.PI);
+      this.playerWalkCycle += movedDist * 3.8;
+      const nextStepIdx = Math.floor(this.playerWalkCycle / Math.PI);
+      if (nextStepIdx > prevStepIdx && movedDist > 0.004) {
+        soundEngine.playFootstep(this.state.shopTier >= 2 || this.playerZ > 7.2);
+        this.emitDustPuff(this.playerX, this.playerZ);
+      }
     }
 
     if (this.cameraMode === 'first') {
@@ -2226,32 +4407,345 @@ export class ShopSceneController {
       this.fpHeadBob = 0;
     }
 
-    // Auto-pickup from forge output bench when walking near with empty hands
-    if (!this.playerCarrying && getTotalReadyCount(this.state) > 0) {
-      const dOut = Math.hypot(
-        this.playerX - WAYPOINTS.forgeOutputPickupSpot.x,
-        this.playerZ - WAYPOINTS.forgeOutputPickupSpot.z,
-      );
-      if (dOut <= 1.2) {
-        this.tryPickUpReadyWeapon();
+    // 1. Stepping onto an active Ground Build Pad fills its live progress bar & streams 3D gold coins into it
+    let standingOnPad: TycoonPadId | null = null;
+    for (const padId of TYCOON_PAD_ORDER) {
+      if (!isPadVisibleForPurchase(this.tycoon, padId)) continue;
+      const def = TYCOON_BUILD_PADS[padId];
+      if (
+        Math.abs(this.playerX - def.x) <= def.width * 0.56 &&
+        Math.abs(this.playerZ - def.z) <= def.depth * 0.56
+      ) {
+        standingOnPad = padId;
+        if (this.state.gold >= def.cost) {
+          if (this.activePayingPadId !== padId) {
+            this.activePayingPadId = padId;
+            this.activePayingPadProgress = 0;
+            this.padCoinSpawnTimer = 0;
+          }
+          this.activePayingPadProgress = Math.min(1, this.activePayingPadProgress + dt / 0.28);
+          this.padCoinSpawnTimer -= dt;
+          if (this.padCoinSpawnTimer <= 0) {
+            this.padCoinSpawnTimer = 0.055;
+            this.spawnFlyingGoldCoins(this.playerX, this.playerZ, 1, {
+              x: def.x,
+              y: 0.16,
+              z: def.z,
+            });
+            soundEngine.playCoinPickupRising(Math.floor(this.activePayingPadProgress * 5));
+          }
+          if (this.activePayingPadProgress >= 1) {
+            this.activePayingPadId = null;
+            this.activePayingPadProgress = 0;
+            this.padCoinSpawnTimer = 0;
+            this.triggerBuildPad(padId);
+          }
+        } else {
+          this.activePayingPadId = null;
+          this.activePayingPadProgress = 0;
+          this.padCoinSpawnTimer = 0;
+        }
+        break;
+      }
+    }
+    if (!standingOnPad) {
+      this.activePayingPadId = null;
+      this.activePayingPadProgress = 0;
+      this.padCoinSpawnTimer = 0;
+    }
+
+    // 2. Gradual auto-pickup from ANY built Factory Collection Platform into player's mixed carry stack
+    {
+      const maxCarry = getPlayerCarryCapacity(this.tycoon.playerCarryLevel);
+      let nearFactoryWeapon: TycoonWeaponId | null = null;
+      if (this.playerCarryStack.length < maxCarry) {
+        let bestDist = Infinity;
+        for (const wid of TYCOON_WEAPON_ORDER) {
+          const f = getWeaponFactoryInstance(this.tycoon, wid);
+          if (!f.built || f.readyCount <= 0) continue;
+          const colPos = this.tycoonRigs.factories[wid].collectionWorldPos;
+          const dCol = Math.hypot(this.playerX - colPos.x, this.playerZ - colPos.z);
+          if (dCol <= 1.65 && dCol < bestDist) {
+            bestDist = dCol;
+            nearFactoryWeapon = wid;
+          }
+        }
+      }
+      if (nearFactoryWeapon) {
+        this.playerFactoryPickupTimer -= dt;
+        if (this.playerFactoryPickupTimer <= 0) {
+          this.playerFactoryPickupTimer = 0.085;
+          const fInst = getWeaponFactoryInstance(this.tycoon, nearFactoryWeapon);
+          const slotIdxBeforePickup = Math.max(0, fInst.readyCount - 1);
+          const picked = pickupFromWeaponFactoryToStack(
+            this.state,
+            this.tycoon,
+            nearFactoryWeapon,
+            this.playerCarryStack,
+            Math.min(maxCarry, this.playerCarryStack.length + 1),
+          );
+          if (picked > 0) {
+            const slotWorld = this.getFactoryCollectionSlotWorldPosition(
+              slotIdxBeforePickup,
+              nearFactoryWeapon,
+            );
+            this.playerCarrying = this.playerCarryStack[0] ?? null;
+            this.setCarryStackMeshes(this.world.playerRig, this.playerCarryStack);
+            this.spawnWeaponTransferArc(
+              nearFactoryWeapon,
+              slotWorld.x,
+              slotWorld.y,
+              slotWorld.z,
+              this.playerX,
+              0.82 + this.playerCarryStack.length * 0.06,
+              this.playerZ,
+            );
+            this.triggerElasticBounce(this.tycoonRigs.factories[nearFactoryWeapon].collectionTrayGroup);
+            soundEngine.playItemPickup();
+            this.syncRackVisuals();
+            saveGameState(this.state);
+            this.emitHudSnapshot();
+          }
+        }
+      } else {
+        this.playerFactoryPickupTimer = 0;
       }
     }
 
-    // Auto-place weapon onto matching zone when walking up to it
-    if (this.playerCarrying) {
-      if (this.playerCarryingOrderId) {
-        if (
-          Math.hypot(
-            this.playerX - WAYPOINTS.orderCollectionSpot.x,
-            this.playerZ - WAYPOINTS.orderCollectionSpot.z,
-          ) <= 1.35
-        ) {
-          this.tryPlaceOrderCarriedWeapon();
+    // 3. Selective per-rack auto-deposit: standing near Rack #N deposits ONLY matching weapon #N from mixed stack
+    if (this.playerCarryStack.length > 0) {
+      let matchedRackWeapon: TycoonWeaponId | null = null;
+      for (const wid of TYCOON_WEAPON_ORDER) {
+        const cfg = WEAPON_CATALOG[wid];
+        if (!this.tycoon.builtPads[cfg.rackPadId]) continue;
+        if (!this.playerCarryStack.includes(wid)) continue;
+        const rackCap = getRackCapacityForWeapon(this.tycoon, wid);
+        if ((this.state.inventory[wid] ?? 0) >= rackCap) continue;
+
+        let nearThisRack = false;
+        if (wid === 'woodenSword') {
+          const rackPt = WAYPOINTS.rackSwordsSpot;
+          const padPt = TYCOON_BUILD_PADS.rack_wooden_sword;
+          nearThisRack =
+            Math.hypot(this.playerX - rackPt.x, this.playerZ - rackPt.z) <= 2.1 ||
+            Math.hypot(this.playerX - padPt.x, this.playerZ - padPt.z) <= 1.85;
+        } else {
+          nearThisRack =
+            Math.hypot(this.playerX - cfg.rackStandSpot.x, this.playerZ - cfg.rackStandSpot.z) <= 1.95 ||
+            Math.hypot(this.playerX - cfg.rackX, this.playerZ - cfg.rackZ) <= 1.95;
+        }
+        if (nearThisRack) {
+          matchedRackWeapon = wid;
+          break;
+        }
+      }
+
+      if (matchedRackWeapon) {
+        this.playerRackDepositTimer -= dt;
+        if (this.playerRackDepositTimer <= 0) {
+          this.playerRackDepositTimer = 0.085;
+          const targetSlotIdx = this.state.inventory[matchedRackWeapon] ?? 0;
+          if (
+            depositMatchingWeaponFromStackToRack(
+              this.state,
+              this.tycoon,
+              matchedRackWeapon,
+              this.playerCarryStack,
+            )
+          ) {
+            const slotPos = this.getRackSlotWorldPosition(matchedRackWeapon, targetSlotIdx);
+            this.playerCarrying = this.playerCarryStack[0] ?? null;
+            this.setCarryStackMeshes(this.world.playerRig, this.playerCarryStack);
+            this.spawnWeaponTransferArc(
+              matchedRackWeapon,
+              this.playerX,
+              0.85,
+              this.playerZ,
+              slotPos.x,
+              slotPos.y,
+              slotPos.z,
+            );
+            this.triggerElasticBounce(
+              matchedRackWeapon === 'woodenSword'
+                ? this.world.t1SwordRackGroup
+                : this.tycoonRigs.displayRacks[matchedRackWeapon]?.root,
+            );
+            soundEngine.playRackPlace();
+            this.syncRackVisuals();
+            saveGameState(this.state);
+            this.emitHudSnapshot();
+          }
         }
       } else {
-        const rackPt = getRackStandWaypoint(this.playerCarrying, this.state.shopTier);
-        if (Math.hypot(this.playerX - rackPt.x, this.playerZ - rackPt.z) <= 1.35) {
-          this.tryPlaceCarriedWeapon(this.playerCarrying, WEAPONS[this.playerCarrying].material);
+        this.playerRackDepositTimer = 0;
+      }
+
+      // 3B. Extra Display Shelves (Hall 1 & Hall 2) auto-deposit for matching hall weapons
+      const nearExtra1 =
+        Boolean(this.tycoon.builtPads.extra_rack_hall_1) &&
+        (Math.hypot(this.playerX - EXTRA_RACK_HALL1_STAND_SPOT.x, this.playerZ - EXTRA_RACK_HALL1_STAND_SPOT.z) <= 1.85 ||
+          Math.hypot(this.playerX - EXTRA_RACK_HALL1_POS.x, this.playerZ - EXTRA_RACK_HALL1_POS.z) <= 1.95);
+      const nearExtra2 =
+        Boolean(this.tycoon.builtPads.extra_rack_hall_2) &&
+        (Math.hypot(this.playerX - EXTRA_RACK_HALL2_STAND_SPOT.x, this.playerZ - EXTRA_RACK_HALL2_STAND_SPOT.z) <= 1.85 ||
+          Math.hypot(this.playerX - EXTRA_RACK_HALL2_POS.x, this.playerZ - EXTRA_RACK_HALL2_POS.z) <= 1.95);
+      const targetExtraHall: 1 | 2 | null = nearExtra1 ? 1 : nearExtra2 ? 2 : null;
+      if (targetExtraHall) {
+        this.playerExtraShelfTimer -= dt;
+        if (this.playerExtraShelfTimer <= 0) {
+          this.playerExtraShelfTimer = 0.095;
+          const deposited = depositOneWeaponToExtraShelf(
+            this.tycoon,
+            targetExtraHall,
+            this.playerCarryStack,
+          );
+          if (deposited) {
+            const shelfPos = targetExtraHall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
+            this.playerCarrying = this.playerCarryStack[0] ?? null;
+            this.setCarryStackMeshes(this.world.playerRig, this.playerCarryStack);
+            this.spawnWeaponTransferArc(
+              deposited,
+              this.playerX,
+              0.85,
+              this.playerZ,
+              shelfPos.x,
+              1.25,
+              shelfPos.z,
+            );
+            this.triggerElasticBounce(this.extraShelfRigs[targetExtraHall].root);
+            soundEngine.playRackPlace();
+            this.extraShelfRigs[targetExtraHall].syncFromSlot(
+              true,
+              getExtraShelfSlot(this.tycoon, targetExtraHall),
+              this.elapsed,
+            );
+            saveGameState(this.state);
+            this.emitHudSnapshot();
+          }
+        }
+      } else {
+        this.playerExtraShelfTimer = 0;
+      }
+
+      // 3C. Army Drive-Thru: Military Supply Rack auto-deposit & Direct Window Delivery to waiting Army Cart
+      if (this.tycoon.builtPads.army_drive_thru) {
+        const nearSupplyRack =
+          Math.hypot(this.playerX - ARMY_SUPPLY_RACK_STAND_SPOT.x, this.playerZ - ARMY_SUPPLY_RACK_STAND_SPOT.z) <= 1.95 ||
+          Math.hypot(this.playerX - ARMY_SUPPLY_RACK_POS.x, this.playerZ - ARMY_SUPPLY_RACK_POS.z) <= 1.95;
+        if (nearSupplyRack) {
+          this.playerArmySupplyTimer -= dt;
+          if (this.playerArmySupplyTimer <= 0) {
+            this.playerArmySupplyTimer = 0.095;
+            const deposited = depositOneWeaponToArmySupplyRack(
+              this.tycoon,
+              this.playerCarryStack,
+            );
+            if (deposited) {
+              this.playerCarrying = this.playerCarryStack[0] ?? null;
+              this.setCarryStackMeshes(this.world.playerRig, this.playerCarryStack);
+              this.spawnWeaponTransferArc(
+                deposited,
+                this.playerX,
+                0.85,
+                this.playerZ,
+                ARMY_SUPPLY_RACK_POS.x,
+                1.2,
+                ARMY_SUPPLY_RACK_POS.z,
+              );
+              soundEngine.playRackPlace();
+              this.armyDriveThruRig.syncFromState(
+                true,
+                ensureArmyDriveThruState(this.tycoon),
+                this.elapsed,
+              );
+              saveGameState(this.state);
+              this.emitHudSnapshot();
+            }
+          }
+        } else {
+          this.playerArmySupplyTimer = 0;
+        }
+
+        const nearDriveThruWindow =
+          Math.hypot(this.playerX - ARMY_CASHIER_STAND_SPOT.x, this.playerZ - ARMY_CASHIER_STAND_SPOT.z) <= 1.85 ||
+          Math.hypot(this.playerX - ARMY_COUNTER_POS.x, this.playerZ - ARMY_COUNTER_POS.z) <= 1.85;
+        if (nearDriveThruWindow) {
+          this.playerArmyDeliverTimer -= dt;
+          if (this.playerArmyDeliverTimer <= 0) {
+            this.playerArmyDeliverTimer = 0.14;
+            const outcome = deliverOneFromStackToArmyCart(
+              this.state,
+              this.tycoon,
+              this.playerCarryStack,
+            );
+            if (outcome.delivered && outcome.weaponId) {
+              this.playerCarrying = this.playerCarryStack[0] ?? null;
+              this.setCarryStackMeshes(this.world.playerRig, this.playerCarryStack);
+              this.spawnWeaponTransferArc(
+                outcome.weaponId,
+                this.playerX,
+                0.95,
+                this.playerZ,
+                ARMY_ROAD_X,
+                1.35,
+                ARMY_COUNTER_POS.z,
+              );
+              soundEngine.playRackPlace();
+              if (outcome.completedOrder) {
+                if (outcome.xpEarned > 0) {
+                  awardTycoonXp(this.tycoon, outcome.xpEarned);
+                }
+                this.armyCashPileCooldown = 0.25;
+                soundEngine.playGoldenRewardChime();
+                this.emitParticles(ARMY_COUNTER_POS.x, 1.4, ARMY_COUNTER_POS.z, 20, true);
+                this.spawnFloatingProfitSprite(
+                  ARMY_CASH_PILE_POS.x,
+                  2.1,
+                  ARMY_CASH_PILE_POS.z,
+                  outcome.payoutGold,
+                );
+              }
+              const ad = ensureArmyDriveThruState(this.tycoon);
+              this.armyDriveThruRig.syncFromState(true, ad, this.elapsed);
+              updateCashPileVisual(this.armyDriveThruRig.cashPile, ad.cashPileGold);
+              saveGameState(this.state);
+              this.emitHudSnapshot();
+            }
+          }
+        } else {
+          this.playerArmyDeliverTimer = 0;
+        }
+      }
+    }
+
+    // 4. Auto-collect 3D Cash Pile #1, Cash Pile #2 & Army Drive-Thru Cash Pile #3 when player walks near
+    if (this.cashPileSpawnCooldown > 0) {
+      this.cashPileSpawnCooldown = Math.max(0, this.cashPileSpawnCooldown - dt);
+    }
+    if (this.tycoon.cashPileGold > 0 && this.cashPileSpawnCooldown <= 0) {
+      const cp = this.tycoonRigs.cashPile.worldPos;
+      if (Math.hypot(this.playerX - cp.x, this.playerZ - cp.z) <= 1.75) {
+        this.triggerCollectCashPile(1);
+      }
+    }
+    if (this.cashPile2SpawnCooldown > 0) {
+      this.cashPile2SpawnCooldown = Math.max(0, this.cashPile2SpawnCooldown - dt);
+    }
+    if ((this.tycoon.cashPile2Gold ?? 0) > 0 && this.cashPile2SpawnCooldown <= 0) {
+      const cp2 = this.tycoonRigs.cashPile2.worldPos;
+      if (Math.hypot(this.playerX - cp2.x, this.playerZ - cp2.z) <= 1.75) {
+        this.triggerCollectCashPile(2);
+      }
+    }
+    if (this.armyCashPileCooldown > 0) {
+      this.armyCashPileCooldown = Math.max(0, this.armyCashPileCooldown - dt);
+    }
+    if (this.tycoon.builtPads.army_drive_thru && this.armyCashPileCooldown <= 0) {
+      const ad = ensureArmyDriveThruState(this.tycoon);
+      if (ad.cashPileGold > 0) {
+        const cp3 = this.armyDriveThruRig.cashPile.worldPos;
+        if (Math.hypot(this.playerX - cp3.x, this.playerZ - cp3.z) <= 1.75) {
+          this.triggerCollectCashPile(3);
         }
       }
     }
@@ -2264,17 +4758,42 @@ export class ShopSceneController {
       this.playerWorkSwing = Math.max(0, this.playerWorkSwing - dt);
     }
 
-    if (movedDist > 0.002) {
+    const playerMoving = movedDist > 0.002;
+    const playerGlbClip =
+      this.playerWorkSwing > 0 ? 'attack' : playerMoving ? 'walk' : 'idle';
+    const playerHandledByGlb = updateCharacterGlbAnimation(
+      rig,
+      dt,
+      playerMoving,
+      this.moveSensitivity,
+      playerGlbClip,
+    );
+
+    const leanAlpha = expSmoothingFactor(14, dt);
+    if (playerMoving) {
       const swing = Math.sin(this.playerWalkCycle) * 0.48;
-      rig.leftLeg.rotation.x = swing;
-      rig.rightLeg.rotation.x = -swing;
-      rig.leftArm.rotation.x = this.playerCarrying ? -0.6 : -swing * 0.55;
-      rig.rightArm.rotation.x = this.playerCarrying ? -0.6 : swing * 0.55;
-      rig.body.position.y = 0.36 + Math.abs(Math.cos(this.playerWalkCycle)) * 0.05;
+      if (!playerHandledByGlb) {
+        rig.leftLeg.rotation.x = swing;
+        rig.rightLeg.rotation.x = -swing;
+        rig.leftArm.rotation.x = this.playerCarrying ? -0.6 : -swing * 0.55;
+      }
+      rig.rightArm.rotation.x = this.playerCarrying
+        ? -0.6
+        : playerHandledByGlb
+          ? 0
+          : swing * 0.55;
+      rig.body.position.y = playerHandledByGlb
+        ? 0.36
+        : 0.36 + Math.abs(Math.cos(this.playerWalkCycle)) * 0.05;
+      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.09, leanAlpha);
+      rig.carryMount.rotation.z = Math.sin(this.playerWalkCycle) * (this.playerCarrying ? 0.085 : 0);
+      rig.carryMount.rotation.x = Math.cos(this.playerWalkCycle * 2) * (this.playerCarrying ? 0.04 : 0);
     } else {
-      rig.leftLeg.rotation.x = 0;
-      rig.rightLeg.rotation.x = 0;
-      rig.leftArm.rotation.x = this.playerCarrying ? -0.6 : 0;
+      if (!playerHandledByGlb) {
+        rig.leftLeg.rotation.x = 0;
+        rig.rightLeg.rotation.x = 0;
+        rig.leftArm.rotation.x = this.playerCarrying ? -0.6 : 0;
+      }
       rig.rightArm.rotation.x =
         this.playerWorkSwing > 0
           ? -0.9 * Math.sin((this.playerWorkSwing / 0.25) * Math.PI)
@@ -2282,13 +4801,22 @@ export class ShopSceneController {
             ? -0.6
             : 0;
       rig.body.position.y = 0.36;
+      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0, leanAlpha);
+      rig.carryMount.rotation.z = THREE.MathUtils.lerp(rig.carryMount.rotation.z, 0, leanAlpha);
+      rig.carryMount.rotation.x = THREE.MathUtils.lerp(rig.carryMount.rotation.x, 0, leanAlpha);
     }
 
+    this.updateWeaponTransferArcs(dt);
     this.refreshNearbyZone();
   }
 
   private refreshNearbyZone() {
-    const front = this.getFrontCheckoutCustomer();
+    const front1 = this.getFrontCheckoutCustomer(1);
+    const front2 = this.getFrontCheckoutCustomer(2);
+    const totalFactoryReady = TYCOON_WEAPON_ORDER.reduce((sum, wid) => {
+      const f = getWeaponFactoryInstance(this.tycoon, wid);
+      return sum + (f.built ? f.readyCount : 0);
+    }, 0);
     const next = detectNearbyZone({
       playerX: this.playerX,
       playerZ: this.playerZ,
@@ -2297,8 +4825,8 @@ export class ShopSceneController {
       officeUnlockCost: OFFICE_UNLOCK_COST,
       playerCarrying: this.playerCarrying,
       playerCarryingOrderId: this.playerCarryingOrderId,
-      hasWaitingCustomer: Boolean(front),
-      totalReadyCount: getTotalReadyCount(this.state),
+      hasWaitingCustomer: Boolean(front1 || front2),
+      totalReadyCount: totalFactoryReady,
       canAffordOffice: this.state.gold >= OFFICE_UNLOCK_COST,
       blacksmithsUnlocked: [
         this.state.blacksmiths[0].unlocked,
@@ -2307,6 +4835,10 @@ export class ShopSceneController {
       ],
       blacksmithUnlockCosts: BLACKSMITH_UNLOCK_COSTS,
       gold: this.state.gold,
+      tycoonMode: true,
+      factoryBuilt: TYCOON_WEAPON_ORDER.some((w) => getWeaponFactoryInstance(this.tycoon, w).built),
+      factoryCollectionSpot: this.tycoonRigs.woodenSwordFactory.collectionWorldPos,
+      builtPads: this.tycoon.builtPads,
       specialCustomerWaiting: this.incomingSpecialOffer
         ? {
             x: WAYPOINTS.specialCustomerWaitSpot.x,
@@ -2317,70 +4849,86 @@ export class ShopSceneController {
     });
     this.nearbyZone = next;
 
-    const ring = this.world.interactionRing;
-    if (!next) {
-      ring.visible = false;
+    // Section 9: Do not draw any circular ring on the ground
+    this.world.interactionRing.visible = false;
+  }
+
+  private getFreeQueueSlot(checkoutId: 1 | 2 = 1): number {
+    const list = this.customers
+      .filter((c) => (c.agent.assignedCheckout ?? 1) === checkoutId)
+      .map((c) => c.agent);
+    if (checkoutId === 2) {
+      const taken = new Set(
+        list
+          .filter(
+            (a) =>
+              a.phase === 'walking_to_checkout' ||
+              a.phase === 'waiting_checkout' ||
+              a.phase === 'paying' ||
+              a.phase === 'waiting_golden_decision',
+          )
+          .map((a) => a.queueSlot),
+      );
+      for (let i = 0; i < CASHIER_2_QUEUE_SLOTS.length; i++) {
+        if (!taken.has(i)) return i;
+      }
+      return CASHIER_2_QUEUE_SLOTS.length - 1;
+    }
+    return selectFreeQueueSlot(list);
+  }
+
+  private packCustomerQueue(checkoutId: 1 | 2 = 1) {
+    const list = this.customers
+      .filter((c) => (c.agent.assignedCheckout ?? 1) === checkoutId)
+      .map((c) => c.agent);
+    if (checkoutId === 2) {
+      const queued = list
+        .filter(
+          (a) =>
+            !a.despawned &&
+            (a.phase === 'waiting_checkout' ||
+              a.phase === 'paying' ||
+              a.phase === 'waiting_golden_decision'),
+        )
+        .sort((a, b) => {
+          const aActive = a.phase === 'paying' || a.phase === 'waiting_golden_decision' ? 0 : 1;
+          const bActive = b.phase === 'paying' || b.phase === 'waiting_golden_decision' ? 0 : 1;
+          if (aActive !== bActive) return aActive - bActive;
+          return a.queueSlot - b.queueSlot;
+        });
+      for (let idx = 0; idx < queued.length; idx++) {
+        const agent = queued[idx];
+        const desiredSlot = Math.min(idx, CASHIER_2_QUEUE_SLOTS.length - 1);
+        if (agent.queueSlot !== desiredSlot) {
+          agent.queueSlot = desiredSlot;
+          if (agent.phase === 'waiting_checkout') {
+            agent.waypoints = [{ ...getCheckoutQueueSlot(2, desiredSlot) }];
+          }
+        }
+      }
       return;
     }
-    ring.visible = true;
-    const pulse = 1 + Math.sin(this.elapsed * 5.2) * 0.08;
-    ring.scale.set(pulse, pulse, 1);
-    switch (next.zone) {
-      case 'checkout':
-        ring.position.set(this.playerX < 4.85 ? 3.45 : 6.15, 0.044, 4.0);
-        break;
-      case 'smith_0':
-        ring.position.set(SMITH_BAY_POSITIONS[0].standSpot.x, 0.044, SMITH_BAY_POSITIONS[0].standSpot.z);
-        break;
-      case 'smith_1':
-        ring.position.set(SMITH_BAY_POSITIONS[1].standSpot.x, 0.044, SMITH_BAY_POSITIONS[1].standSpot.z);
-        break;
-      case 'smith_2':
-        ring.position.set(SMITH_BAY_POSITIONS[2].standSpot.x, 0.044, SMITH_BAY_POSITIONS[2].standSpot.z);
-        break;
-      case 'forge_pickup':
-        ring.position.set(WAYPOINTS.forgeOutputPickupSpot.x, 0.044, WAYPOINTS.forgeOutputPickupSpot.z);
-        break;
-      case 'rack_swords':
-        ring.position.set(WAYPOINTS.rackSwordsSpot.x, 0.044, WAYPOINTS.rackSwordsSpot.z);
-        break;
-      case 'rack_daggers':
-        ring.position.set(WAYPOINTS.rackDaggersSpot.x, 0.044, WAYPOINTS.rackDaggersSpot.z);
-        break;
-      case 'rack_heavy':
-        ring.position.set(WAYPOINTS.rackHeavySpot.x, 0.044, WAYPOINTS.rackHeavySpot.z);
-        break;
-      case 'rack_wood_clearance':
-        ring.position.set(WAYPOINTS.rackWoodClearanceSpot.x, 0.044, WAYPOINTS.rackWoodClearanceSpot.z);
-        break;
-      case 'office_door':
-        ring.position.set(WAYPOINTS.officeDoorSpot.x, 0.044, WAYPOINTS.officeDoorSpot.z);
-        break;
-      case 'office_desk':
-        ring.position.set(WAYPOINTS.officeDeskSpot.x, 0.044, WAYPOINTS.officeDeskSpot.z);
-        break;
-      case 'order_board':
-        ring.position.set(WAYPOINTS.orderBoardSpot.x, 0.044, WAYPOINTS.orderBoardSpot.z);
-        break;
-      case 'order_collection':
-        ring.position.set(WAYPOINTS.orderCollectionSpot.x, 0.044, WAYPOINTS.orderCollectionSpot.z);
-        break;
-      case 'special_customer':
-        ring.position.set(WAYPOINTS.specialCustomerWaitSpot.x, 0.044, WAYPOINTS.specialCustomerWaitSpot.z);
-        break;
-    }
-  }
-
-  private getFreeQueueSlot(): number {
-    return selectFreeQueueSlot(this.customers.map((c) => c.agent));
-  }
-
-  private packCustomerQueue() {
-    repackCheckoutQueue(this.customers.map((c) => c.agent));
+    repackCheckoutQueue(list);
   }
 
   private spawnCustomer(forceGolden = false): boolean {
-    const totalStock = getTotalDisplayedStock(this.state);
+    const builtLines = getBuiltWeaponLines(this.tycoon);
+    if (builtLines.length === 0 || !this.tycoon.builtPads.checkout_counter) {
+      return false;
+    }
+    const shelves = ensureExtraDisplayShelvesState(this.tycoon);
+    const extra1Stock = this.tycoon.builtPads.extra_rack_hall_1 ? shelves.hall1.stock : [];
+    const extra2Stock = this.tycoon.builtPads.extra_rack_hall_2 ? shelves.hall2.stock : [];
+    const extraCountOf = (w: TycoonWeaponId) =>
+      extra1Stock.filter((x) => x === w).length + extra2Stock.filter((x) => x === w).length;
+
+    const stockedLines = builtLines.filter(
+      (w) => (this.state.inventory[w] ?? 0) + extraCountOf(w) > 0,
+    );
+    const totalStock = stockedLines.reduce(
+      (sum, w) => sum + (this.state.inventory[w] ?? 0) + extraCountOf(w),
+      0,
+    );
     if (totalStock <= 0) return false;
 
     const hasActiveGolden = this.customers.some(
@@ -2391,10 +4939,37 @@ export class ShopSceneController {
     const kind: CustomerKind = isGolden ? 'golden' : 'regular';
 
     const profileRoll = rollCustomerBuyerProfile(kind, totalStock);
-    const targetWeapon =
-      pickWeaponForCustomerProfile(this.state, profileRoll.buyerProfile) ??
-      pickAvailableWeaponForCustomer(this.state);
-    if (!targetWeapon) return false;
+    let targetWeapon: TycoonWeaponId = stockedLines[0];
+    if (isGolden) {
+      const highestBuilt = getHighestTierBuiltWeapon(this.tycoon);
+      targetWeapon =
+        (this.state.inventory[highestBuilt] ?? 0) + extraCountOf(highestBuilt) > 0
+          ? highestBuilt
+          : stockedLines[stockedLines.length - 1];
+    } else {
+      // Weight slightly toward newer higher-tier stocked weapons so unlocked lines shine
+      const weights = stockedLines.map((w) => 1 + WEAPON_CATALOG[w].index * 0.45);
+      const totalW = weights.reduce((a, b) => a + b, 0);
+      let pick = Math.random() * totalW;
+      for (let idx = 0; idx < stockedLines.length; idx++) {
+        pick -= weights[idx];
+        if (pick <= 0) {
+          targetWeapon = stockedLines[idx];
+          break;
+        }
+      }
+    }
+
+    // Check if the customer should visit an Extra Display Shelf for this weapon
+    let targetExtraShelfHall: 1 | 2 | undefined;
+    const onRegular = (this.state.inventory[targetWeapon] ?? 0) > 0;
+    const onExtra1 = extra1Stock.includes(targetWeapon);
+    const onExtra2 = extra2Stock.includes(targetWeapon);
+    if (onExtra1 && (!onRegular || Math.random() < 0.42)) {
+      targetExtraShelfHall = 1;
+    } else if (onExtra2 && (!onRegular || Math.random() < 0.42)) {
+      targetExtraShelfHall = 2;
+    }
 
     recordCustomerKindSpawned(this.state, kind);
 
@@ -2411,8 +4986,18 @@ export class ShopSceneController {
       this.state.shopTier,
       this.customers.map((c) => c.agent),
     );
-    const path = buildEnterAndBrowsePath(side, targetWeapon, this.state.shopTier, rackSlotIndex);
-    const variant = Math.floor(Math.random() * 12);
+    const path = buildTycoonEnterAndBrowsePath(side, targetWeapon, rackSlotIndex);
+    if (targetExtraShelfHall) {
+      const extraStand =
+        targetExtraShelfHall === 1 ? EXTRA_RACK_HALL1_STAND_SPOT : EXTRA_RACK_HALL2_STAND_SPOT;
+      const offsetX = (Math.random() - 0.5) * 0.9;
+      path.pop();
+      path.push({ x: extraStand.x + offsetX, z: extraStand.z });
+    }
+    const variant = isGolden
+      ? 0
+      : (this.regularSpawnCounter++ + Math.floor(Math.random() * 2)) %
+        REGULAR_CUSTOMER_GLB_POOL.length;
     const rig = isGolden
       ? createGoldenCustomerCharacter(this.materials)
       : createCustomerCharacter(variant, this.materials);
@@ -2441,8 +5026,10 @@ export class ShopSceneController {
       walkSpeedMultiplier: profileRoll.walkSpeedMultiplier,
       desiredQuantity: profileRoll.desiredQuantity,
       browsedRacksCount: 0,
-      maxBrowseRacks: profileRoll.maxBrowseRacks,
+      maxBrowseRacks: 1,
       rackSlotIndex,
+      targetExtraShelfHall,
+      assignedCheckout: 1,
       paymentCompleted: false,
       leftEmptyHanded: false,
       queueWaitTimer: 0,
@@ -2527,11 +5114,13 @@ export class ShopSceneController {
     }
     for (let idx = 0; idx < weapons.length; idx++) {
       const wId = weapons[idx];
-      const tier = getWeaponVisualTier(this.state.productLevels[wId] ?? 1);
-      const mesh = createWeaponMeshById(wId, this.materials, tier);
-      if (idx > 0) {
-        mesh.position.set(-0.18 * idx, 0.04 * idx, -0.08 * idx);
-        mesh.rotation.z += 0.22 * idx;
+      const mesh = this.createGripPivotedWeapon(wId);
+      if (idx === 0) {
+        mesh.position.set(0, 0, 0);
+        mesh.rotation.set(0.28, 0.12, -0.14);
+      } else {
+        mesh.position.set(0.02, idx * 0.085, 0.06);
+        mesh.rotation.set(Math.PI / 2, 0, Math.PI / 2);
       }
       rig.carryMount.add(mesh);
     }
@@ -2555,34 +5144,70 @@ export class ShopSceneController {
       pickedList.length,
     );
 
-    const allAgents = this.customers.map((c) => c.agent);
-    if (isCheckoutQueueFull(allAgents) && (agent.queueWaitTimer ?? 0) < 2.2) {
-      // Wait briefly near rack browsing spot while checkout queue clears a slot
+    const cashier2Built = Boolean(this.tycoon.builtPads.checkout_counter_2);
+    const activeQ1 = this.customers.filter(
+      (c) =>
+        !c.agent.despawned &&
+        (c.agent.assignedCheckout ?? 1) === 1 &&
+        (c.agent.phase === 'walking_to_checkout' ||
+          c.agent.phase === 'waiting_checkout' ||
+          c.agent.phase === 'paying' ||
+          c.agent.phase === 'waiting_golden_decision'),
+    );
+    const activeQ2 = this.customers.filter(
+      (c) =>
+        !c.agent.despawned &&
+        c.agent.assignedCheckout === 2 &&
+        (c.agent.phase === 'walking_to_checkout' ||
+          c.agent.phase === 'waiting_checkout' ||
+          c.agent.phase === 'paying' ||
+          c.agent.phase === 'waiting_golden_decision'),
+    );
+
+    const chosenCheckout = selectBestCheckoutCounter(
+      agent.x,
+      agent.z,
+      cashier2Built,
+      activeQ1.length,
+      activeQ2.length,
+    );
+    const chosenFull =
+      chosenCheckout === 2
+        ? activeQ2.length >= CASHIER_2_QUEUE_SLOTS.length
+        : activeQ1.length >= CHECKOUT_QUEUE_SLOTS.length;
+
+    if (chosenFull && (agent.queueWaitTimer ?? 0) < 2.2) {
       agent.queueWaitTimer = (agent.queueWaitTimer ?? 0) + 0.45;
       agent.phaseTimer = Math.max(0, agent.phaseDuration - 0.35);
       return;
     }
 
-    const slotIdx = this.getFreeQueueSlot();
+    agent.assignedCheckout = chosenCheckout;
+    const slotIdx = this.getFreeQueueSlot(chosenCheckout);
     agent.queueSlot = slotIdx;
     agent.phase = 'walking_to_checkout';
-    agent.waypoints = buildBrowseToCheckoutPath(
-      agent.targetWeapon ?? primaryWeapon,
-      slotIdx,
-      this.state.shopTier,
-    );
+    agent.waypoints = buildTycoonBrowseToCheckoutPath(agent.x, agent.z, chosenCheckout, slotIdx);
   }
 
   private updateCustomers(dt: number) {
     const t = STRINGS[this.state.language];
-    const maxCust = getMaxConcurrentCustomers(this.state);
+    const builtLines = getBuiltWeaponLines(this.tycoon);
+    const maxCust = getMaxConcurrentCustomers(this.state) + (this.tycoon.builtPads.hall_2_expansion ? 4 : 0);
     const spawnInterval = getCustomerSpawnInterval(this.state);
 
-    if (this.state.shopOpen && this.doorOpenAmount >= 0.99) {
+    const canReceiveCustomers =
+      builtLines.length > 0 && Boolean(this.tycoon?.builtPads.checkout_counter);
+
+    if (this.state.shopOpen && this.doorOpenAmount >= 0.99 && canReceiveCustomers) {
       this.spawnTimer += dt;
       const regularCount = this.customers.filter((c) => c.agent.kind !== 'special').length;
       if (this.spawnTimer >= spawnInterval && regularCount < maxCust) {
-        const hasStock = getTotalDisplayedStock(this.state) > 0;
+        const shelves = ensureExtraDisplayShelvesState(this.tycoon);
+        const hasExtraStock =
+          (Boolean(this.tycoon.builtPads.extra_rack_hall_1) && shelves.hall1.stock.length > 0) ||
+          (Boolean(this.tycoon.builtPads.extra_rack_hall_2) && shelves.hall2.stock.length > 0);
+        const hasStock =
+          hasExtraStock || builtLines.some((w) => (this.state.inventory[w] ?? 0) > 0);
         if (hasStock) {
           this.spawnTimer = 0;
           this.spawnCustomer();
@@ -2590,28 +5215,21 @@ export class ShopSceneController {
           this.spawnTimer = spawnInterval * 0.7;
         }
       }
-
-      // Periodically invite a walk-in Special Customer if none is currently visiting
-      const hasVisitor = this.customers.some((c) => c.agent.kind === 'special' && !c.agent.despawned);
-      if (!hasVisitor) {
-        this.specialSpawnTimer -= dt;
-        if (this.specialSpawnTimer <= 0) {
-          this.specialSpawnTimer = 26 + Math.random() * 14;
-          this.spawnSpecialCustomer();
-        }
-      }
     } else {
       this.spawnTimer = 0;
     }
 
-    const baseWalkSpeed = 3.25;
+    const baseWalkSpeed = 2.45;
     const cashierHired = this.state.staff.cashier.hired;
-    const playerNearCheckout = this.isPlayerAtCheckout();
-    const playerNearCheckoutHysteresis = isPointNearCheckoutCounter(
+    const playerNearCheckout1 = isPointNearCheckoutCounter(this.playerX, this.playerZ);
+    const playerNearCheckout1Hysteresis = isPointNearCheckoutCounter(
       this.playerX,
       this.playerZ,
       CHECKOUT_PAYING_HYSTERESIS_RADIUS,
     );
+    const playerNearCheckout2 =
+      Boolean(this.tycoon.builtPads.checkout_counter_2) &&
+      isPointNearCheckout2Counter(this.playerX, this.playerZ);
 
     for (let i = this.customers.length - 1; i >= 0; i--) {
       const entity = this.customers[i];
@@ -2664,7 +5282,7 @@ export class ShopSceneController {
         if ((!this.state.shopOpen || this.doorOpenAmount < 0.95) && agent.z > 7.1) {
           rig.badgePlane.visible = false;
           agent.phase = 'leaving';
-          agent.waypoints = buildLeaveShopPath('south');
+          agent.waypoints = buildTycoonLeaveShopPath(agent.x, 'south');
         } else {
           isMoving = true;
           const arrived = advanceAgentAlongPath(agent, agentWalkSpeed, dt);
@@ -2673,8 +5291,12 @@ export class ShopSceneController {
             agent.phaseTimer = 0;
             agent.browsedRacksCount = (agent.browsedRacksCount ?? 0) + 1;
             const desired = agent.targetWeapon;
-            if (desired) {
-              const look = getRackLookTarget(desired, this.state.shopTier);
+            if (agent.targetExtraShelfHall) {
+              const look =
+                agent.targetExtraShelfHall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
+              agent.rotY = Math.atan2(look.x - agent.x, look.z - agent.z);
+            } else if (desired) {
+              const look = getTycoonRackLookTarget(desired);
               agent.rotY = Math.atan2(look.x - agent.x, look.z - agent.z);
             }
           }
@@ -2682,97 +5304,97 @@ export class ShopSceneController {
       } else if (agent.phase === 'browsing') {
         agent.phaseTimer += dt;
 
-        // If already holding items and waiting briefly for a checkout queue slot
         if (agent.carryingWeapon) {
           if (agent.phaseTimer >= agent.phaseDuration) {
             this.transitionCustomerToCheckoutOrWait(agent, rig);
           }
         } else {
-          // Subtle rack inspection scan angle while browsing
           const desired = agent.targetWeapon;
-          if (desired) {
-            const look = getRackLookTarget(desired, this.state.shopTier);
+          if (agent.targetExtraShelfHall) {
+            const look =
+              agent.targetExtraShelfHall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
+            const baseYaw = Math.atan2(look.x - agent.x, look.z - agent.z);
+            agent.rotY = baseYaw + Math.sin(agent.phaseTimer * 3.6) * 0.16;
+          } else if (desired) {
+            const look = getTycoonRackLookTarget(desired);
             const baseYaw = Math.atan2(look.x - agent.x, look.z - agent.z);
             agent.rotY = baseYaw + Math.sin(agent.phaseTimer * 3.6) * 0.16;
           }
 
           if (agent.phaseTimer >= agent.phaseDuration) {
-            const browsedSoFar = agent.browsedRacksCount ?? 1;
-            const maxRacks = agent.maxBrowseRacks ?? 1;
-
-            // Browser archetype compares a second rack if another category has stock
-            if (
-              agent.buyerProfile === 'browser' &&
-              browsedSoFar < maxRacks &&
-              desired &&
-              getTotalDisplayedStock(this.state) > 1
-            ) {
-              const currentCat = getRackCategoryForWeapon(desired);
-              const secondChoice = pickWeaponForCustomerProfile(this.state, 'browser', {
-                excludeCategories: [currentCat],
-              });
-              if (secondChoice) {
-                const nextSlot = selectFreeRackBrowseSlot(
-                  secondChoice,
-                  this.state.shopTier,
-                  this.customers.map((c) => c.agent),
-                  agent.id,
-                );
-                agent.rackSlotIndex = nextSlot;
-                agent.waypoints = buildRackToRackPath(
-                  desired,
-                  secondChoice,
-                  this.state.shopTier,
-                  nextSlot,
-                );
-                agent.targetWeapon = secondChoice;
-                agent.phase = 'walking_to_rack';
-                agent.phaseTimer = 0;
-                drawCustomerBadge(
-                  rig.badgeCanvas,
-                  rig.badgeTexture,
-                  agent.kind === 'golden' ? 'golden' : 'want',
-                  secondChoice,
-                  agent.desiredQuantity ?? 1,
-                );
-                continue;
-              }
-            }
-
-            // Attempt to reserve 1 or 2 weapons from rack stock according to customer profile
+            // Attempt to reserve 1 or 2 weapons from the target Extra Shelf or regular display rack
             const pickedWeapons: WeaponId[] = [];
-            let firstPick = agent.targetWeapon;
-            if (!firstPick || !reserveWeaponFromRack(this.state, firstPick)) {
-              firstPick = pickWeaponForCustomerProfile(
-                this.state,
-                agent.buyerProfile ?? 'direct',
+            let pickedFromExtraHall: 1 | 2 | null = null;
+            const wantQty = agent.kind === 'golden' ? 1 : (agent.desiredQuantity ?? 1);
+
+            if (agent.targetExtraShelfHall) {
+              const pref =
+                agent.targetWeapon && isTycoonWeaponId(agent.targetWeapon)
+                  ? agent.targetWeapon
+                  : undefined;
+              const firstExtra = takeWeaponFromExtraShelf(
+                this.tycoon,
+                agent.targetExtraShelfHall,
+                pref,
               );
-              if (firstPick && !reserveWeaponFromRack(this.state, firstPick)) {
-                firstPick = null;
+              if (firstExtra) {
+                pickedFromExtraHall = agent.targetExtraShelfHall;
+                pickedWeapons.push(firstExtra);
+                if (wantQty > 1) {
+                  const secondExtra = takeWeaponFromExtraShelf(
+                    this.tycoon,
+                    agent.targetExtraShelfHall,
+                    firstExtra,
+                  );
+                  if (secondExtra) pickedWeapons.push(secondExtra);
+                }
               }
             }
-            if (firstPick) {
-              pickedWeapons.push(firstPick);
-              const wantQty = agent.kind === 'golden' ? 1 : (agent.desiredQuantity ?? 1);
-              if (wantQty > 1) {
-                let secondPick: WeaponId | null = firstPick;
-                if (!secondPick || !reserveWeaponFromRack(this.state, secondPick)) {
-                  secondPick = pickWeaponForCustomerProfile(
-                    this.state,
-                    agent.buyerProfile ?? 'bulk',
-                  );
-                  if (secondPick && !reserveWeaponFromRack(this.state, secondPick)) {
-                    secondPick = null;
-                  }
-                }
-                if (secondPick) {
-                  pickedWeapons.push(secondPick);
+
+            if (pickedWeapons.length === 0) {
+              let firstPick: WeaponId | null = agent.targetWeapon;
+              if (!firstPick || !reserveWeaponFromRack(this.state, firstPick)) {
+                const fallback = builtLines.find((w) => (this.state.inventory[w] ?? 0) > 0) ?? null;
+                firstPick =
+                  fallback && reserveWeaponFromRack(this.state, fallback) ? fallback : null;
+              }
+              if (firstPick) {
+                pickedWeapons.push(firstPick);
+                if (wantQty > 1 && reserveWeaponFromRack(this.state, firstPick)) {
+                  pickedWeapons.push(firstPick);
                 }
               }
             }
 
             if (pickedWeapons.length > 0) {
-              agent.carryingWeapon = pickedWeapons[0];
+              const mainW = pickedWeapons[0];
+              const originPos = pickedFromExtraHall
+                ? {
+                    x: (pickedFromExtraHall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS).x,
+                    y: 1.25,
+                    z: (pickedFromExtraHall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS).z,
+                  }
+                : this.getRackSlotWorldPosition(
+                    mainW,
+                    Math.max(0, this.state.inventory[mainW] ?? 0),
+                  );
+              this.spawnWeaponTransferArc(
+                mainW,
+                originPos.x,
+                originPos.y,
+                originPos.z,
+                agent.x,
+                0.85,
+                agent.z,
+              );
+              if (pickedFromExtraHall) {
+                this.extraShelfRigs[pickedFromExtraHall].syncFromSlot(
+                  true,
+                  getExtraShelfSlot(this.tycoon, pickedFromExtraHall),
+                  this.elapsed,
+                );
+              }
+              agent.carryingWeapon = mainW;
               agent.carryingWeapons = pickedWeapons;
               this.attachCustomerCarriedWeapons(rig, pickedWeapons);
               soundEngine.playItemPickup();
@@ -2781,13 +5403,15 @@ export class ShopSceneController {
               saveGameState(this.state);
               this.emitHudSnapshot();
             } else {
-              // No stock available on racks: customer leaves empty-handed
               agent.leftEmptyHanded = true;
               recordCustomerLeftWithoutBuying(this.state);
               drawCustomerBadge(rig.badgeCanvas, rig.badgeTexture, 'empty_handed', null);
               soundEngine.playCustomerLeaveEmpty();
               agent.phase = 'leaving';
-              agent.waypoints = buildLeaveShopPath(Math.random() > 0.5 ? 'left' : 'right');
+              agent.waypoints = buildTycoonLeaveShopPath(
+                agent.x,
+                Math.random() > 0.5 ? 'left' : 'right',
+              );
               saveGameState(this.state);
               this.emitHudSnapshot();
             }
@@ -2799,10 +5423,11 @@ export class ShopSceneController {
         if (arrived) {
           agent.phase = 'waiting_checkout';
           agent.rotY = Math.PI / 2;
-          this.packCustomerQueue();
+          this.packCustomerQueue(agent.assignedCheckout ?? 1);
           this.emitHudSnapshot();
         }
       } else if (agent.phase === 'waiting_checkout') {
+        const cid: 1 | 2 = agent.assignedCheckout ?? 1;
         if (agent.waypoints.length > 0) {
           isMoving = true;
           const arrived = advanceAgentAlongPath(agent, agentWalkSpeed, dt);
@@ -2810,21 +5435,47 @@ export class ShopSceneController {
             agent.rotY = Math.PI / 2;
           }
         }
-        const frontEntity = this.getFrontCheckoutCustomer();
-        const isFrontWaiting = frontEntity?.agent.id === agent.id && isAgentReadyAtFrontCheckout(agent);
-        if (isFrontWaiting) {
-          if (agent.kind === 'golden' && (cashierHired || playerNearCheckout)) {
+        const frontEntity = this.getFrontCheckoutCustomer(cid);
+        const frontSlot = getCheckoutQueueSlot(cid, 0);
+        const readyAtFront =
+          frontEntity?.agent.id === agent.id &&
+          (agent.waypoints.length === 0 ||
+            Math.hypot(agent.x - frontSlot.x, agent.z - frontSlot.z) <= 1.65);
+
+        const playerNearThis = cid === 2 ? playerNearCheckout2 : playerNearCheckout1;
+        if (readyAtFront) {
+          const cashierSpeedMult = cashierHired
+            ? getEmployeeDualStats(1, this.tycoon.employees[1]).speed
+            : 1;
+          if (agent.kind === 'golden' && (cashierHired || playerNearThis)) {
             this.activateGoldenOfferForCustomer(entity);
-          } else if (agent.kind !== 'golden' && cashierHired) {
+            if (cashierHired) {
+              agent.phaseTimer = 0;
+              agent.phaseDuration = Math.max(
+                0.35,
+                getEffectiveCheckoutDuration(this.state, true) / cashierSpeedMult,
+              );
+            }
+          } else if (agent.kind !== 'golden' && (cashierHired || playerNearThis)) {
             agent.phase = 'paying';
             agent.phaseTimer = 0;
-            agent.phaseDuration = getEffectiveCheckoutDuration(this.state, true);
+            agent.phaseDuration = Math.max(
+              0.35,
+              getEffectiveCheckoutDuration(this.state, cashierHired) / cashierSpeedMult,
+            );
             agent.rotY = Math.PI / 2;
           }
         }
       } else if (agent.phase === 'waiting_golden_decision') {
         agent.rotY = Math.PI / 2;
+        if (cashierHired && agent.goldenTxId) {
+          agent.phaseTimer += dt;
+          if (agent.phaseTimer >= Math.max(0.85, agent.phaseDuration)) {
+            this.resolveGoldenCheckout(agent.goldenTxId, 'golden_10x');
+          }
+        }
       } else if (agent.phase === 'paying') {
+        const cid: 1 | 2 = agent.assignedCheckout ?? 1;
         if (agent.waypoints.length > 0) {
           isMoving = true;
           const arrived = advanceAgentAlongPath(agent, agentWalkSpeed, dt);
@@ -2832,7 +5483,8 @@ export class ShopSceneController {
             agent.rotY = Math.PI / 2;
           }
         }
-        if (!cashierHired && !playerNearCheckoutHysteresis) {
+        const playerNearThisHyst = cid === 2 ? playerNearCheckout2 : playerNearCheckout1Hysteresis;
+        if (!cashierHired && !playerNearThisHyst) {
           agent.phase = 'waiting_checkout';
           agent.phaseTimer = 0;
         } else {
@@ -2840,16 +5492,46 @@ export class ShopSceneController {
           if (agent.phaseTimer >= agent.phaseDuration) {
             const sale = completeCheckoutSaleForAgent(this.state, agent);
             if (sale) {
+              // Compute true Tycoon 6-weapon sell revenue & XP
+              const tycoonEarned = sale.soldWeapons.reduce(
+                (sum, w) => sum + getTycoonWeaponSellPrice(w, this.state),
+                0,
+              );
+              const revenueDelta = tycoonEarned - sale.earned;
+              if (revenueDelta !== 0) {
+                this.state.totalRevenue = Math.max(0, this.state.totalRevenue + revenueDelta);
+                this.state.totalProfit = Math.max(0, this.state.totalProfit + revenueDelta);
+                this.state.regularSalesRevenue = Math.max(
+                  0,
+                  (this.state.regularSalesRevenue ?? 0) + revenueDelta,
+                );
+              }
+              awardTycoonXp(this.tycoon, getTycoonWeaponSaleXp(sale.soldWeapon));
+
+              // Revert direct gold deposit and stack proceeds on Cashier #1 or Cashier #2 Cash Pile
+              this.state.gold = Math.max(0, this.state.gold - sale.earned);
+              if (cid === 2) {
+                this.tycoon.cashPile2Gold = (this.tycoon.cashPile2Gold ?? 0) + tycoonEarned;
+                this.cashPile2SpawnCooldown = 0.42;
+                updateCashPileVisual(this.tycoonRigs.cashPile2, this.tycoon.cashPile2Gold);
+              } else {
+                this.tycoon.cashPileGold += tycoonEarned;
+                this.cashPileSpawnCooldown = 0.42;
+                updateCashPileVisual(this.tycoonRigs.cashPile, this.tycoon.cashPileGold);
+              }
+
               const firstWeaponName = t.weapons[sale.soldWeapon].name;
               const itemSummary =
                 sale.soldWeapons.length > 1
                   ? `${firstWeaponName} ×${sale.soldWeapons.length}`
                   : firstWeaponName;
-              const msg = t.soldToast(itemSummary, sale.earned);
+              const msg = t.soldToast(itemSummary, tycoonEarned);
               this.lastEventText = msg;
-              this.callbacks.onToast(msg, 'gold');
               soundEngine.playCoinSale();
-              this.emitParticles(4.85, 1.35, 4.0, 12 + (sale.soldWeapons.length - 1) * 5, true);
+              const fxX = cid === 2 ? -18.4 : 6.05;
+              const fxZ = cid === 2 ? 5.0 : 4.0;
+              this.spawnFloatingProfitSprite(fxX, 2.05, fxZ, tycoonEarned);
+              this.emitParticles(fxX, 1.35, fxZ, 12 + (sale.soldWeapons.length - 1) * 5, true);
               saveGameState(this.state);
               this.emitHudSnapshot();
             }
@@ -2863,8 +5545,8 @@ export class ShopSceneController {
             agent.queueSlot = 99;
             const exitChoice: 'left' | 'right' | 'south' =
               Math.random() < 0.35 ? 'left' : Math.random() < 0.7 ? 'right' : 'south';
-            agent.waypoints = buildLeaveShopPath(exitChoice);
-            this.packCustomerQueue();
+            agent.waypoints = buildTycoonLeaveShopPath(agent.x, exitChoice);
+            this.packCustomerQueue(cid);
             this.emitHudSnapshot();
           }
         }
@@ -2895,45 +5577,115 @@ export class ShopSceneController {
         continue;
       }
 
+      const customerOverrideClip =
+        isMoving
+          ? 'walk'
+          : agent.phase === 'browsing' &&
+              agent.phaseTimer >= Math.max(0, agent.phaseDuration - 0.55)
+            ? 'special'
+            : agent.phase === 'paying'
+              ? 'special'
+              : 'idle';
+
+      const handledByGlb = updateCharacterGlbAnimation(
+        rig,
+        dt,
+        isMoving,
+        agent.walkSpeedMultiplier ?? 1,
+        customerOverrideClip,
+      );
+
       if (isMoving) {
         const swing = Math.sin(agent.walkCycle) * 0.42;
-        rig.leftLeg.rotation.x = swing;
-        rig.rightLeg.rotation.x = -swing;
-        rig.leftArm.rotation.x = -swing * 0.6;
-        rig.rightArm.rotation.x = agent.carryingWeapon ? -0.55 : swing * 0.6;
-        rig.body.position.y = 0.36 + Math.abs(Math.cos(agent.walkCycle)) * 0.045;
+        if (!handledByGlb) {
+          rig.leftLeg.rotation.x = swing;
+          rig.rightLeg.rotation.x = -swing;
+          rig.leftArm.rotation.x = -swing * 0.6;
+        }
+        rig.rightArm.rotation.x = agent.carryingWeapon ? -0.55 : handledByGlb ? 0 : swing * 0.6;
+        rig.body.position.y = handledByGlb
+          ? 0.36
+          : 0.36 + Math.abs(Math.cos(agent.walkCycle)) * 0.045;
       } else if (agent.phase === 'browsing') {
-        rig.leftLeg.rotation.x = 0;
-        rig.rightLeg.rotation.x = 0;
-        rig.leftArm.rotation.x = -0.22 + Math.sin(agent.phaseTimer * 4.5) * 0.12;
+        if (!handledByGlb) {
+          rig.leftLeg.rotation.x = 0;
+          rig.rightLeg.rotation.x = 0;
+          rig.leftArm.rotation.x = -0.22 + Math.sin(agent.phaseTimer * 4.5) * 0.12;
+        }
         rig.rightArm.rotation.x = agent.carryingWeapon
           ? -0.55
-          : -0.35 + Math.cos(agent.phaseTimer * 4.5) * 0.15;
-        rig.body.position.y = 0.36 + Math.sin(agent.phaseTimer * 3.2) * 0.015;
+          : handledByGlb
+            ? 0
+            : -0.35 + Math.cos(agent.phaseTimer * 4.5) * 0.15;
+        rig.body.position.y = handledByGlb
+          ? 0.36
+          : 0.36 + Math.sin(agent.phaseTimer * 3.2) * 0.015;
       } else if (agent.phase === 'paying') {
-        rig.leftLeg.rotation.x = 0;
-        rig.rightLeg.rotation.x = 0;
-        rig.leftArm.rotation.x = -0.3 + Math.sin(this.elapsed * 8) * 0.14;
+        if (!handledByGlb) {
+          rig.leftLeg.rotation.x = 0;
+          rig.rightLeg.rotation.x = 0;
+          rig.leftArm.rotation.x = -0.3 + Math.sin(this.elapsed * 8) * 0.14;
+        }
         rig.rightArm.rotation.x = -0.55;
         rig.body.position.y = 0.36;
       } else {
-        rig.leftLeg.rotation.x = 0;
-        rig.rightLeg.rotation.x = 0;
-        rig.leftArm.rotation.x = 0;
+        if (!handledByGlb) {
+          rig.leftLeg.rotation.x = 0;
+          rig.rightLeg.rotation.x = 0;
+          rig.leftArm.rotation.x = 0;
+        }
         rig.rightArm.rotation.x = agent.carryingWeapon ? -0.55 : 0;
         rig.body.position.y = 0.36;
       }
+
+      // Animate Golden VIP Customer aura ring & floating crown
+      if (rig.groundRing) {
+        const vipPulse = 1 + Math.sin(this.elapsed * 4.4) * 0.07;
+        rig.groundRing.scale.set(vipPulse, 1, vipPulse);
+        rig.groundRing.rotation.y = this.elapsed * 1.1;
+      }
+      if (rig.floatingCrown) {
+        rig.floatingCrown.position.y = 1.72 + Math.sin(this.elapsed * 3.6) * 0.08;
+        rig.floatingCrown.rotation.y = this.elapsed * 1.8;
+      }
     }
 
-    // Apply subtle personal-space separation between customers and around the player
+    // Update 3D floating checkout progress bars above Cashier #1 & Cashier #2 counters
+    const f1 = this.getFrontCheckoutCustomer(1);
+    const f1Paying = Boolean(f1 && f1.agent.phase === 'paying');
+    this.updateCheckout3dProgressBar(
+      0,
+      f1Paying,
+      f1Paying && f1 ? f1.agent.phaseTimer / Math.max(0.05, f1.agent.phaseDuration) : 0,
+    );
+    const f2 = this.getFrontCheckoutCustomer(2);
+    const f2Paying = Boolean(f2 && f2.agent.phase === 'paying');
+    this.updateCheckout3dProgressBar(
+      1,
+      f2Paying,
+      f2Paying && f2 ? f2.agent.phaseTimer / Math.max(0.05, f2.agent.phaseDuration) : 0,
+    );
+
+    // Apply subtle personal-space separation between customers, employees, and the player
+    const activeWorkerPositions: Point2D[] = [];
+    for (const empId of [2, 3, 4, 5] as const) {
+      if (this.tycoon.employees[empId].hired) {
+        activeWorkerPositions.push({
+          x: this.transportWorkers[empId].agent.x,
+          z: this.transportWorkers[empId].agent.z,
+        });
+      }
+    }
     applyCustomerPersonalSpace(
       this.customers.map((c) => c.agent),
       dt,
       {
         playerPos: { x: this.playerX, z: this.playerZ },
+        workerPositions: activeWorkerPositions,
         officeUnlocked: this.state.officeUnlocked,
         shopTier: this.state.shopTier,
         hasWoodClearance: this.hasClearanceStock(),
+        tycoonBuiltPads: this.tycoon.builtPads,
       },
     );
 
@@ -2946,144 +5698,415 @@ export class ShopSceneController {
   }
 
   private updateStaff(dt: number) {
-    // 1. Cashier animation
-    if (this.state.staff.cashier.hired) {
+    // 1. Employee 1 (Cashier) live spawn walk-in + animation at Checkout Counter #1 & Hall 2 Cashier #2
+    if (this.tycoon.employees[1].hired && this.tycoon.builtPads.checkout_counter) {
       const cashierRig = this.world.staffRigs.cashier;
-      const front = this.getFrontCheckoutCustomer();
-      if (front && front.agent.phase === 'paying') {
-        cashierRig.rightArm.rotation.x = -0.45 + Math.sin(this.elapsed * 9) * 0.2;
+      const cashierStats = getEmployeeDualStats(1, this.tycoon.employees[1]);
+
+      if (this.cashierWalkIn.active) {
+        const done = advanceAgentAlongPath(this.cashierWalkIn, 2.75 * cashierStats.speed, dt);
+        cashierRig.group.position.set(this.cashierWalkIn.x, 0, this.cashierWalkIn.z);
+        cashierRig.group.rotation.y = this.cashierWalkIn.rotY;
+        const swing = Math.sin(this.cashierWalkIn.walkCycle) * 0.45;
+        cashierRig.leftLeg.rotation.x = swing;
+        cashierRig.rightLeg.rotation.x = -swing;
+        cashierRig.leftArm.rotation.x = -swing * 0.55;
+        cashierRig.rightArm.rotation.x = swing * 0.55;
+        cashierRig.body.position.y = 0.36 + Math.abs(Math.cos(this.cashierWalkIn.walkCycle)) * 0.04;
+        const stepIdx = Math.floor(this.cashierWalkIn.walkCycle / Math.PI);
+        if (stepIdx > this.cashierWalkIn.stepIdx) {
+          this.emitDustPuff(this.cashierWalkIn.x, this.cashierWalkIn.z);
+        }
+        this.cashierWalkIn.stepIdx = stepIdx;
+        if (done) {
+          this.cashierWalkIn.active = false;
+          cashierRig.group.position.set(6.25, 0, 3.85);
+          cashierRig.group.rotation.y = -Math.PI / 2;
+          cashierRig.leftLeg.rotation.x = 0;
+          cashierRig.rightLeg.rotation.x = 0;
+          cashierRig.leftArm.rotation.x = 0;
+          cashierRig.rightArm.rotation.x = 0;
+          cashierRig.body.position.y = 0.36;
+        }
       } else {
-        cashierRig.rightArm.rotation.x = 0;
+        const front = this.getFrontCheckoutCustomer(1);
+        const cashierBusy =
+          Boolean(front) &&
+          (front?.agent.phase === 'paying' || front?.agent.phase === 'waiting_golden_decision');
+        const cashierHandledByGlb = updateCharacterGlbAnimation(
+          cashierRig,
+          dt,
+          false,
+          cashierStats.speed,
+          cashierBusy ? 'special' : 'idle',
+        );
+        if (!cashierHandledByGlb) {
+          cashierRig.rightArm.rotation.x = cashierBusy ? -0.45 + Math.sin(this.elapsed * 9) * 0.2 : 0;
+        }
+      }
+
+      if (this.tycoon.builtPads.checkout_counter_2) {
+        const c2Rig = this.world.staffRigs.cashier2;
+        const front2 = this.getFrontCheckoutCustomer(2);
+        const c2Busy =
+          Boolean(front2) &&
+          (front2?.agent.phase === 'paying' || front2?.agent.phase === 'waiting_golden_decision');
+        const c2Glb = updateCharacterGlbAnimation(
+          c2Rig,
+          dt,
+          false,
+          cashierStats.speed,
+          c2Busy ? 'special' : 'idle',
+        );
+        if (!c2Glb) {
+          c2Rig.rightArm.rotation.x = c2Busy ? -0.45 + Math.sin(this.elapsed * 9) * 0.2 : 0;
+        }
       }
     }
 
-    // 2. Forge Overseer auto-assigns all unlocked idle Blacksmiths
-    if (this.state.staff.producer.hired && this.state.staff.producer.autoActive) {
-      this.autoCraftCheckTimer += dt;
-      if (this.autoCraftCheckTimer >= 0.7) {
-        this.autoCraftCheckTimer = 0;
-        let startedAny = false;
-        const visibleSmiths = getVisibleBlacksmithCount(this.state.shopTier);
-        for (let sIdx = 0; sIdx < visibleSmiths; sIdx++) {
-          const smith = this.state.blacksmiths[sIdx];
-          if (!smith.unlocked) continue;
-          const autoWeapon = pickAutoCraftWeaponForSmith(this.state, smith.id);
-          if (autoWeapon && startCraftOnBlacksmith(this.state, smith.id, autoWeapon)) {
-            startedAny = true;
-          }
-        }
-        if (startedAny) {
-          soundEngine.playForgeStrike(this.state.shopTier >= 3);
-          saveGameState(this.state);
-          this.emitHudSnapshot();
-        }
+    // 2. Smart HR Transport Workers (Employees 2..5) distributing across ALL built weapon lines (using per-weapon 2/4/6 rack capacities)
+    const rigByEmployee: Record<2 | 3 | 4 | 5, StaffRig> = {
+      2: this.world.staffRigs.stocker,
+      3: this.world.staffRigs.producer,
+      4: this.world.staffRigs.employee4,
+      5: this.world.staffRigs.employee5,
+    };
+
+    const buildWorkerPath = (fromX: number, target: Point2D): Point2D[] => {
+      const fromHall2 = fromX < -12.8;
+      const toHall2 = target.x < -12.8;
+      if (fromHall2 !== toHall2) {
+        return [{ x: -13.2, z: 2.2 }, { ...target }];
+      }
+      return [{ ...target }];
+    };
+
+    // Track factories already claimed by other employees so workers spread out smartly
+    const claimedPickupCounts: Partial<Record<TycoonWeaponId, number>> = {};
+    for (const empId of [2, 3, 4, 5] as const) {
+      if (!this.tycoon.employees[empId].hired) continue;
+      const wAgent = this.transportWorkers[empId].agent;
+      if (wAgent.phase === 'to_output' && wAgent.targetWeapon) {
+        claimedPickupCounts[wAgent.targetWeapon] =
+          (claimedPickupCounts[wAgent.targetWeapon] ?? 0) + 1;
       }
     }
 
-    // 3. Stock Clerk walking between Forge Output Bench, Display Racks, and Special Order Collection Zone
-    if (this.state.staff.stocker.hired) {
-      const st = this.stocker;
-      const rig = this.world.staffRigs.stocker;
-      const speed = getStockerWalkSpeed(this.state);
+    const activeWorkers: Array<{
+      empId: 2 | 3 | 4 | 5;
+      st: StockerAgentState;
+      rig: StaffRig;
+      moving: boolean;
+      speedMult: number;
+    }> = [];
+
+    for (const empId of [2, 3, 4, 5] as const) {
+      const empState = this.tycoon.employees[empId];
+      if (!empState.hired) continue;
+
+      const worker = this.transportWorkers[empId];
+      const st = worker.agent;
+      const stack = worker.stack;
+      const rig = rigByEmployee[empId];
+      const empStats = getEmployeeDualStats(empId, empState);
+      const speed = 2.45 * empStats.speed;
+      const carryCap = empStats.carry;
       let moving = false;
 
-      const hasPendingWork = () =>
-        pickNextOrderReadyForStocker(this.state) !== null ||
-        pickNextReadyWeaponForStocker(this.state) !== null;
+      const pickSecondaryTask = (): {
+        action: 'pickup' | 'deliver' | 'idle';
+        weaponId: TycoonWeaponId | null;
+        dropTarget: 'rack' | 'army_supply' | 'extra_hall1' | 'extra_hall2';
+      } => {
+        // 1. Military Supply Rack priority when Army Drive-Thru is built and has capacity
+        if (this.tycoon.builtPads.army_drive_thru) {
+          const ad = ensureArmyDriveThruState(this.tycoon);
+          const cap = getArmySupplyRackCapacity(ad);
+          if (ad.supplyStock.length < cap) {
+            const frontCart = getFrontQueuedOrWaitingArmyCart(ad);
+            const neededW = frontCart?.weaponId ?? null;
+            if (neededW && stack.includes(neededW)) {
+              return { action: 'deliver', weaponId: neededW, dropTarget: 'army_supply' };
+            }
+            if (neededW) {
+              const fInst = getWeaponFactoryInstance(this.tycoon, neededW);
+              const inSupply = ad.supplyStock.filter((x) => x === neededW).length;
+              const remainingNeed = Math.max(0, (frontCart?.requestedQty ?? 0) - (frontCart?.deliveredQty ?? 0));
+              if (fInst.built && fInst.readyCount > 0 && inSupply < remainingNeed) {
+                return { action: 'pickup', weaponId: neededW, dropTarget: 'army_supply' };
+              }
+            }
+          }
+        }
+        // 2. Extra Display Shelves (Hall 1 & Hall 2)
+        for (const hall of [1, 2] as const) {
+          const padId = hall === 1 ? 'extra_rack_hall_1' : 'extra_rack_hall_2';
+          if (!this.tycoon.builtPads[padId]) continue;
+          const slot = getExtraShelfSlot(this.tycoon, hall);
+          const cap = getExtraShelfCapacity(this.tycoon, hall);
+          if (slot.stock.length >= cap) continue;
+          const allowed = getExtraShelfHallWeapons(hall);
+          const dropTarget = hall === 1 ? 'extra_hall1' : 'extra_hall2';
+          for (const w of allowed) {
+            if (stack.includes(w)) {
+              return { action: 'deliver', weaponId: w, dropTarget };
+            }
+          }
+          for (const w of allowed) {
+            const fInst = getWeaponFactoryInstance(this.tycoon, w);
+            if (fInst.built && fInst.readyCount > 0) {
+              return { action: 'pickup', weaponId: w, dropTarget };
+            }
+          }
+        }
+        return { action: 'idle', weaponId: null, dropTarget: 'rack' };
+      };
+
+      const resolveDropWaypoint = (
+        weaponId: TycoonWeaponId,
+        dropTarget: 'rack' | 'army_supply' | 'extra_hall1' | 'extra_hall2' | undefined,
+      ): Point2D => {
+        if (dropTarget === 'army_supply') {
+          return { x: ARMY_SUPPLY_RACK_STAND_SPOT.x, z: ARMY_SUPPLY_RACK_STAND_SPOT.z };
+        }
+        if (dropTarget === 'extra_hall1') {
+          return { x: EXTRA_RACK_HALL1_STAND_SPOT.x, z: EXTRA_RACK_HALL1_STAND_SPOT.z };
+        }
+        if (dropTarget === 'extra_hall2') {
+          return { x: EXTRA_RACK_HALL2_STAND_SPOT.x, z: EXTRA_RACK_HALL2_STAND_SPOT.z };
+        }
+        return getTycoonRackWorkerDropSlot(weaponId, worker.slotIndex);
+      };
 
       if (st.phase === 'idle') {
-        if (hasPendingWork()) {
+        const task = assignSmartEmployeeTask(
+          this.state,
+          this.tycoon,
+          stack,
+          undefined,
+          claimedPickupCounts,
+        );
+        if (task.action === 'deliver' && task.weaponId) {
+          st.targetWeapon = task.weaponId;
+          st.dropTarget = 'rack';
+          st.phase = 'to_rack';
+          st.waypoints = buildWorkerPath(st.x, resolveDropWaypoint(task.weaponId, 'rack'));
+        } else if (task.action === 'pickup' && task.weaponId) {
+          st.targetWeapon = task.weaponId;
+          st.dropTarget = 'rack';
+          claimedPickupCounts[task.weaponId] = (claimedPickupCounts[task.weaponId] ?? 0) + 1;
           st.phase = 'to_output';
-          st.waypoints = buildStockerToOutputPath(st.lastRack);
+          const pickupPt = getTycoonFactoryWorkerPickupSlot(task.weaponId, worker.slotIndex);
+          st.waypoints = buildWorkerPath(st.x, pickupPt);
+        } else {
+          const sec = pickSecondaryTask();
+          if (sec.action === 'deliver' && sec.weaponId) {
+            st.targetWeapon = sec.weaponId;
+            st.dropTarget = sec.dropTarget;
+            st.phase = 'to_rack';
+            st.waypoints = buildWorkerPath(st.x, resolveDropWaypoint(sec.weaponId, sec.dropTarget));
+          } else if (sec.action === 'pickup' && sec.weaponId) {
+            st.targetWeapon = sec.weaponId;
+            st.dropTarget = sec.dropTarget;
+            claimedPickupCounts[sec.weaponId] = (claimedPickupCounts[sec.weaponId] ?? 0) + 1;
+            st.phase = 'to_output';
+            const pickupPt = getTycoonFactoryWorkerPickupSlot(sec.weaponId, worker.slotIndex);
+            st.waypoints = buildWorkerPath(st.x, pickupPt);
+          }
         }
       } else if (st.phase === 'to_output') {
         moving = true;
         if (advanceAgentAlongPath(st, speed, dt)) {
-          const orderPick = takeOrderReadyForStocker(this.state);
-          if (orderPick) {
-            st.carrying = orderPick.weaponId;
-            st.carryingOrderId = orderPick.orderId;
-            this.setCarryMesh(rig, orderPick.weaponId);
-            this.syncRackVisuals();
-            st.phase = 'to_order_collection';
-            st.waypoints = buildStockerToOrderCollectionPath();
-            saveGameState(this.state);
-          } else {
-            const picked = takeReadyWeaponForStocker(this.state);
-            if (picked) {
-              st.carrying = picked;
-              st.carryingOrderId = null;
-              this.setCarryMesh(rig, picked);
-              this.syncRackVisuals();
-              st.phase = 'to_rack';
-              st.waypoints = buildStockerToRackPath(picked);
-              saveGameState(this.state);
-            } else {
-              st.phase = 'returning';
-              st.waypoints = [{ ...WAYPOINTS.northAisle }, { ...WAYPOINTS.stockerIdleSpot }];
+          const targetW: TycoonWeaponId = st.targetWeapon ?? 'woodenSword';
+          const fInst = getWeaponFactoryInstance(this.tycoon, targetW);
+          const slotIdxBeforePickup = Math.max(0, fInst.readyCount - 1);
+          const pickedCount = pickupFromWeaponFactoryToStack(
+            this.state,
+            this.tycoon,
+            targetW,
+            stack,
+            carryCap,
+          );
+          if (pickedCount > 0 || stack.length > 0) {
+            if (pickedCount > 0) {
+              const slotWorld = this.getFactoryCollectionSlotWorldPosition(
+                slotIdxBeforePickup,
+                targetW,
+              );
+              this.spawnWeaponTransferArc(
+                targetW,
+                slotWorld.x,
+                slotWorld.y,
+                slotWorld.z,
+                st.x,
+                0.84,
+                st.z,
+              );
+              this.triggerElasticBounce(this.tycoonRigs.factories[targetW]?.collectionTrayGroup);
             }
+            const deliverWeapon: TycoonWeaponId = isTycoonWeaponId(stack[0] ?? '')
+              ? (stack[0] as TycoonWeaponId)
+              : targetW;
+            st.targetWeapon = deliverWeapon;
+            st.carrying = stack[0] ?? deliverWeapon;
+            st.carryingOrderId = null;
+            this.setCarryStackMeshes(rig, stack);
+            this.syncRackVisuals();
+            st.phase = 'to_rack';
+            st.waypoints = buildWorkerPath(
+              st.x,
+              resolveDropWaypoint(deliverWeapon, st.dropTarget ?? 'rack'),
+            );
+            saveGameState(this.state);
+            this.emitHudSnapshot();
+          } else {
+            st.targetWeapon = null;
+            st.dropTarget = 'rack';
+            st.phase = 'returning';
+            st.waypoints = buildWorkerPath(st.x, worker.idleSpot);
           }
         }
-      } else if (st.phase === 'to_order_collection') {
+      } else if (st.phase === 'to_rack' || st.phase === 'to_order_collection') {
         moving = true;
         if (advanceAgentAlongPath(st, speed, dt)) {
-          if (st.carrying && st.carryingOrderId) {
-            const carriedWeapon = st.carrying;
-            const orderId = st.carryingOrderId;
-            const deposited = depositWeaponToOrderCollection(this.state, orderId, carriedWeapon);
-            if (!deposited) {
-              // Order expired/cancelled mid-walk: return safely to normal stock or readyBuffer
-              const targetRackType = getRackTypeForShopTier(this.state.shopTier);
-              if (!placeWeaponOnRack(this.state, carriedWeapon, targetRackType)) {
-                this.state.readyBuffer[carriedWeapon] += 1;
+          const targetW: TycoonWeaponId =
+            st.targetWeapon ?? (isTycoonWeaponId(stack[0] ?? '') ? (stack[0] as TycoonWeaponId) : 'woodenSword');
+          let placedAny = false;
+          if (st.dropTarget === 'army_supply') {
+            while (stack.includes(targetW)) {
+              const dep = depositOneWeaponToArmySupplyRack(this.tycoon, stack, targetW);
+              if (!dep) break;
+              placedAny = true;
+              this.spawnWeaponTransferArc(
+                dep,
+                st.x,
+                0.84,
+                st.z,
+                ARMY_SUPPLY_RACK_POS.x,
+                1.2,
+                ARMY_SUPPLY_RACK_POS.z,
+              );
+            }
+            this.armyDriveThruRig.syncFromState(
+              Boolean(this.tycoon.builtPads.army_drive_thru),
+              ensureArmyDriveThruState(this.tycoon),
+              this.elapsed,
+            );
+          } else if (st.dropTarget === 'extra_hall1' || st.dropTarget === 'extra_hall2') {
+            const hall: 1 | 2 = st.dropTarget === 'extra_hall1' ? 1 : 2;
+            const shelfPos = hall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
+            while (stack.length > 0) {
+              const dep = depositOneWeaponToExtraShelf(this.tycoon, hall, stack);
+              if (!dep) break;
+              placedAny = true;
+              this.spawnWeaponTransferArc(dep, st.x, 0.84, st.z, shelfPos.x, 1.25, shelfPos.z);
+              this.triggerElasticBounce(this.extraShelfRigs[hall].root);
+            }
+            this.extraShelfRigs[hall].syncFromSlot(
+              true,
+              getExtraShelfSlot(this.tycoon, hall),
+              this.elapsed,
+            );
+          } else {
+            while (stack.includes(targetW)) {
+              const targetSlotIdx = this.state.inventory[targetW] ?? 0;
+              if (
+                !depositMatchingWeaponFromStackToRack(
+                  this.state,
+                  this.tycoon,
+                  targetW,
+                  stack,
+                )
+              ) {
+                break;
               }
+              placedAny = true;
+              const slotPos = this.getRackSlotWorldPosition(targetW, targetSlotIdx);
+              this.spawnWeaponTransferArc(
+                targetW,
+                st.x,
+                0.84,
+                st.z,
+                slotPos.x,
+                slotPos.y,
+                slotPos.z,
+              );
+              this.triggerElasticBounce(
+                targetW === 'woodenSword'
+                  ? this.world.t1SwordRackGroup
+                  : this.tycoonRigs.displayRacks[targetW]?.root,
+              );
+            }
+          }
+          // Return any excess of targetW that could not fit back to that factory buffer
+          let excessCount = 0;
+          for (let si = stack.length - 1; si >= 0; si--) {
+            if (stack[si] === targetW) {
+              stack.splice(si, 1);
+              excessCount++;
+            }
+          }
+          if (excessCount > 0) {
+            const fInst = getWeaponFactoryInstance(this.tycoon, targetW);
+            fInst.readyCount += excessCount;
+            this.state.readyBuffer[targetW] = fInst.readyCount;
+          }
+
+          st.carrying = stack[0] ?? null;
+          st.carryingOrderId = null;
+          st.dropTarget = 'rack';
+          if (stack.length > 0) {
+            this.setCarryStackMeshes(rig, stack);
+          } else {
+            this.clearCarryMesh(rig);
+          }
+          this.syncRackVisuals();
+          if (placedAny) {
+            soundEngine.playRackPlace();
+          }
+          saveGameState(this.state);
+          this.emitHudSnapshot();
+
+          const nextTask = assignSmartEmployeeTask(
+            this.state,
+            this.tycoon,
+            stack,
+            undefined,
+            claimedPickupCounts,
+          );
+          if (nextTask.action === 'deliver' && nextTask.weaponId) {
+            st.targetWeapon = nextTask.weaponId;
+            st.dropTarget = 'rack';
+            st.phase = 'to_rack';
+            st.waypoints = buildWorkerPath(st.x, resolveDropWaypoint(nextTask.weaponId, 'rack'));
+          } else if (nextTask.action === 'pickup' && nextTask.weaponId) {
+            st.targetWeapon = nextTask.weaponId;
+            st.dropTarget = 'rack';
+            claimedPickupCounts[nextTask.weaponId] =
+              (claimedPickupCounts[nextTask.weaponId] ?? 0) + 1;
+            st.phase = 'to_output';
+            const pickupPt = getTycoonFactoryWorkerPickupSlot(nextTask.weaponId, worker.slotIndex);
+            st.waypoints = buildWorkerPath(st.x, pickupPt);
+          } else {
+            const sec = pickSecondaryTask();
+            if (sec.action === 'deliver' && sec.weaponId) {
+              st.targetWeapon = sec.weaponId;
+              st.dropTarget = sec.dropTarget;
+              st.phase = 'to_rack';
+              st.waypoints = buildWorkerPath(st.x, resolveDropWaypoint(sec.weaponId, sec.dropTarget));
+            } else if (sec.action === 'pickup' && sec.weaponId) {
+              st.targetWeapon = sec.weaponId;
+              st.dropTarget = sec.dropTarget;
+              claimedPickupCounts[sec.weaponId] = (claimedPickupCounts[sec.weaponId] ?? 0) + 1;
+              st.phase = 'to_output';
+              const pickupPt = getTycoonFactoryWorkerPickupSlot(sec.weaponId, worker.slotIndex);
+              st.waypoints = buildWorkerPath(st.x, pickupPt);
             } else {
-              soundEngine.playUiClick(1.22);
-              this.emitParticles(1.85, 1.25, -8.45, 6, false);
+              st.targetWeapon = null;
+              st.dropTarget = 'rack';
+              st.phase = 'returning';
+              st.waypoints = buildWorkerPath(st.x, worker.idleSpot);
             }
-            st.lastRack = null;
-            st.carrying = null;
-            st.carryingOrderId = null;
-            this.clearCarryMesh(rig);
-            this.syncRackVisuals();
-            saveGameState(this.state);
-            this.emitHudSnapshot();
-          }
-          if (hasPendingWork()) {
-            st.phase = 'to_output';
-            st.waypoints = buildStockerOrderCollectionToOutputPath();
-          } else {
-            st.phase = 'returning';
-            st.waypoints = [{ ...WAYPOINTS.hubCenter }, { ...WAYPOINTS.stockerIdleSpot }];
-          }
-        }
-      } else if (st.phase === 'to_rack') {
-        moving = true;
-        if (advanceAgentAlongPath(st, speed, dt)) {
-          if (st.carrying) {
-            const carriedWeapon = st.carrying;
-            const targetRackType = getRackTypeForShopTier(this.state.shopTier);
-            const placed = placeWeaponOnRack(this.state, carriedWeapon, targetRackType);
-            if (!placed) {
-              this.state.readyBuffer[carriedWeapon] += 1;
-            }
-            st.lastRack = placed ? carriedWeapon : null;
-            st.carrying = null;
-            st.carryingOrderId = null;
-            this.clearCarryMesh(rig);
-            this.syncRackVisuals();
-            if (placed) {
-              soundEngine.playUiClick(1.18);
-            }
-            saveGameState(this.state);
-            this.emitHudSnapshot();
-          }
-          if (hasPendingWork()) {
-            st.phase = 'to_output';
-            st.waypoints = buildStockerToOutputPath(st.lastRack);
-          } else {
-            st.phase = 'returning';
-            st.waypoints = [{ ...WAYPOINTS.hubCenter }, { ...WAYPOINTS.stockerIdleSpot }];
           }
         }
       } else if (st.phase === 'returning') {
@@ -3091,42 +6114,461 @@ export class ShopSceneController {
         if (advanceAgentAlongPath(st, speed, dt)) {
           st.phase = 'idle';
           st.lastRack = null;
+          st.targetWeapon = null;
+          st.dropTarget = 'rack';
         }
       }
 
+      activeWorkers.push({
+        empId,
+        st,
+        rig,
+        moving,
+        speedMult: empStats.speed,
+      });
+    }
+
+    // Apply mild separation steering among hired transport workers, customers, and player
+    if (activeWorkers.length > 0) {
+      applyWorkerSeparationSteering(
+        activeWorkers.map((w) => w.st),
+        dt,
+        {
+          playerPos: { x: this.playerX, z: this.playerZ },
+          customerPositions: this.customers
+            .filter((c) => !c.agent.despawned)
+            .map((c) => ({ x: c.agent.x, z: c.agent.z })),
+          officeUnlocked: this.state.officeUnlocked,
+          shopTier: this.state.shopTier,
+          hasWoodClearance: this.hasClearanceStock(),
+          tycoonBuiltPads: this.tycoon.builtPads,
+        },
+      );
+    }
+
+    const workerLeanAlpha = expSmoothingFactor(14, dt);
+    for (let i = 0; i < activeWorkers.length; i++) {
+      const { empId, st, rig, moving, speedMult } = activeWorkers[i];
       rig.group.position.set(st.x, 0, st.z);
       rig.group.rotation.y = st.rotY;
+      const workerHandledByGlb = updateCharacterGlbAnimation(
+        rig,
+        dt,
+        moving,
+        speedMult,
+        moving ? 'walk' : 'idle',
+      );
       if (moving) {
         const swing = Math.sin(st.walkCycle) * 0.45;
-        rig.leftLeg.rotation.x = swing;
-        rig.rightLeg.rotation.x = -swing;
-        rig.leftArm.rotation.x = st.carrying ? -0.58 : -swing * 0.55;
-        rig.rightArm.rotation.x = st.carrying ? -0.58 : swing * 0.55;
-        rig.body.position.y = 0.36 + Math.abs(Math.cos(st.walkCycle)) * 0.04;
+        if (!workerHandledByGlb) {
+          rig.leftLeg.rotation.x = swing;
+          rig.rightLeg.rotation.x = -swing;
+          rig.leftArm.rotation.x = st.carrying ? -0.58 : -swing * 0.55;
+        }
+        rig.rightArm.rotation.x = st.carrying
+          ? -0.58
+          : workerHandledByGlb
+            ? 0
+            : swing * 0.55;
+        rig.body.position.y = workerHandledByGlb
+          ? 0.36
+          : 0.36 + Math.abs(Math.cos(st.walkCycle)) * 0.04;
+        rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.085, workerLeanAlpha);
+        rig.carryMount.rotation.z = Math.sin(st.walkCycle) * (st.carrying ? 0.08 : 0);
+        rig.carryMount.rotation.x = Math.cos(st.walkCycle * 2) * (st.carrying ? 0.035 : 0);
+
+        const stepIdx = Math.floor(st.walkCycle / Math.PI);
+        if (this.workerStepIndices[empId] !== undefined && stepIdx > this.workerStepIndices[empId]) {
+          this.emitDustPuff(st.x, st.z);
+        }
+        this.workerStepIndices[empId] = stepIdx;
       } else {
-        rig.leftLeg.rotation.x = 0;
-        rig.rightLeg.rotation.x = 0;
-        rig.leftArm.rotation.x = 0;
-        rig.rightArm.rotation.x = 0;
+        if (!workerHandledByGlb) {
+          rig.leftLeg.rotation.x = 0;
+          rig.rightLeg.rotation.x = 0;
+          rig.leftArm.rotation.x = 0;
+        }
+        rig.rightArm.rotation.x = st.carrying ? -0.58 : 0;
         rig.body.position.y = 0.36;
+        rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0, workerLeanAlpha);
+        rig.carryMount.rotation.z = THREE.MathUtils.lerp(rig.carryMount.rotation.z, 0, workerLeanAlpha);
+        rig.carryMount.rotation.x = THREE.MathUtils.lerp(rig.carryMount.rotation.x, 0, workerLeanAlpha);
       }
     }
 
-    // 4. Periodic Staff Salary Cycle
-    if (getTotalSalaryPerCycle(this.state) > 0) {
-      this.salaryTimer += dt;
-      if (this.salaryTimer >= SALARY_CYCLE_SECONDS) {
-        this.salaryTimer -= SALARY_CYCLE_SECONDS;
-        const paid = applySalaryCycle(this.state);
-        if (paid > 0) {
-          const t = STRINGS[this.state.language];
-          this.callbacks.onToast(t.salaryPaidToast(paid), 'warn');
+    // 3. Employee 6 (Treasurer / أمين الخزينة) auto-collector AI
+    this.updateTreasurer(dt, workerLeanAlpha);
+
+    // 3B. Employee 7 (Army Window Cashier / كاشير نافذة الجيش) auto-delivery AI
+    this.updateArmyCashier(dt, workerLeanAlpha);
+
+    // 4. Floating icon-only golden-star greeting bubbles for newly spawned employees
+    for (const [empId, entry] of this.staffGreetingBubbles.entries()) {
+      entry.timer += dt;
+      const t = entry.timer / entry.duration;
+      if (t >= 1) {
+        entry.sprite.parent?.remove(entry.sprite);
+        (entry.sprite.material as THREE.SpriteMaterial).dispose();
+        this.staffGreetingBubbles.delete(empId);
+      } else {
+        entry.sprite.position.y = 2.42 + Math.sin(entry.timer * 5.2) * 0.08;
+        const fade = t > 0.76 ? 1 - (t - 0.76) / 0.24 : Math.min(1, t / 0.12);
+        entry.sprite.scale.setScalar(0.96 * Math.max(0.01, fade));
+        (entry.sprite.material as THREE.SpriteMaterial).opacity = fade;
+      }
+    }
+  }
+
+  private updateArmyCashier(dt: number, leanAlpha: number) {
+    if (!this.tycoon.builtPads.army_drive_thru) return;
+    const emp7 = this.tycoon.employees[7];
+    if (!emp7?.hired) return;
+
+    const rig = this.world.staffRigs.armyCashier;
+    const ag = this.armyCashierAgent;
+    const empStats = getEmployeeDualStats(7, emp7);
+    const speed = 2.6 * empStats.speed;
+    const maxUnitsPerHandoff = Math.max(1, 1 + empStats.carryLevel); // 1x -> 2x -> 3x
+    const ad = ensureArmyDriveThruState(this.tycoon);
+
+    if (ag.handoffCooldown > 0) {
+      ag.handoffCooldown = Math.max(0, ag.handoffCooldown - dt);
+    }
+
+    let moving = false;
+    if (ag.phase === 'walk_in') {
+      moving = true;
+      if (advanceAgentAlongPath(ag, speed * 1.15, dt)) {
+        ag.phase = 'idle';
+        ag.rotY = -Math.PI / 2;
+      }
+    } else if (ag.phase === 'idle') {
+      const waitingCart = getActiveWaitingArmyCart(ad);
+      if (
+        waitingCart &&
+        ag.handoffCooldown <= 0 &&
+        ad.supplyStock.includes(waitingCart.weaponId)
+      ) {
+        ag.carryingWeapon = waitingCart.weaponId;
+        ag.phase = 'to_supply_rack';
+        ag.waypoints = [{ x: ARMY_SUPPLY_RACK_STAND_SPOT.x, z: ARMY_SUPPLY_RACK_STAND_SPOT.z }];
+      } else {
+        ag.rotY = -Math.PI / 2;
+      }
+    } else if (ag.phase === 'to_supply_rack') {
+      moving = true;
+      if (advanceAgentAlongPath(ag, speed, dt)) {
+        const waitingCart = getActiveWaitingArmyCart(ad);
+        if (waitingCart && ad.supplyStock.includes(waitingCart.weaponId)) {
+          ag.carryingWeapon = waitingCart.weaponId;
+          this.setCarryStackMeshes(rig, [waitingCart.weaponId]);
+          this.spawnWeaponTransferArc(
+            waitingCart.weaponId,
+            ARMY_SUPPLY_RACK_POS.x,
+            1.15,
+            ARMY_SUPPLY_RACK_POS.z,
+            ag.x,
+            0.9,
+            ag.z,
+          );
+          soundEngine.playItemPickup();
+        } else {
+          ag.carryingWeapon = null;
+          this.clearCarryMesh(rig);
+        }
+        ag.phase = 'to_window';
+        ag.waypoints = [{ x: ARMY_CASHIER_STAND_SPOT.x, z: ARMY_CASHIER_STAND_SPOT.z }];
+      }
+    } else if (ag.phase === 'to_window') {
+      moving = true;
+      if (advanceAgentAlongPath(ag, speed, dt)) {
+        ag.phase = 'idle';
+        ag.rotY = -Math.PI / 2;
+        this.clearCarryMesh(rig);
+        ag.carryingWeapon = null;
+
+        const outcome = deliverFromSupplyRackToArmyCart(
+          this.state,
+          this.tycoon,
+          maxUnitsPerHandoff,
+        );
+        if (outcome.delivered && outcome.weaponId) {
+          ag.handoffCooldown = Math.max(0.28, 0.52 / empStats.speed);
+          this.spawnWeaponTransferArc(
+            outcome.weaponId,
+            ag.x,
+            0.95,
+            ag.z,
+            ARMY_ROAD_X,
+            1.35,
+            ARMY_COUNTER_POS.z,
+          );
+          soundEngine.playRackPlace();
+          if (outcome.completedOrder) {
+            if (outcome.xpEarned > 0) {
+              awardTycoonXp(this.tycoon, outcome.xpEarned);
+            }
+            this.armyCashPileCooldown = 0.2;
+            soundEngine.playGoldenRewardChime();
+            this.emitParticles(ARMY_COUNTER_POS.x, 1.4, ARMY_COUNTER_POS.z, 22, true);
+            this.spawnFloatingProfitSprite(
+              ARMY_CASH_PILE_POS.x,
+              2.1,
+              ARMY_CASH_PILE_POS.z,
+              outcome.payoutGold,
+            );
+          }
+          this.armyDriveThruRig.syncFromState(true, ad, this.elapsed);
+          updateCashPileVisual(this.armyDriveThruRig.cashPile, ad.cashPileGold);
           saveGameState(this.state);
           this.emitHudSnapshot();
         }
       }
+    }
+
+    rig.group.position.set(ag.x, 0, ag.z);
+    rig.group.rotation.y = ag.rotY;
+    const handledByGlb = updateCharacterGlbAnimation(
+      rig,
+      dt,
+      moving,
+      empStats.speed,
+      moving ? 'walk' : 'idle',
+    );
+    if (moving) {
+      const swing = Math.sin(ag.walkCycle) * 0.45;
+      if (!handledByGlb) {
+        rig.leftLeg.rotation.x = swing;
+        rig.rightLeg.rotation.x = -swing;
+        rig.leftArm.rotation.x = ag.carryingWeapon ? -0.58 : -swing * 0.55;
+      }
+      rig.rightArm.rotation.x = ag.carryingWeapon ? -0.58 : handledByGlb ? 0 : swing * 0.55;
+      rig.body.position.y = handledByGlb ? 0.36 : 0.36 + Math.abs(Math.cos(ag.walkCycle)) * 0.04;
+      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.08, leanAlpha);
     } else {
-      this.salaryTimer = 0;
+      if (!handledByGlb) {
+        rig.leftLeg.rotation.x = 0;
+        rig.rightLeg.rotation.x = 0;
+        rig.leftArm.rotation.x = 0;
+      }
+      rig.rightArm.rotation.x = 0;
+      rig.body.position.y = 0.36;
+      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0, leanAlpha);
+    }
+  }
+
+  private collectCashPileByTreasurer(which: 1 | 2 | 3): number {
+    const ad = ensureArmyDriveThruState(this.tycoon);
+    const pileGold =
+      which === 1
+        ? Math.max(0, Math.round(this.tycoon.cashPileGold ?? 0))
+        : which === 2
+          ? Math.max(0, Math.round(this.tycoon.cashPile2Gold ?? 0))
+          : Math.max(0, Math.round(ad.cashPileGold ?? 0));
+    if (pileGold <= 0) return 0;
+
+    const pileRig =
+      which === 1
+        ? this.tycoonRigs.cashPile
+        : which === 2
+          ? this.tycoonRigs.cashPile2
+          : this.armyDriveThruRig.cashPile;
+    const originX = pileRig.worldPos.x;
+    const originZ = pileRig.worldPos.z;
+    if (which === 1) {
+      this.tycoon.cashPileGold = 0;
+    } else if (which === 2) {
+      this.tycoon.cashPile2Gold = 0;
+    } else {
+      ad.cashPileGold = 0;
+    }
+    updateCashPileVisual(pileRig, 0);
+
+    // Magnetic gold suction flying into the Treasurer's hands
+    this.spawnFlyingGoldCoins(
+      originX,
+      originZ,
+      Math.min(8, Math.max(4, Math.ceil(pileGold / 25))),
+      { x: this.treasurerAgent.x, y: 0.96, z: this.treasurerAgent.z },
+    );
+    this.emitParticles(originX, 0.85, originZ, 12, true);
+
+    if (which === 1) {
+      this.spawnFloatingProfitSprite(6.05, 2.05, 4.0, pileGold);
+    } else if (which === 2) {
+      this.spawnFloatingProfitSprite(-18.4, 2.05, 5.0, pileGold);
+    } else {
+      this.spawnFloatingProfitSprite(ARMY_CASH_PILE_POS.x, 2.05, ARMY_CASH_PILE_POS.z, pileGold);
+    }
+
+    this.state.gold += pileGold;
+    soundEngine.playCoinPickupRising(0);
+
+    if (!this.hrRoomActive) {
+      _vec3.set(originX, 0.85, originZ).project(this.activeCamera);
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      const screenX = rect.left + ((_vec3.x + 1) * 0.5) * rect.width;
+      const screenY = rect.top + ((1 - _vec3.y) * 0.5) * rect.height;
+      this.callbacks.onGoldCollected?.(pileGold, screenX, screenY);
+    }
+
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return pileGold;
+  }
+
+  private updateTreasurer(dt: number, leanAlpha: number) {
+    const emp6 = this.tycoon.employees[6];
+    if (!emp6?.hired) return;
+
+    const rig = this.world.staffRigs.treasurer;
+    const tr = this.treasurerAgent;
+    const empStats = getEmployeeDualStats(6, emp6);
+    const colStats = getTreasurerCollectionStats(empStats.carryLevel);
+    const speed = 2.55 * empStats.speed;
+    const standbySpot: Point2D = { x: 6.85, z: -1.65 };
+
+    if (tr.collectCooldown > 0) {
+      tr.collectCooldown = Math.max(0, tr.collectCooldown - dt);
+    }
+
+    const pile1Gold = Math.round(this.tycoon.cashPileGold ?? 0);
+    const pile2Gold = this.tycoon.builtPads.checkout_counter_2
+      ? Math.round(this.tycoon.cashPile2Gold ?? 0)
+      : 0;
+    const pile3Gold = this.tycoon.builtPads.army_drive_thru
+      ? Math.round(ensureArmyDriveThruState(this.tycoon).cashPileGold ?? 0)
+      : 0;
+
+    const pile1Pos = this.tycoonRigs.cashPile.worldPos;
+    const pile2Pos = this.tycoonRigs.cashPile2.worldPos;
+    const pile3Pos = this.armyDriveThruRig.cashPile.worldPos;
+
+    const getPilePos = (which: 1 | 2 | 3) =>
+      which === 1 ? pile1Pos : which === 2 ? pile2Pos : pile3Pos;
+    const getPileGold = (which: 1 | 2 | 3 | null) =>
+      which === 1 ? pile1Gold : which === 2 ? pile2Gold : which === 3 ? pile3Gold : 0;
+
+    const buildPath = (fromX: number, target: Point2D): Point2D[] => {
+      const fromHall2 = fromX < -12.8;
+      const toHall2 = target.x < -12.8;
+      if (fromHall2 !== toHall2) {
+        return [{ x: -13.2, z: 2.2 }, { ...target }];
+      }
+      return [{ ...target }];
+    };
+
+    const pickTargetPile = (): 1 | 2 | 3 | null => {
+      const candidates: Array<{ id: 1 | 2 | 3; dist: number }> = [];
+      if (pile1Gold > 0) candidates.push({ id: 1, dist: Math.hypot(tr.x - pile1Pos.x, tr.z - pile1Pos.z) });
+      if (pile2Gold > 0) candidates.push({ id: 2, dist: Math.hypot(tr.x - pile2Pos.x, tr.z - pile2Pos.z) });
+      if (pile3Gold > 0) candidates.push({ id: 3, dist: Math.hypot(tr.x - pile3Pos.x, tr.z - pile3Pos.z) });
+      if (candidates.length === 0) return null;
+      candidates.sort((a, b) => a.dist - b.dist);
+      return candidates[0].id;
+    };
+
+    // Magnetic pickup check whenever Treasurer passes within pickupRadius of any cash pile
+    if (tr.collectCooldown <= 0) {
+      for (const pid of [1, 2, 3] as const) {
+        const g = getPileGold(pid);
+        const p = getPilePos(pid);
+        if (g > 0 && Math.hypot(tr.x - p.x, tr.z - p.z) <= colStats.pickupRadius) {
+          this.collectCashPileByTreasurer(pid);
+          tr.collectCooldown = 0.25 / colStats.suctionRate;
+          if (tr.targetPile === pid) tr.targetPile = null;
+          break;
+        }
+      }
+    }
+
+    let moving = false;
+
+    if (tr.phase === 'idle') {
+      const nextPile = pickTargetPile();
+      if (nextPile) {
+        tr.targetPile = nextPile;
+        tr.phase = 'to_pile';
+        const targetPos = getPilePos(nextPile);
+        tr.waypoints = buildPath(tr.x, { x: targetPos.x, z: targetPos.z });
+      }
+    } else if (tr.phase === 'to_pile') {
+      const targetGold = getPileGold(tr.targetPile);
+      if (targetGold <= 0) {
+        const alt = pickTargetPile();
+        if (alt) {
+          tr.targetPile = alt;
+          const targetPos = getPilePos(alt);
+          tr.waypoints = buildPath(tr.x, { x: targetPos.x, z: targetPos.z });
+        } else {
+          tr.targetPile = null;
+          tr.phase = 'returning';
+          tr.waypoints = buildPath(tr.x, standbySpot);
+        }
+      } else {
+        moving = true;
+        if (advanceAgentAlongPath(tr, speed, dt)) {
+          if (tr.targetPile) {
+            this.collectCashPileByTreasurer(tr.targetPile);
+            tr.collectCooldown = 0.25 / colStats.suctionRate;
+          }
+          const nextPile = pickTargetPile();
+          if (nextPile) {
+            tr.targetPile = nextPile;
+            const targetPos = getPilePos(nextPile);
+            tr.waypoints = buildPath(tr.x, { x: targetPos.x, z: targetPos.z });
+          } else {
+            tr.targetPile = null;
+            tr.phase = 'returning';
+            tr.waypoints = buildPath(tr.x, standbySpot);
+          }
+        }
+      }
+    } else if (tr.phase === 'returning') {
+      // Interrupt return walk if a cash pile just filled up (unless still stepping out of HR door)
+      const nextPile = tr.x < 7.6 ? pickTargetPile() : null;
+      if (nextPile) {
+        tr.targetPile = nextPile;
+        tr.phase = 'to_pile';
+        const targetPos = getPilePos(nextPile);
+        tr.waypoints = buildPath(tr.x, { x: targetPos.x, z: targetPos.z });
+        moving = true;
+      } else {
+        moving = true;
+        if (advanceAgentAlongPath(tr, speed, dt)) {
+          tr.phase = 'idle';
+          tr.targetPile = null;
+          tr.rotY = Math.PI * 0.85;
+        }
+      }
+    }
+
+    rig.group.position.set(tr.x, 0, tr.z);
+    rig.group.rotation.y = tr.rotY;
+
+    if (moving) {
+      const swing = Math.sin(tr.walkCycle) * 0.45;
+      rig.leftLeg.rotation.x = swing;
+      rig.rightLeg.rotation.x = -swing;
+      rig.leftArm.rotation.x = -swing * 0.55;
+      rig.rightArm.rotation.x = swing * 0.55;
+      rig.body.position.y = 0.36 + Math.abs(Math.cos(tr.walkCycle)) * 0.04;
+      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.08, leanAlpha);
+      rig.body.rotation.y = THREE.MathUtils.lerp(rig.body.rotation.y, 0, leanAlpha);
+
+      const stepIdx = Math.floor(tr.walkCycle / Math.PI);
+      if (stepIdx > tr.stepIdx) {
+        this.emitDustPuff(tr.x, tr.z);
+      }
+      tr.stepIdx = stepIdx;
+    } else {
+      rig.leftLeg.rotation.x = 0;
+      rig.rightLeg.rotation.x = 0;
+      rig.leftArm.rotation.x = Math.sin(this.elapsed * 2.1) * 0.04;
+      rig.rightArm.rotation.x = -Math.sin(this.elapsed * 2.1) * 0.04;
+      rig.body.position.y = 0.36 + Math.sin(this.elapsed * 2.3) * 0.015;
+      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0, leanAlpha);
+      rig.body.rotation.y = Math.sin(this.elapsed * 0.85) * 0.14;
     }
   }
 
@@ -3156,18 +6598,6 @@ export class ShopSceneController {
     }
 
     const lightCfg = this.currentLightCfg;
-    const bay0Active = Boolean(this.state.blacksmiths[0]?.unlocked);
-    const bay1Active = this.state.shopTier >= 3 && Boolean(this.state.blacksmiths[1]?.unlocked);
-    const bay0Intensity = bay0Active
-      ? computeForgeFlickerIntensity(lightCfg.forgeBay0.baseIntensity, this.elapsed, 0)
-      : 0;
-    const bay1Intensity = bay1Active
-      ? computeForgeFlickerIntensity(lightCfg.forgeBay1.baseIntensity, this.elapsed, 2.35)
-      : 0;
-
-    this.world.forgeLight.intensity = bay0Intensity;
-    this.world.forgeLightBay1.intensity = bay1Intensity;
-
     for (let i = 0; i < this.world.torchLights.length; i++) {
       this.world.torchLights[i].intensity = computeForgeFlickerIntensity(
         lightCfg.torchBaseIntensity,
@@ -3175,67 +6605,6 @@ export class ShopSceneController {
         1.1 + i * 2.1,
       );
       this.world.torchFlames[i].scale.y = 0.92 + Math.sin(this.elapsed * 11 + i) * 0.14;
-    }
-
-    // Subtle flicker on hearth apron floor bounce glow pools synchronized with firebox heat
-    const glowFactor =
-      lightCfg.forgeBay0.baseIntensity > 0 ? bay0Intensity / lightCfg.forgeBay0.baseIntensity : 1;
-    for (let i = 0; i < this.world.hearthGlowMeshes.length; i++) {
-      const gm = this.world.hearthGlowMeshes[i];
-      const baseOp = typeof gm.userData?.baseGlowOpacity === 'number' ? gm.userData.baseGlowOpacity : 0.28;
-      const mat = gm.material as THREE.MeshBasicMaterial;
-      mat.opacity = baseOp * (0.88 + 0.12 * glowFactor);
-    }
-
-    if (this.state.shopTier >= 3) {
-      for (const mat of this.world.tier3FireMaterials) {
-        mat.uniforms.uTime.value = this.elapsed;
-      }
-      for (const heatMesh of this.world.tier3HeatMeshes) {
-        const shaderMat = heatMesh.material as THREE.ShaderMaterial;
-        if (shaderMat.uniforms?.uTime) {
-          shaderMat.uniforms.uTime.value = this.elapsed;
-        }
-      }
-      for (const s of this.world.tier3SmokeSprites) {
-        const cycle = (this.elapsed * s.speed + s.phase) % 1;
-        s.mesh.position.set(
-          s.baseX + Math.sin(this.elapsed * 1.4 + s.phase) * 0.14,
-          s.baseY + cycle * 1.4,
-          s.baseZ,
-        );
-        const sc = 0.65 + cycle * 0.9;
-        s.mesh.scale.setScalar(sc);
-      }
-    }
-
-    const visibleSmiths = getVisibleBlacksmithCount(this.state.shopTier);
-    for (let i = 0; i < visibleSmiths; i++) {
-      const smith = this.state.blacksmiths[i];
-      const bay = this.world.blacksmithBays[i];
-      if (!smith.unlocked) continue;
-
-      const isCrafting = smith.activeCraft !== null;
-      bay.hotBilletMesh.visible = this.state.shopTier >= 3 && isCrafting;
-      bay.forgeWorkpiece.visible = this.state.shopTier < 3 && isCrafting;
-      bay.forgeEmbers.scale.y = 0.94 + Math.sin(this.elapsed * 7.2 + i * 1.4) * 0.08;
-
-      const arm = bay.smithRig.hammerArm;
-      if (isCrafting) {
-        this.smithHammerPhases[i] += dt * (7.2 + smith.level * 0.35);
-        const strike = Math.sin(this.smithHammerPhases[i]);
-        arm.rotation.x = -0.38 + strike * 0.78;
-        const hitDown = strike > 0.88;
-        if (hitDown && !this.smithLastHits[i]) {
-          const pos = SMITH_BAY_POSITIONS[i];
-          this.emitParticles(pos.anvilX, 1.1, pos.anvilZ, 3, false);
-        }
-        this.smithLastHits[i] = hitDown;
-      } else {
-        this.smithHammerPhases[i] += dt * 1.5;
-        arm.rotation.x = -0.14 + Math.sin(this.smithHammerPhases[i]) * 0.1;
-        this.smithLastHits[i] = false;
-      }
     }
   }
 
@@ -3253,7 +6622,9 @@ export class ShopSceneController {
         this.disposeChildGeometries(child);
       }
       if (this.playerCarrying) {
-        vm.carryAnchor.add(createWeaponMeshById(this.playerCarrying, this.materials, desiredTier));
+        const fpMesh = this.createGripPivotedWeapon(this.playerCarrying);
+        fpMesh.rotation.set(0.28, 0.14, -0.12);
+        vm.carryAnchor.add(fpMesh);
       }
       this.fpCarriedWeapon = this.playerCarrying;
       this.fpCarriedTier = desiredTier;
@@ -3273,23 +6644,11 @@ export class ShopSceneController {
       vm.carryAnchor.position.set(-0.07 + swayX, -0.18 + breathe + swayY, -0.49);
     } else {
       vm.carryAnchor.visible = false;
-      const nearSmith = Boolean(this.nearbyZone?.zone.startsWith('smith_'));
-      const swingArc =
-        this.playerWorkSwing > 0 ? Math.sin((this.playerWorkSwing / 0.25) * Math.PI) : 0;
-      const holdingHammer = nearSmith || swingArc > 0;
-      vm.hammerGroup.visible = holdingHammer;
-      vm.leftHand.position.set(-0.19 + swayX, (holdingHammer ? -0.31 : -0.285) + breathe + swayY, -0.44);
-      vm.rightHand.position.set(
-        (holdingHammer ? 0.17 : 0.19) + swayX,
-        (holdingHammer ? -0.2 : -0.285) + breathe - swayY,
-        -0.43 - swingArc * 0.06,
-      );
+      vm.hammerGroup.visible = false;
+      vm.leftHand.position.set(-0.19 + swayX, -0.285 + breathe + swayY, -0.44);
+      vm.rightHand.position.set(0.19 + swayX, -0.285 + breathe - swayY, -0.43);
       vm.leftHand.rotation.set(0.08, 0.28, -0.22);
-      vm.rightHand.rotation.set(
-        (holdingHammer ? 0.2 : 0.08) - swingArc * 0.92,
-        -0.24,
-        (holdingHammer ? 0.14 : 0.22) + swingArc * 0.14,
-      );
+      vm.rightHand.rotation.set(0.08, -0.24, 0.22);
     }
   }
 
@@ -3314,6 +6673,18 @@ export class ShopSceneController {
     this.controls.target.z = THREE.MathUtils.lerp(this.controls.target.z, this.playerZ, followAlpha);
     this.camera.position.copy(this.controls.target).add(BASE_ISO_OFFSET);
 
+    // Keep directional sun shadow frustum centered around active wing so Hall 2 gets crisp shadows at zero extra GPU cost
+    if (this.tycoon?.builtPads.hall_2_expansion) {
+      const targetShadowX = Math.max(-26, Math.min(0, this.controls.target.x));
+      const basePos = this.currentLightCfg.key.position;
+      this.keyLight.target.position.x = THREE.MathUtils.lerp(
+        this.keyLight.target.position.x,
+        targetShadowX,
+        followAlpha,
+      );
+      this.keyLight.position.x = basePos[0] + this.keyLight.target.position.x;
+    }
+
     if (this.cameraResetting) {
       this.camera.zoom = THREE.MathUtils.damp(this.camera.zoom, this.targetZoom, 6.0, dt);
       this.camera.updateProjectionMatrix();
@@ -3328,11 +6699,26 @@ export class ShopSceneController {
   }
 
   private emitHudSnapshot() {
-    const maxPerWeapon = getDisplaySlotsPerWeapon(this.state);
-    const unlockedCount = getUnlockedWeaponsForTier(this.state.shopTier).length;
-    const totalStock = getTotalDisplayedStock(this.state);
-    const maxTotalStock = maxPerWeapon * unlockedCount;
-    const front = this.getFrontCheckoutCustomer();
+    const maxPerWeapon = this.tycoon
+      ? getRackCapacityForWeapon(this.tycoon, 'woodenSword')
+      : getDisplaySlotsPerWeapon(this.state);
+    const builtLines = getBuiltWeaponLines(this.tycoon);
+    const totalStock =
+      builtLines.length > 0
+        ? builtLines.reduce((sum, w) => sum + (this.state.inventory[w] ?? 0), 0)
+        : (this.state.inventory.woodenSword ?? 0);
+    const maxTotalStock =
+      builtLines.length > 0 && this.tycoon
+        ? builtLines.reduce((sum, w) => sum + getRackCapacityForWeapon(this.tycoon, w), 0)
+        : maxPerWeapon;
+    const front1 = this.getFrontCheckoutCustomer(1);
+    const front2 = this.getFrontCheckoutCustomer(2);
+    const front =
+      front2 && front2.agent.phase === 'paying'
+        ? front2
+        : front1 && front1.agent.phase === 'paying'
+          ? front1
+          : front1 ?? front2;
     const waitingQueueCount = this.customers.filter(
       (c) =>
         !c.agent.despawned &&
@@ -3360,6 +6746,13 @@ export class ShopSceneController {
 
     const totalSalaryPerCycle = getTotalSalaryPerCycle(this.state);
     const smith0 = this.state.blacksmiths[0];
+    const factoriesMap = this.tycoon ? ensureTycoonFactoriesMap(this.tycoon) : null;
+    const totalReadyCount = factoriesMap
+      ? TYCOON_WEAPON_ORDER.reduce(
+          (sum, w) => sum + (factoriesMap[w].built ? factoriesMap[w].readyCount : 0),
+          0,
+        )
+      : 0;
 
     this.callbacks.onHudUpdate({
       shopTier: this.state.shopTier,
@@ -3384,9 +6777,54 @@ export class ShopSceneController {
       readyBuffer: { ...this.state.readyBuffer },
       orderReadyBuffer: this.state.orderReadyBuffer.map((e) => ({ ...e })),
       productLevels: { ...this.state.productLevels },
-      totalReadyCount: getTotalReadyCount(this.state),
+      totalReadyCount,
       playerCarrying: this.playerCarrying,
       playerCarryingOrderId: this.playerCarryingOrderId,
+      playerCarryStack: [...this.playerCarryStack],
+      playerCarryCapacity: getPlayerCarryCapacity(this.tycoon?.playerCarryLevel ?? 1),
+      tycoon: this.tycoon
+        ? {
+            ...this.tycoon,
+            builtPads: { ...this.tycoon.builtPads },
+            factory: { ...this.tycoon.factory },
+            factories: factoriesMap
+              ? ({
+                  woodenSword: { ...factoriesMap.woodenSword },
+                  ironSword: { ...factoriesMap.ironSword },
+                  knightShield: { ...factoriesMap.knightShield },
+                  battleAxe: { ...factoriesMap.battleAxe },
+                  royalBow: { ...factoriesMap.royalBow },
+                  arcaneStaff: { ...factoriesMap.arcaneStaff },
+                })
+              : undefined,
+            employees: {
+              1: { ...this.tycoon.employees[1] },
+              2: { ...this.tycoon.employees[2] },
+              3: { ...this.tycoon.employees[3] },
+              4: { ...this.tycoon.employees[4] },
+              5: { ...this.tycoon.employees[5] },
+              6: { ...this.tycoon.employees[6] },
+              7: { ...this.tycoon.employees[7] },
+            },
+            armyDriveThru: {
+              ...ensureArmyDriveThruState(this.tycoon),
+              supplyStock: [...ensureArmyDriveThruState(this.tycoon).supplyStock],
+              carts: ensureArmyDriveThruState(this.tycoon).carts.map((c) => ({ ...c })),
+            },
+            extraShelves: {
+              hall1: {
+                level: ensureExtraDisplayShelvesState(this.tycoon).hall1.level,
+                stock: [...ensureExtraDisplayShelvesState(this.tycoon).hall1.stock],
+              },
+              hall2: {
+                level: ensureExtraDisplayShelvesState(this.tycoon).hall2.level,
+                stock: [...ensureExtraDisplayShelvesState(this.tycoon).hall2.stock],
+              },
+            },
+            xpGrantedFlags: { ...this.tycoon.xpGrantedFlags },
+            rackLevels: { ...ensureTycoonRackLevelsMap(this.tycoon) },
+          }
+        : undefined,
       maxPerWeapon,
       totalStock,
       maxTotalStock,
@@ -3445,7 +6883,7 @@ export class ShopSceneController {
 
     const rawDt = Math.max(0.001, (nowMs - this.lastFrameMs) / 1000);
     this.lastFrameMs = nowMs;
-    const totalDt = Math.min(rawDt, 0.35);
+    const totalDt = Math.min(rawDt, 2.0);
 
     this.updateAtmosphereAndForge(Math.min(totalDt, 0.05));
     this.updateParticles(Math.min(totalDt, 0.08));
@@ -3457,24 +6895,7 @@ export class ShopSceneController {
         remaining -= step;
 
         this.updatePlayer(step);
-
-        const events = advanceAllBlacksmiths(this.state, step);
-        if (events.length > 0) {
-          this.handleCraftFinished(events.map((e) => e.weaponId));
-        }
-
-        const { failedOrders } = tickActiveOrders(this.state, step);
-        if (failedOrders.length > 0) {
-          const t = STRINGS[this.state.language];
-          for (const exp of failedOrders) {
-            const title = t.specialOrderTitles[exp.titleKey] ?? exp.titleKey;
-            this.callbacks.onToast(t.specialOrderExpiredToast(title), 'warn');
-          }
-          this.syncRackVisuals();
-          saveGameState(this.state);
-          this.emitHudSnapshot();
-        }
-
+        this.updateTycoonFactory(step);
         this.updateCustomers(step);
         this.updateStaff(step);
       }
@@ -3482,15 +6903,65 @@ export class ShopSceneController {
       this.hudSyncAccumulator += totalDt;
       if (this.hudSyncAccumulator >= 0.1) {
         this.hudSyncAccumulator = 0;
+        this.tycoon.lastActiveTimestampMs = Date.now();
         this.emitHudSnapshot();
       }
     }
 
     this.updateFirstPersonViewmodel();
     this.updateCameraFraming(totalDt);
-    this.renderer.render(this.scene, this.activeCamera);
+    this.renderActiveView(Math.min(totalDt, 0.05));
     this.scheduleNextFrame();
   };
+
+  private renderActiveView(dt: number) {
+    if (this.hrRoomActive && this.hrStage) {
+      const width = Math.max(this.container.clientWidth, 320);
+      const height = Math.max(this.container.clientHeight, 240);
+      const vpY = Math.floor(height * 0.6);
+      const vpH = Math.max(120, height - vpY);
+
+      this.hrStage.update(dt, width, vpH);
+
+      // Temporarily isolate HR Stage lighting & backdrop from the main shop world (single WebGL context)
+      this.savedShopBackground = this.scene.background;
+      this.savedShopFog = this.scene.fog;
+      const prevHemi = this.hemiLight.visible;
+      const prevKey = this.keyLight.visible;
+      const prevFill = this.fillLight.visible;
+      const prevRim = this.rimLight.visible;
+
+      this.scene.background = this.hrStageBackground;
+      this.scene.fog = null;
+      this.hemiLight.visible = false;
+      this.keyLight.visible = false;
+      this.fillLight.visible = false;
+      this.rimLight.visible = false;
+
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, width, height);
+      this.renderer.setClearColor(this.hrStageBackground, 1);
+      this.renderer.clear();
+
+      this.renderer.setScissorTest(true);
+      this.renderer.setViewport(0, vpY, width, vpH);
+      this.renderer.setScissor(0, vpY, width, vpH);
+      this.renderer.render(this.scene, this.hrStage.camera);
+
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, width, height);
+
+      this.scene.background = this.savedShopBackground;
+      this.scene.fog = this.savedShopFog;
+      this.hemiLight.visible = prevHemi;
+      this.keyLight.visible = prevKey;
+      this.fillLight.visible = prevFill;
+      this.rimLight.visible = prevRim;
+      return;
+    }
+
+    this.renderer.render(this.scene, this.activeCamera);
+  }
 
   private scheduleNextFrame() {
     if (this.disposed) return;
@@ -3547,6 +7018,10 @@ export class ShopSceneController {
     for (const c of this.customers) {
       c.rig.badgeTexture.dispose();
     }
+    this.clearStaffGreetingBubbles();
+    this.staffGreetingBubbleTex?.dispose();
+    this.staffGreetingBubbleTex = null;
+    this.hrStage?.dispose();
     this.controls.dispose();
     disposeShopTextures(this.textures);
     this.scene.traverse((obj) => {

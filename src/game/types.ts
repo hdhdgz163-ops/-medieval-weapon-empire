@@ -1,3 +1,5 @@
+import type { TycoonSaveExtension } from './tycoon';
+
 export type ShopTier = 1 | 2 | 3 | 4;
 
 export type WeaponId =
@@ -11,7 +13,11 @@ export type WeaponId =
   | 'ironAxe'
   | 'ironWarhammer'
   | 'ironSword'
-  | 'ironSickle';
+  | 'ironSickle'
+  | 'knightShield'
+  | 'battleAxe'
+  | 'royalBow'
+  | 'arcaneStaff';
 
 export type RackCategoryId = 'swords' | 'daggers' | 'heavy';
 
@@ -203,6 +209,7 @@ export interface ShopSaveState {
   playerPos: { x: number; z: number };
   language: LanguageCode;
   muted: boolean;
+  tycoon?: TycoonSaveExtension;
 }
 
 export type CustomerPhase =
@@ -234,6 +241,7 @@ export interface CustomerAgent {
   browsedRacksCount?: number;
   maxBrowseRacks?: number;
   rackSlotIndex?: number;
+  targetExtraShelfHall?: 1 | 2;
   paymentCompleted?: boolean;
   leftEmptyHanded?: boolean;
   queueWaitTimer?: number;
@@ -243,6 +251,7 @@ export interface CustomerAgent {
   walkCycle: number;
   waypoints: Array<{ x: number; z: number }>;
   queueSlot: number;
+  assignedCheckout?: 1 | 2;
   phaseTimer: number;
   phaseDuration: number;
   hasReservedCheckout: boolean;
@@ -293,6 +302,9 @@ export interface HudSnapshot {
   totalReadyCount: number;
   playerCarrying: WeaponId | null;
   playerCarryingOrderId: string | null;
+  playerCarryStack?: WeaponId[];
+  playerCarryCapacity?: number;
+  tycoon?: TycoonSaveExtension;
   maxPerWeapon: number;
   totalStock: number;
   maxTotalStock: number;

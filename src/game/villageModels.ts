@@ -10,10 +10,21 @@ function createMedievalHouse(
     roofMat: THREE.Material;
     trimMat: THREE.Material;
     rotY?: number;
+    stories?: 1 | 2;
+    hasGableDormer?: boolean;
   },
 ): THREE.Group {
   const g = new THREE.Group();
-  const { width, depth, height, roofMat, trimMat, rotY = 0 } = opts;
+  const {
+    width,
+    depth,
+    height,
+    roofMat,
+    trimMat,
+    rotY = 0,
+    stories = 1,
+    hasGableDormer = false,
+  } = opts;
 
   // Heavy beveled stone plinth foundation
   const plinth = new THREE.Mesh(
@@ -25,12 +36,57 @@ function createMedievalHouse(
   plinth.castShadow = true;
   g.add(plinth);
 
-  // Warm stucco plaster walls
+  // First story warm stucco plaster walls
   const body = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mats.plaster);
   body.position.y = 0.56 + height / 2;
   body.castShadow = true;
   body.receiveShadow = true;
   g.add(body);
+
+  let topWallY = 0.56 + height;
+  let upperWidth = width;
+  let upperDepth = depth;
+
+  // Optional 2nd story overhanging Tudor jetty
+  if (stories === 2) {
+    upperWidth = width + 0.42;
+    upperDepth = depth + 0.42;
+    const upperH = height * 0.78;
+    const jettySupport = new THREE.Mesh(
+      new THREE.BoxGeometry(upperWidth + 0.14, 0.18, upperDepth + 0.14),
+      trimMat,
+    );
+    jettySupport.position.y = topWallY + 0.04;
+    jettySupport.castShadow = true;
+    g.add(jettySupport);
+
+    const upperBody = new THREE.Mesh(
+      new THREE.BoxGeometry(upperWidth, upperH, upperDepth),
+      mats.plaster,
+    );
+    upperBody.position.y = topWallY + 0.1 + upperH / 2;
+    upperBody.castShadow = true;
+    upperBody.receiveShadow = true;
+    g.add(upperBody);
+
+    // Upper corner timber studs
+    [
+      [-upperWidth / 2, -upperDepth / 2],
+      [upperWidth / 2, -upperDepth / 2],
+      [-upperWidth / 2, upperDepth / 2],
+      [upperWidth / 2, upperDepth / 2],
+    ].forEach(([bx, bz]) => {
+      const uPost = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, upperH + 0.1, 0.18),
+        mats.darkWood,
+      );
+      uPost.position.set(bx, topWallY + 0.1 + upperH / 2, bz);
+      uPost.castShadow = true;
+      g.add(uPost);
+    });
+
+    topWallY += 0.1 + upperH;
+  }
 
   // Rich Tudor Half-Timber Framing (Corner posts, mid studs, belt beams & diagonal X-bracing)
   const beamThick = 0.18;
@@ -60,7 +116,7 @@ function createMedievalHouse(
     g.add(beltBeam);
   });
 
-  // Diagonal timber braces on front & back upper half-timber bays (matching attached village house)
+  // Diagonal timber braces on front & back upper half-timber bays
   const braceLen = Math.hypot(width * 0.42, height * 0.44);
   const braceAngle = Math.atan2(height * 0.44, width * 0.42);
   [-1, 1].forEach((sideZ) => {
@@ -80,42 +136,54 @@ function createMedievalHouse(
   });
 
   // Overhanging Pitched Shingle Roof + Gable Timber Vergeboards
-  const roofH = 1.95;
-  const roofHalfSpan = depth / 2 + 0.48;
+  const roofH = stories === 2 ? 2.15 : 1.95;
+  const roofHalfSpan = upperDepth / 2 + 0.48;
   const slopeLen = Math.hypot(roofHalfSpan, roofH);
   const slopeAngle = Math.atan2(roofH, roofHalfSpan);
 
   const slopeFront = new THREE.Mesh(
-    new THREE.BoxGeometry(width + 0.72, 0.2, slopeLen),
+    new THREE.BoxGeometry(upperWidth + 0.72, 0.2, slopeLen),
     roofMat,
   );
-  slopeFront.position.set(0, 0.56 + height + roofH * 0.46, roofHalfSpan * 0.48);
+  slopeFront.position.set(0, topWallY + roofH * 0.46, roofHalfSpan * 0.48);
   slopeFront.rotation.x = slopeAngle;
   slopeFront.castShadow = true;
   slopeFront.receiveShadow = true;
   g.add(slopeFront);
 
   const slopeBack = new THREE.Mesh(
-    new THREE.BoxGeometry(width + 0.72, 0.2, slopeLen),
+    new THREE.BoxGeometry(upperWidth + 0.72, 0.2, slopeLen),
     roofMat,
   );
-  slopeBack.position.set(0, 0.56 + height + roofH * 0.46, -roofHalfSpan * 0.48);
+  slopeBack.position.set(0, topWallY + roofH * 0.46, -roofHalfSpan * 0.48);
   slopeBack.rotation.x = -slopeAngle;
   slopeBack.castShadow = true;
   slopeBack.receiveShadow = true;
   g.add(slopeBack);
 
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(width + 0.78, 0.24, 0.26), trimMat);
-  ridge.position.y = 0.56 + height + roofH * 0.94;
+  const ridge = new THREE.Mesh(new THREE.BoxGeometry(upperWidth + 0.78, 0.24, 0.26), trimMat);
+  ridge.position.y = topWallY + roofH * 0.94;
   g.add(ridge);
+
+  if (hasGableDormer) {
+    const dormer = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, 1.1), mats.plaster);
+    dormer.position.set(0, topWallY + roofH * 0.44, roofHalfSpan * 0.42);
+    dormer.castShadow = true;
+    g.add(dormer);
+    const dormerRoof = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.72, 4), roofMat);
+    dormerRoof.rotation.y = Math.PI / 4;
+    dormerRoof.position.set(0, topWallY + roofH * 0.44 + 0.75, roofHalfSpan * 0.42);
+    dormerRoof.castShadow = true;
+    g.add(dormerRoof);
+  }
 
   // Masonry Stone Chimney with stepped cap
   const chimney = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.85, 0.68), mats.wall);
-  chimney.position.set(width * 0.28, 0.56 + height + 1.25, -depth * 0.18);
+  chimney.position.set(upperWidth * 0.28, topWallY + 1.25, -upperDepth * 0.18);
   chimney.castShadow = true;
   g.add(chimney);
   const chimneyCap = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.18, 0.84), mats.hearthStone);
-  chimneyCap.position.set(width * 0.28, 0.56 + height + 2.2, -depth * 0.18);
+  chimneyCap.position.set(upperWidth * 0.28, topWallY + 2.2, -upperDepth * 0.18);
   g.add(chimneyCap);
 
   // Arched Heavy Timber Door & Timber-Framed Warm Windows
@@ -139,6 +207,12 @@ function createMedievalHouse(
     const frame = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.14, 0.16), mats.darkWood);
     frame.position.set(wx, 0.56 + height * 0.72 - 0.34, depth / 2 + 0.07);
     g.add(frame);
+
+    if (stories === 2) {
+      const uWin = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.1), winMat);
+      uWin.position.set(wx, topWallY - height * 0.36, upperDepth / 2 + 0.05);
+      g.add(uWin);
+    }
   });
 
   g.rotation.y = rotY;
@@ -272,7 +346,93 @@ function createVillageWell(mats: ShopMaterials): THREE.Group {
   return g;
 }
 
-function createStylizedTree(mats: ShopMaterials, scale: number, kind: 'oak' | 'pine'): THREE.Group {
+function createVillageLanternPost(mats: ShopMaterials, rotY = 0): THREE.Group {
+  const g = new THREE.Group();
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.34, 0.44), mats.hearthStone);
+  plinth.position.y = 0.17;
+  plinth.castShadow = true;
+  g.add(plinth);
+
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.65, 0.16), mats.darkWood);
+  post.position.y = 1.62;
+  post.castShadow = true;
+  g.add(post);
+
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 0.12), mats.darkWood);
+  arm.position.set(0.28, 2.78, 0);
+  arm.castShadow = true;
+  g.add(arm);
+
+  const brace = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.09, 0.09), mats.darkWood);
+  brace.position.set(0.18, 2.58, 0);
+  brace.rotation.z = Math.PI / 4;
+  g.add(brace);
+
+  const lanternCage = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.34, 0.26), mats.iron);
+  lanternCage.position.set(0.55, 2.52, 0);
+  g.add(lanternCage);
+
+  const lanternCore = new THREE.Mesh(
+    new THREE.BoxGeometry(0.18, 0.22, 0.18),
+    new THREE.MeshStandardMaterial({
+      color: 0xffe29a,
+      emissive: 0xff9d2e,
+      emissiveIntensity: 1.35,
+      roughness: 0.25,
+    }),
+  );
+  lanternCore.position.set(0.55, 2.52, 0);
+  g.add(lanternCore);
+
+  g.rotation.y = rotY;
+  return g;
+}
+
+function createTownGateArchway(mats: ShopMaterials): THREE.Group {
+  const g = new THREE.Group();
+  [-2.5, 2.5].forEach((px) => {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(1.35, 4.2, 1.55), mats.hearthStone);
+    pier.position.set(px, 2.1, 0);
+    pier.castShadow = true;
+    pier.receiveShadow = true;
+    g.add(pier);
+  });
+
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(6.6, 1.1, 1.65), mats.wall);
+  lintel.position.set(0, 4.55, 0);
+  lintel.castShadow = true;
+  g.add(lintel);
+
+  for (let c = -3; c <= 3; c++) {
+    const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.55, 1.5), mats.hearthStone);
+    merlon.position.set(c * 0.92, 5.36, 0);
+    merlon.castShadow = true;
+    g.add(merlon);
+  }
+
+  // Heraldic Guild Banners hanging on gate piers
+  [-2.45, 2.45].forEach((bx, idx) => {
+    const banner = new THREE.Mesh(
+      new THREE.BoxGeometry(0.68, 1.65, 0.06),
+      idx === 0 ? mats.crimson : mats.cobalt,
+    );
+    banner.position.set(bx, 2.65, -0.82);
+    banner.castShadow = true;
+    g.add(banner);
+
+    const goldBar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.08, 0.1), mats.brass);
+    goldBar.position.set(bx, 3.5, -0.82);
+    g.add(goldBar);
+  });
+
+  return g;
+}
+
+function createStylizedTree(
+  mats: ShopMaterials,
+  scale: number,
+  kind: 'oak' | 'pine' | 'cypress',
+): THREE.Group {
   const tree = new THREE.Group();
   tree.scale.setScalar(scale);
 
@@ -290,6 +450,15 @@ function createStylizedTree(mats: ShopMaterials, scale: number, kind: 'oak' | 'p
     t2.position.y = 2.75;
     t2.castShadow = true;
     tree.add(t2);
+  } else if (kind === 'cypress') {
+    const c1 = new THREE.Mesh(new THREE.ConeGeometry(0.76, 2.45, 7), mats.foliage);
+    c1.position.y = 2.25;
+    c1.castShadow = true;
+    tree.add(c1);
+    const c2 = new THREE.Mesh(new THREE.ConeGeometry(0.54, 1.55, 7), mats.foliageLight);
+    c2.position.y = 3.15;
+    c2.castShadow = true;
+    tree.add(c2);
   } else {
     const c1 = new THREE.Mesh(new THREE.IcosahedronGeometry(1.02, 1), mats.foliage);
     c1.position.set(0, 1.95, 0);
@@ -332,71 +501,143 @@ function addWoodenFenceRun(
   });
 }
 
-function addStylizedGrassTufts(root: THREE.Group, mats: ShopMaterials) {
-  // Faceted angular grass blades along exterior courtyard grass edges (matching attached screenshot 1!)
+function addNaturalRockOutcropsInstanced(
+  root: THREE.Group,
+  mats: ShopMaterials,
+  westPreGroup?: THREE.Group,
+) {
+  const rockGeo = new THREE.DodecahedronGeometry(0.45, 0);
+  const placements: Array<{ x: number; z: number; sx: number; sy: number; sz: number; rotY: number }> = [
+    { x: -14.2, z: 9.6, sx: 1.25, sy: 0.78, sz: 1.05, rotY: 0.4 },
+    { x: -13.6, z: 9.9, sx: 0.72, sy: 0.55, sz: 0.68, rotY: 1.1 },
+    { x: 11.8, z: 9.4, sx: 1.3, sy: 0.82, sz: 1.1, rotY: 2.1 },
+    { x: 12.4, z: 9.65, sx: 0.78, sy: 0.58, sz: 0.74, rotY: 0.8 },
+    { x: -14.6, z: 4.5, sx: 1.45, sy: 0.92, sz: 1.2, rotY: 1.7 },
+    { x: -14.4, z: -6.2, sx: 1.35, sy: 0.85, sz: 1.15, rotY: 0.3 },
+    { x: 14.2, z: -5.8, sx: 1.4, sy: 0.88, sz: 1.18, rotY: 2.6 },
+    { x: 13.8, z: 5.1, sx: 1.22, sy: 0.76, sz: 1.04, rotY: 1.4 },
+    { x: -9.8, z: 18.2, sx: 1.35, sy: 0.85, sz: 1.12, rotY: 0.9 },
+    { x: 9.8, z: 18.2, sx: 1.3, sy: 0.8, sz: 1.08, rotY: 2.3 },
+    { x: -4.2, z: -14.2, sx: 1.5, sy: 0.95, sz: 1.25, rotY: 1.9 },
+    { x: 4.6, z: -14.4, sx: 1.42, sy: 0.88, sz: 1.18, rotY: 0.5 },
+  ];
+
+  const mainPlacements = placements.filter((p) => !(p.x < -13.0 && p.x > -34.0 && p.z > -13.2 && p.z < 9.5));
+  const westPlacements = placements.filter((p) => p.x < -13.0 && p.x > -34.0 && p.z > -13.2 && p.z < 9.5);
+
+  const buildBatch = (target: THREE.Group, items: typeof placements) => {
+    if (items.length === 0) return;
+    const inst = new THREE.InstancedMesh(rockGeo, mats.hearthStone, items.length);
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+    items.forEach((p, idx) => {
+      dummy.position.set(p.x, p.sy * 0.22 - 0.04, p.z);
+      dummy.rotation.set(0.08 * ((idx % 3) - 1), p.rotY, 0.06 * ((idx % 2) - 0.5));
+      dummy.scale.set(p.sx, p.sy, p.sz);
+      dummy.updateMatrix();
+      inst.setMatrixAt(idx, dummy.matrix);
+      tint.setHex(idx % 2 === 0 ? 0x8f897f : 0x777168);
+      inst.setColorAt(idx, tint);
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    target.add(inst);
+  };
+
+  buildBatch(root, mainPlacements);
+  buildBatch(westPreGroup ?? root, westPlacements);
+}
+
+function addStylizedGrassTufts(
+  root: THREE.Group,
+  mats: ShopMaterials,
+  westPreGroup?: THREE.Group,
+) {
   const bladeGeo = new THREE.ConeGeometry(0.16, 0.62, 4);
   const clusters: Array<[number, number]> = [
-    [-11.2, 8.6],
-    [-10.4, 9.2],
-    [-12.0, 6.2],
-    [-11.8, 2.4],
-    [-12.0, -3.5],
-    [-11.4, -7.8],
+    [-14.6, 8.6],
+    [-13.8, 9.6],
+    [-14.8, 6.2],
+    [-14.8, 2.4],
+    [-14.8, -3.5],
+    [-14.4, -7.8],
     [12.4, -5.5],
     [12.8, -1.5],
     [12.4, 3.2],
     [12.0, 6.4],
-    [8.8, 8.2],
+    [11.4, 9.4],
     [-9.6, 14.4],
     [9.8, 14.6],
     [-3.8, 14.4],
     [3.8, 14.4],
+    [-14.5, 14.8],
+    [14.5, 14.8],
+    [-6.2, 19.2],
+    [6.2, 19.2],
   ];
 
-  const bladesPerCluster = 10;
-  const total = clusters.length * bladesPerCluster;
-  const inst = new THREE.InstancedMesh(bladeGeo, mats.foliageLight, total);
-  inst.castShadow = true;
-  inst.receiveShadow = true;
+  const isInsideHall2 = ([cx, cz]: [number, number]) =>
+    cx < -13.0 && cx > -34.0 && cz > -16.2 && cz < 9.5;
+  const mainClusters = clusters.filter((c) => !isInsideHall2(c));
+  const westClusters = clusters.filter((c) => isInsideHall2(c));
 
-  const dummy = new THREE.Object3D();
-  const tint = new THREE.Color();
-  let idx = 0;
+  const buildBatch = (target: THREE.Group, list: Array<[number, number]>) => {
+    if (list.length === 0) return;
+    const bladesPerCluster = 10;
+    const total = list.length * bladesPerCluster;
+    const inst = new THREE.InstancedMesh(bladeGeo, mats.foliageLight, total);
+    inst.castShadow = true;
+    inst.receiveShadow = true;
 
-  clusters.forEach(([cx, cz], cIdx) => {
-    for (let b = 0; b < bladesPerCluster; b++) {
-      const angle = ((cIdx * 7 + b * 2.3) % 6.28);
-      const radius = ((b % 3) * 0.28 + 0.18);
-      const bx = cx + Math.cos(angle) * radius;
-      const bz = cz + Math.sin(angle) * radius;
-      const hScale = 0.72 + ((cIdx + b) % 4) * 0.22;
-      dummy.position.set(bx, 0.22 * hScale - 0.04, bz);
-      dummy.rotation.set(
-        ((b % 3) - 1) * 0.16,
-        angle,
-        (((cIdx + b) % 3) - 1) * 0.14,
-      );
-      dummy.scale.set(0.85, hScale, 0.85);
-      dummy.updateMatrix();
-      inst.setMatrixAt(idx, dummy.matrix);
-      tint.setHex(b % 2 === 0 ? 0x5c9c3c : 0x437c2d);
-      inst.setColorAt(idx, tint);
-      idx++;
-    }
-  });
-  inst.instanceMatrix.needsUpdate = true;
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  root.add(inst);
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+    let idx = 0;
+
+    list.forEach(([cx, cz], cIdx) => {
+      for (let b = 0; b < bladesPerCluster; b++) {
+        const angle = (cIdx * 7 + b * 2.3) % 6.28;
+        const radius = (b % 3) * 0.28 + 0.18;
+        const bx = cx + Math.cos(angle) * radius;
+        const bz = cz + Math.sin(angle) * radius;
+        const hScale = 0.72 + ((cIdx + b) % 4) * 0.22;
+        dummy.position.set(bx, 0.22 * hScale - 0.04, bz);
+        dummy.rotation.set(
+          ((b % 3) - 1) * 0.16,
+          angle,
+          (((cIdx + b) % 3) - 1) * 0.14,
+        );
+        dummy.scale.set(0.85, hScale, 0.85);
+        dummy.updateMatrix();
+        inst.setMatrixAt(idx, dummy.matrix);
+        tint.setHex(b % 2 === 0 ? 0x5c9c3c : 0x437c2d);
+        inst.setColorAt(idx, tint);
+        idx++;
+      }
+    });
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    target.add(inst);
+  };
+
+  buildBatch(root, mainClusters);
+  buildBatch(westPreGroup ?? root, westClusters);
 }
 
 export function buildMedievalVillageSurroundings(
   root: THREE.Group,
   mats: ShopMaterials,
-) {
-  // 1. Lush Meadow Grass Ground Plane
-  const grassGround = new THREE.Mesh(new THREE.PlaneGeometry(94, 94), mats.grass);
+): { hall2PreExpansionProps: THREE.Group } {
+  const hall2PreExpansionProps = new THREE.Group();
+  hall2PreExpansionProps.name = 'hall2_pre_expansion_props';
+  hall2PreExpansionProps.userData.dynamic = true;
+  root.add(hall2PreExpansionProps);
+
+  // 1. Lush Meadow Grass Ground Plane (widened west for Hall 2 + Army Drive-Thru road)
+  const grassGround = new THREE.Mesh(new THREE.PlaneGeometry(132, 100), mats.grass);
   grassGround.rotation.x = -Math.PI / 2;
-  grassGround.position.y = -0.06;
+  grassGround.position.set(-14, -0.06, 0);
   grassGround.receiveShadow = true;
   root.add(grassGround);
 
@@ -406,8 +647,8 @@ export function buildMedievalVillageSurroundings(
   frontPlaza.receiveShadow = true;
   root.add(frontPlaza);
 
-  const mainStreet = new THREE.Mesh(new THREE.BoxGeometry(50.0, 0.055, 4.0), mats.cobble);
-  mainStreet.position.set(0, -0.032, 11.8);
+  const mainStreet = new THREE.Mesh(new THREE.BoxGeometry(74.0, 0.055, 4.0), mats.cobble);
+  mainStreet.position.set(-10, -0.032, 11.8);
   mainStreet.receiveShadow = true;
   root.add(mainStreet);
 
@@ -419,21 +660,41 @@ export function buildMedievalVillageSurroundings(
   // Stone sidewalk curbs & wooden garden fence border along lawn edges
   const curbN1 = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.14, 0.28), mats.hearthStone);
   curbN1.position.set(-15.0, 0.03, 9.9);
-  root.add(curbN1);
+  hall2PreExpansionProps.add(curbN1);
   const curbN2 = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.14, 0.28), mats.hearthStone);
   curbN2.position.set(17.0, 0.03, 9.9);
   root.add(curbN2);
 
-  addWoodenFenceRun(root, mats, -13.2, -9.8, 9.5);
+  addWoodenFenceRun(hall2PreExpansionProps, mats, -16.8, -13.6, 9.5);
   addWoodenFenceRun(root, mats, 12.2, 16.5, 9.5);
-  addStylizedGrassTufts(root, mats);
+  addStylizedGrassTufts(root, mats, hall2PreExpansionProps);
+  addNaturalRockOutcropsInstanced(root, mats, hall2PreExpansionProps);
 
-  // 3. Village Stone Fountain/Well on left courtyard corner
+  // 3. Village Stone Fountain/Well on left courtyard corner + Town Gate Archway at South Entrance
   const well = createVillageWell(mats);
   well.position.set(-8.2, 0, 15.0);
   root.add(well);
 
-  // 4. Tudor Half-Timbered Houses & Market Stalls around the Village
+  const southGate = createTownGateArchway(mats);
+  southGate.position.set(0, -0.04, 23.5);
+  root.add(southGate);
+
+  // Street Lantern Posts lighting the cobblestone plaza and south approach road
+  const lanternCoords: Array<{ x: number; z: number; rotY: number }> = [
+    { x: -3.6, z: 10.6, rotY: 0 },
+    { x: 3.6, z: 10.6, rotY: Math.PI },
+    { x: -2.8, z: 15.6, rotY: 0 },
+    { x: 2.8, z: 15.6, rotY: Math.PI },
+    { x: -12.5, z: 10.6, rotY: -Math.PI / 2 },
+    { x: 12.5, z: 10.6, rotY: -Math.PI / 2 },
+  ];
+  lanternCoords.forEach((lp) => {
+    const post = createVillageLanternPost(mats, lp.rotY);
+    post.position.set(lp.x, -0.02, lp.z);
+    root.add(post);
+  });
+
+  // 4. Varied 1-Story & 2-Story Tudor Half-Timbered Houses & Guild Halls around the Village
   const houses: Array<{
     x: number;
     z: number;
@@ -442,13 +703,17 @@ export function buildMedievalVillageSurroundings(
     h: number;
     roof: THREE.Material;
     rotY: number;
+    stories?: 1 | 2;
+    hasGableDormer?: boolean;
   }> = [
-    { x: -16.5, z: 16.5, w: 5.0, d: 3.8, h: 2.8, roof: mats.roofTerracotta, rotY: 0 },
-    { x: 15.5, z: 16.5, w: 5.2, d: 4.0, h: 3.0, roof: mats.roofSlate, rotY: 0 },
-    { x: -17.0, z: -2.0, w: 4.6, d: 5.4, h: 2.9, roof: mats.roofSlate, rotY: Math.PI / 2 },
-    { x: 17.8, z: -2.6, w: 4.8, d: 5.0, h: 2.7, roof: mats.roofTerracotta, rotY: -Math.PI / 2 },
-    { x: -7.5, z: -15.5, w: 5.4, d: 3.8, h: 3.1, roof: mats.roofTerracotta, rotY: 0 },
-    { x: 6.5, z: -15.5, w: 4.8, d: 3.8, h: 2.7, roof: mats.roofSlate, rotY: 0 },
+    { x: -16.5, z: 16.5, w: 5.0, d: 3.8, h: 2.8, roof: mats.roofTerracotta, rotY: 0, stories: 2, hasGableDormer: true },
+    { x: 15.5, z: 16.5, w: 5.2, d: 4.0, h: 3.0, roof: mats.roofSlate, rotY: 0, stories: 2 },
+    { x: -17.0, z: -2.0, w: 4.6, d: 5.4, h: 2.9, roof: mats.roofSlate, rotY: Math.PI / 2, stories: 1, hasGableDormer: true },
+    { x: 17.8, z: -2.6, w: 4.8, d: 5.0, h: 2.7, roof: mats.roofTerracotta, rotY: -Math.PI / 2, stories: 2 },
+    { x: -7.5, z: -20.2, w: 5.4, d: 3.8, h: 3.1, roof: mats.roofTerracotta, rotY: 0, stories: 1, hasGableDormer: true },
+    { x: 6.5, z: -20.2, w: 4.8, d: 3.8, h: 2.7, roof: mats.roofSlate, rotY: 0, stories: 2, hasGableDormer: true },
+    { x: -17.2, z: 7.2, w: 4.4, d: 3.8, h: 2.6, roof: mats.roofTerracotta, rotY: Math.PI / 2, stories: 1 },
+    { x: 17.8, z: 6.8, w: 4.6, d: 4.0, h: 2.8, roof: mats.roofSlate, rotY: -Math.PI / 2, stories: 1, hasGableDormer: true },
   ];
   houses.forEach((h) => {
     const house = createMedievalHouse(mats, {
@@ -458,9 +723,15 @@ export function buildMedievalVillageSurroundings(
       roofMat: h.roof,
       trimMat: mats.darkWood,
       rotY: h.rotY,
+      stories: h.stories,
+      hasGableDormer: h.hasGableDormer,
     });
     house.position.set(h.x, -0.05, h.z);
-    root.add(house);
+    if (h.x < -13.0 && h.z > -16.2 && h.z < 10.5) {
+      hall2PreExpansionProps.add(house);
+    } else {
+      root.add(house);
+    }
   });
 
   const stallWest = createMarketStall(mats, mats.crimson, 0);
@@ -472,16 +743,16 @@ export function buildMedievalVillageSurroundings(
   root.add(stallEast);
 
   const cartLeft = createSupplyCart(mats, 0.12);
-  cartLeft.position.set(-12.6, -0.03, 7.6);
-  root.add(cartLeft);
+  cartLeft.position.set(-13.4, -0.03, 9.6);
+  hall2PreExpansionProps.add(cartLeft);
 
   const cartRight = createSupplyCart(mats, -0.25);
-  cartRight.position.set(11.6, -0.03, 7.8);
+  cartRight.position.set(13.2, -0.03, 9.6);
   root.add(cartRight);
 
   const propSpots: Array<[number, number]> = [
-    [-10.6, 8.2],
-    [13.6, 8.2],
+    [-12.2, 9.8],
+    [14.2, 9.8],
     [-6.6, 15.9],
     [7.4, 15.9],
   ];
@@ -489,29 +760,30 @@ export function buildMedievalVillageSurroundings(
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.78, 10), mats.wood);
     barrel.position.set(px, 0.36, pz);
     barrel.castShadow = true;
-    root.add(barrel);
+    const target = px < -11.0 && pz < 11.0 ? hall2PreExpansionProps : root;
+    target.add(barrel);
     const crate = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.65, 0.65), mats.darkWood);
     crate.position.set(px + 0.65, 0.3, pz + 0.2);
     crate.castShadow = true;
-    root.add(crate);
+    target.add(crate);
   });
 
-  // 5. Medieval Castle Stone Perimeter Wall & Corner Watchtowers
+  // 5. Medieval Castle Stone Perimeter Wall & Corner Watchtowers (West wall expanded to -44.8 for Army Drive-Thru road)
   const wallHeight = 2.8;
-  const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(52, wallHeight, 1.2), mats.wall);
-  wallNorth.position.set(0, wallHeight / 2 - 0.05, -23.5);
+  const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(71.5, wallHeight, 1.2), mats.wall);
+  wallNorth.position.set(-9.65, wallHeight / 2 - 0.05, -25.8);
   root.add(wallNorth);
 
-  const wallWest = new THREE.Mesh(new THREE.BoxGeometry(1.2, wallHeight, 48), mats.wall);
-  wallWest.position.set(-25.5, wallHeight / 2 - 0.05, 0);
+  const wallWest = new THREE.Mesh(new THREE.BoxGeometry(1.2, wallHeight, 50), mats.wall);
+  wallWest.position.set(-44.8, wallHeight / 2 - 0.05, -1);
   root.add(wallWest);
 
-  const wallEast = new THREE.Mesh(new THREE.BoxGeometry(1.2, wallHeight, 48), mats.wall);
-  wallEast.position.set(25.5, wallHeight / 2 - 0.05, 0);
+  const wallEast = new THREE.Mesh(new THREE.BoxGeometry(1.2, wallHeight, 50), mats.wall);
+  wallEast.position.set(25.5, wallHeight / 2 - 0.05, -1);
   root.add(wallEast);
 
-  const wallSouthL = new THREE.Mesh(new THREE.BoxGeometry(22, wallHeight, 1.2), mats.wall);
-  wallSouthL.position.set(-14.5, wallHeight / 2 - 0.05, 23.5);
+  const wallSouthL = new THREE.Mesh(new THREE.BoxGeometry(41.5, wallHeight, 1.2), mats.wall);
+  wallSouthL.position.set(-24.15, wallHeight / 2 - 0.05, 23.5);
   root.add(wallSouthL);
 
   const wallSouthR = new THREE.Mesh(new THREE.BoxGeometry(22, wallHeight, 1.2), mats.wall);
@@ -519,9 +791,9 @@ export function buildMedievalVillageSurroundings(
   root.add(wallSouthR);
 
   const towers: Array<[number, number]> = [
-    [-25.5, -23.5],
-    [25.5, -23.5],
-    [-25.5, 23.5],
+    [-44.8, -25.8],
+    [25.5, -25.8],
+    [-44.8, 23.5],
     [25.5, 23.5],
     [-3.1, 23.5],
     [3.1, 23.5],
@@ -535,33 +807,46 @@ export function buildMedievalVillageSurroundings(
     root.add(roof);
   });
 
-  // 6. Oak & Pine Trees + Courtyard Shrubs
-  const treeDefs: Array<{ x: number; z: number; s: number; kind: 'oak' | 'pine' }> = [
-    { x: -13.0, z: -2.0, s: 1.15, kind: 'pine' },
-    { x: -12.8, z: -9.5, s: 1.25, kind: 'oak' },
-    { x: 14.6, z: -9.5, s: 1.18, kind: 'oak' },
-    { x: 14.8, z: 3.6, s: 1.08, kind: 'pine' },
+  // 6. Oak, Pine & Cypress Trees + Courtyard Shrubs (shifted north of expanded Z = -15.60 back wall)
+  const treeDefs: Array<{ x: number; z: number; s: number; kind: 'oak' | 'pine' | 'cypress' }> = [
+    { x: -13.8, z: -2.0, s: 1.15, kind: 'pine' },
+    { x: -13.6, z: -10.5, s: 1.25, kind: 'oak' },
+    { x: -32.6, z: -3.0, s: 1.22, kind: 'pine' },
+    { x: -32.4, z: 6.5, s: 1.15, kind: 'oak' },
+    { x: 15.2, z: -10.5, s: 1.18, kind: 'oak' },
+    { x: 15.2, z: 3.6, s: 1.08, kind: 'pine' },
     { x: -11.4, z: 19.2, s: 1.15, kind: 'oak' },
     { x: 11.2, z: 19.4, s: 1.12, kind: 'pine' },
-    { x: -1.5, z: -13.8, s: 1.22, kind: 'pine' },
-    { x: 14.5, z: -16.5, s: 1.28, kind: 'pine' },
-    { x: -16.5, z: -16.5, s: 1.2, kind: 'oak' },
-    { x: -19.8, z: 8.2, s: 1.25, kind: 'pine' },
-    { x: 20.0, z: 8.4, s: 1.18, kind: 'oak' },
+    { x: -1.5, z: -19.8, s: 1.22, kind: 'pine' },
+    { x: 14.5, z: -20.0, s: 1.28, kind: 'pine' },
+    { x: -16.5, z: -20.2, s: 1.2, kind: 'oak' },
+    { x: -24.5, z: -19.8, s: 1.24, kind: 'pine' },
+    { x: -19.8, z: 12.2, s: 1.25, kind: 'pine' },
+    { x: 20.0, z: 12.4, s: 1.18, kind: 'oak' },
+    { x: -5.4, z: 21.2, s: 1.15, kind: 'cypress' },
+    { x: 5.4, z: 21.2, s: 1.15, kind: 'cypress' },
+    { x: -13.4, z: 13.8, s: 1.08, kind: 'cypress' },
+    { x: 13.4, z: 13.8, s: 1.08, kind: 'cypress' },
   ];
   treeDefs.forEach((td) => {
     const tree = createStylizedTree(mats, td.s, td.kind);
     tree.position.set(td.x, -0.05, td.z);
-    root.add(tree);
+    if (td.x < -13.0 && td.x > -34.0 && td.z > -16.2 && td.z < 9.5) {
+      hall2PreExpansionProps.add(tree);
+    } else {
+      root.add(tree);
+    }
   });
 
   const shrubSpots: Array<[number, number]> = [
-    [-8.8, 8.4],
-    [-8.1, 9.0],
-    [7.4, 8.4],
-    [8.2, 9.0],
-    [-3.4, 8.2],
-    [3.4, 8.2],
+    [-10.2, 9.8],
+    [-9.4, 10.4],
+    [8.6, 9.8],
+    [9.4, 10.4],
+    [-3.8, 9.8],
+    [3.8, 9.8],
+    [-10.2, 14.8],
+    [10.2, 14.8],
   ];
   shrubSpots.forEach(([sx, sz]) => {
     const shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(0.46, 0), mats.foliageLight);
@@ -570,4 +855,6 @@ export function buildMedievalVillageSurroundings(
     shrub.castShadow = true;
     root.add(shrub);
   });
+
+  return { hall2PreExpansionProps };
 }

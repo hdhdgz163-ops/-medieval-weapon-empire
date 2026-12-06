@@ -569,6 +569,22 @@ export const STRINGS: Record<LanguageCode, GameStrings> = {
         name: 'منجل حديدي',
         desc: 'منجل قتالي حديدي فاخر بنصل مقوس حاد كالشفر ومقبض متوازن.',
       },
+      knightShield: {
+        name: 'درع الفارس',
+        desc: 'درع ملكي أرجواني مطعّم بالذهب لحماية نخبة الفرسان.',
+      },
+      battleAxe: {
+        name: 'الرمح الملكي',
+        desc: 'رمح ملكي حاد النصل مطعّم بالذهب وراية قرمزية فاخرة.',
+      },
+      royalBow: {
+        name: 'القوس الملكي',
+        desc: 'قوس زمردي مطلي بالذهب منحوت بدقة فائقة لأمهر الرماة.',
+      },
+      arcaneStaff: {
+        name: 'العصا السحرية',
+        desc: 'عصا سبجية مرصعة بكريستالة سماوية متوهجة بالطاقة الملكية.',
+      },
     },
     upgrades: {
       craftSpeed: {
@@ -996,6 +1012,22 @@ export const STRINGS: Record<LanguageCode, GameStrings> = {
       ironSickle: {
         name: 'Iron Sickle',
         desc: 'Deadly crescent forged-iron war sickle with mirror-honed inner edge.',
+      },
+      knightShield: {
+        name: 'Knight Shield',
+        desc: 'Royal purple-and-gold heater shield forged for elite knights.',
+      },
+      battleAxe: {
+        name: 'Royal Spear',
+        desc: 'Gilded royal pike with a honed steel spearhead and crimson tassel.',
+      },
+      royalBow: {
+        name: 'Royal Bow',
+        desc: 'Emerald and gold recurve war bow strung by master fletchers.',
+      },
+      arcaneStaff: {
+        name: 'Arcane Staff',
+        desc: 'Obsidian and gold staff crowned with a glowing cyan crystal.',
       },
     },
     upgrades: {
