@@ -149,15 +149,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <span>{t.settingsBtn}</span>
           </button>
         </div>
-
-        {showHints && (
-          <p
-            className="text-[11px] sm:text-xs text-[#e0d2ba]/85 text-center max-w-md"
-            style={{ textShadow: '0 1px 6px rgba(0, 0, 0, 0.95)' }}
-          >
-            {t.controlHint}
-          </p>
-        )}
       </div>
     </div>
   );

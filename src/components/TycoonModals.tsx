@@ -29,8 +29,11 @@ import {
   EmployeeUpgradeTrack,
   FactoryLevel,
   getBuiltFactoryWeaponIds,
+  getBuiltRackCountForWeapon,
   getEffectiveFactoryBufferCapacity,
   getFactoryLane2ProductionSeconds,
+  getHall1ExpansionReadiness,
+  getPerRackCapacityForWeapon,
   getPlayerCarryCapacity,
   getPlayerSpeedMultiplier,
   getRackCapacityForWeapon,
@@ -52,11 +55,8 @@ import {
 } from '../game/weaponCatalog';
 import {
   canUpgradeArmySupplyRack,
-  canUpgradeExtraShelf,
   ensureArmyDriveThruState,
-  ensureExtraDisplayShelvesState,
   getArmySupplyRackCapacity,
-  getExtraShelfCapacity,
 } from '../game/armyDriveThru';
 import { HudSnapshot, LanguageCode, StaffRole } from '../game/types';
 import { HrRoomModal } from './HrRoomModal';
@@ -180,7 +180,6 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
   onUpgradeRack,
   onUpgradeMechanical,
   onUpgradeArmySupplyRack,
-  onUpgradeExtraShelf,
   onUpgradePlayerCarry,
   onUpgradePlayerSpeed,
   onHireEmployee,
@@ -553,8 +552,10 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                   const mechCheck = canUpgradeFactoryMechanical(hud, tycoon, activeFactoryWeapon);
                   const isMechActive = Boolean(fInst.mechanicalDual);
                   const lane2Sec = getFactoryLane2ProductionSeconds(activeFactoryWeapon);
-                  const rackBuilt = Boolean(tycoon.builtPads[wCfg.rackPadId]);
+                  const builtRackCount = getBuiltRackCountForWeapon(tycoon, activeFactoryWeapon);
+                  const rackBuilt = builtRackCount > 0;
                   const rackLv = getWeaponRackLevel(tycoon, activeFactoryWeapon);
+                  const perRackCap = getPerRackCapacityForWeapon(tycoon, activeFactoryWeapon);
                   const rackCap = getRackCapacityForWeapon(tycoon, activeFactoryWeapon);
                   const rackCheck = canUpgradeWeaponRack(hud, tycoon, activeFactoryWeapon);
                   const sellPrice = getTycoonWeaponSellPrice(activeFactoryWeapon, hud);
@@ -852,7 +853,7 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                         )}
                       </div>
 
-                      {/* Display Rack Capacity Upgrade Card (2 -> 4 -> 6 per weapon) */}
+                      {/* Display Rack Capacity Upgrade Card (2 -> 4 -> 6 per rack, applies to both Hall racks for this weapon) */}
                       {rackBuilt && (
                         <div
                           data-testid="rack-upgrade-card"
@@ -865,10 +866,18 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                               </div>
                               <div>
                                 <div className="text-sm font-black text-[#F5EFE2]">
-                                  توسعة {wCfg.rackNameAr}
+                                  تطوير {wCfg.rackNameAr}
                                 </div>
                                 <div className="text-[11px] font-bold text-slate-400">
-                                  سعة العرض في صالة المتجر
+                                  رفوف مبنية:{' '}
+                                  <span dir="ltr" className="tabular-nums text-[#E8C87A]">
+                                    {builtRackCount}/2
+                                  </span>{' '}
+                                  • الإجمالي:{' '}
+                                  <span dir="ltr" className="tabular-nums text-white">
+                                    {rackCap}
+                                  </span>{' '}
+                                  أسلحة
                                 </div>
                               </div>
                             </div>
@@ -888,10 +897,10 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                           </div>
 
                           <div className="mt-3 flex items-center justify-between rounded-xl border border-[#333E5A] bg-[#141928] px-3 py-2 text-xs font-black">
-                            <span className="text-slate-300">سعة الرف</span>
+                            <span className="text-slate-300">سعة الرف الواحد</span>
                             <div className="flex items-center gap-1.5 tabular-nums">
                               <span className="text-sm text-white">
-                                <span dir="ltr">{rackCap}</span> أسلحة
+                                <span dir="ltr">{perRackCap}</span> أسلحة
                               </span>
                               {rackLv < 3 && rackCheck.nextCapacity && (
                                 <>
@@ -920,11 +929,11 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                             {rackLv >= 3 ? (
                               <>
                                 <Star className="h-4 w-4 fill-[#E0B354] text-[#E0B354]" />
-                                <span>الرف في السعة القصوى (6 أسلحة)</span>
+                                <span>الرف في السعة القصوى (6 أسلحة/رف)</span>
                               </>
                             ) : (
                               <>
-                                <span>{rackCheck.ok ? 'توسعة الرف' : 'ذهب غير كافٍ'}</span>
+                                <span>{rackCheck.ok ? 'ترقية وتوسعة الرف' : 'ذهب غير كافٍ'}</span>
                                 <span className="inline-flex items-center gap-1 rounded-lg bg-black/25 px-2 py-0.5 text-sm font-black tabular-nums text-white">
                                   <span dir="ltr">
                                     {(rackCheck.cost ?? 0).toLocaleString('en-US')}
@@ -937,222 +946,80 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                         </div>
                       )}
 
-                      {/* Military Supply Rack & Extra Display Shelves Upgrade Cards (Progressive Reveal — Built Only) */}
+                      {/* Military Supply Rack Upgrade Card (Built Only — Isolated Army Drive-Thru System) */}
                       {(() => {
                         const armyBuilt = Boolean(tycoon.builtPads.army_drive_thru);
-                        const extra1Built = Boolean(tycoon.builtPads.extra_rack_hall_1);
-                        const extra2Built = Boolean(tycoon.builtPads.extra_rack_hall_2);
-                        if (!armyBuilt && !extra1Built && !extra2Built) return null;
+                        if (!armyBuilt) return null;
 
                         const adState = ensureArmyDriveThruState(tycoon);
                         const armyCheck = canUpgradeArmySupplyRack(hud, tycoon);
                         const armyCap = getArmySupplyRackCapacity(adState);
 
-                        const shelvesState = ensureExtraDisplayShelvesState(tycoon);
-                        const extra1Check = canUpgradeExtraShelf(hud, tycoon, 1);
-                        const extra1Cap = getExtraShelfCapacity(tycoon, 1);
-                        const extra2Check = canUpgradeExtraShelf(hud, tycoon, 2);
-                        const extra2Cap = getExtraShelfCapacity(tycoon, 2);
-
                         return (
                           <div className="space-y-2.5 pt-1">
-                            {armyBuilt && (
-                              <div
-                                data-testid="army-supply-rack-upgrade-card"
-                                className="rounded-[20px] border-2 border-[#C84B59]/55 bg-gradient-to-b from-[#2B1F2C] to-[#1A1624] p-3.5 shadow-[0_6px_16px_rgba(8,11,19,0.45)]"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2.5">
-                                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E0B354]/45 bg-[#3A2231] text-[#E8C87A]">
-                                      <Package className="h-5 w-5" />
-                                    </div>
-                                    <div>
-                                      <div className="text-sm font-black text-[#F5EFE2]">
-                                        رف إمداد الجيش
-                                      </div>
-                                      <div className="text-[11px] font-bold text-[#E8C87A]">
-                                        سعة التخزين: {adState.supplyStock.length} / {armyCap}
-                                      </div>
-                                    </div>
+                            <div
+                              data-testid="army-supply-rack-upgrade-card"
+                              className="rounded-[20px] border-2 border-[#C84B59]/55 bg-gradient-to-b from-[#2B1F2C] to-[#1A1624] p-3.5 shadow-[0_6px_16px_rgba(8,11,19,0.45)]"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2.5">
+                                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E0B354]/45 bg-[#3A2231] text-[#E8C87A]">
+                                    <Package className="h-5 w-5" />
                                   </div>
-                                  <div className="flex items-center gap-1.5 rounded-xl border border-[#3C4766] bg-[#141928] px-2.5 py-1 text-xs font-black">
-                                    <span dir="ltr" className="tabular-nums text-[#F5EFE2]">
-                                      {armyCap}
-                                    </span>
-                                    {adState.supplyRackLevel < 2 && (
-                                      <>
-                                        <ArrowLeft className="h-3.5 w-3.5 text-[#E0B354]" />
-                                        <span dir="ltr" className="tabular-nums text-[#E8C87A]">
-                                          {armyCheck.nextCapacity}
-                                        </span>
-                                      </>
-                                    )}
+                                  <div>
+                                    <div className="text-sm font-black text-[#F5EFE2]">
+                                      رف إمداد الجيش
+                                    </div>
+                                    <div className="text-[11px] font-bold text-[#E8C87A]">
+                                      سعة التخزين: {adState.supplyStock.length} / {armyCap}
+                                    </div>
                                   </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  data-testid="upgrade-army-supply-rack-btn"
-                                  disabled={!armyCheck.ok}
-                                  onClick={() => onUpgradeArmySupplyRack?.()}
-                                  className={`relative mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-black transition-all duration-100 ${
-                                    adState.supplyRackLevel >= 2
-                                      ? 'cursor-default border border-[#E0B354]/40 bg-[#E0B354]/15 text-[#E0B354]'
-                                      : armyCheck.ok
-                                        ? 'border-2 border-[#F5D38E]/70 border-b-[5px] border-b-[#8E6A22] bg-gradient-to-b from-[#EAC36E] via-[#D4A443] to-[#B8862C] text-[#141A29] hover:brightness-105 active:translate-y-[3px] active:border-b-[2px]'
-                                        : 'cursor-not-allowed border-2 border-[#3C4766] border-b-[5px] border-b-[#111623] bg-[#242C42] text-[#A8B2C8]'
-                                  }`}
-                                >
-                                  {adState.supplyRackLevel >= 2 ? (
+                                <div className="flex items-center gap-1.5 rounded-xl border border-[#3C4766] bg-[#141928] px-2.5 py-1 text-xs font-black">
+                                  <span dir="ltr" className="tabular-nums text-[#F5EFE2]">
+                                    {armyCap}
+                                  </span>
+                                  {adState.supplyRackLevel < 2 && (
                                     <>
-                                      <Star className="h-4 w-4 fill-[#E0B354] text-[#E0B354]" />
-                                      <span>رف الإمداد في السعة القصوى (10 أسلحة)</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span>{armyCheck.ok ? 'توسعة رف الإمداد' : 'ذهب غير كافٍ'}</span>
-                                      <span className="inline-flex items-center gap-1 rounded-lg bg-black/25 px-2 py-0.5 text-sm font-black tabular-nums text-white">
-                                        <span dir="ltr">
-                                          {armyCheck.cost.toLocaleString('en-US')}
-                                        </span>
-                                        <GoldCoinIcon className="h-4 w-4" />
+                                      <ArrowLeft className="h-3.5 w-3.5 text-[#E0B354]" />
+                                      <span dir="ltr" className="tabular-nums text-[#E8C87A]">
+                                        {armyCheck.nextCapacity}
                                       </span>
                                     </>
                                   )}
-                                </button>
-                              </div>
-                            )}
-
-                            {extra1Built && (
-                              <div
-                                data-testid="extra-shelf-hall1-upgrade-card"
-                                className="rounded-[20px] border-2 border-[#2EB872]/45 bg-[#1B2235] p-3.5 shadow-[0_6px_16px_rgba(8,11,19,0.45)]"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2.5">
-                                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#2EB872]/45 bg-[#1D3530] text-[#6AD19B]">
-                                      <Layers className="h-5 w-5" />
-                                    </div>
-                                    <div>
-                                      <div className="text-sm font-black text-[#F5EFE2]">
-                                        رف العرض الإضافي (القاعة 1)
-                                      </div>
-                                      <div className="text-[11px] font-bold text-[#6AD19B]">
-                                        مخزون الرف: {shelvesState.hall1.stock.length} / {extra1Cap}
-                                      </div>
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 rounded-xl border border-[#3C4766] bg-[#141928] px-2.5 py-1 text-xs font-black">
-                                    <span dir="ltr" className="tabular-nums text-[#F5EFE2]">
-                                      {extra1Cap}
-                                    </span>
-                                    {shelvesState.hall1.level < 2 && (
-                                      <>
-                                        <ArrowLeft className="h-3.5 w-3.5 text-[#2EB872]" />
-                                        <span dir="ltr" className="tabular-nums text-[#6AD19B]">
-                                          {extra1Check.nextCapacity}
-                                        </span>
-                                      </>
-                                    )}
-                                  </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  data-testid="upgrade-extra-shelf-1-btn"
-                                  disabled={!extra1Check.ok}
-                                  onClick={() => onUpgradeExtraShelf?.(1)}
-                                  className={`relative mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-black transition-all duration-100 ${
-                                    shelvesState.hall1.level >= 2
-                                      ? 'cursor-default border border-[#E0B354]/40 bg-[#E0B354]/15 text-[#E0B354]'
-                                      : extra1Check.ok
-                                        ? 'border-2 border-[#96E2BA]/70 border-b-[5px] border-b-[#17613B] bg-gradient-to-b from-[#3EC982] via-[#2EB872] to-[#23945A] text-[#141A29] hover:brightness-105 active:translate-y-[3px] active:border-b-[2px]'
-                                        : 'cursor-not-allowed border-2 border-[#3C4766] border-b-[5px] border-b-[#111623] bg-[#242C42] text-[#A8B2C8]'
-                                  }`}
-                                >
-                                  {shelvesState.hall1.level >= 2 ? (
-                                    <>
-                                      <Star className="h-4 w-4 fill-[#E0B354] text-[#E0B354]" />
-                                      <span>الرف في السعة القصوى (6 أسلحة)</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span>{extra1Check.ok ? 'توسعة الرف' : 'ذهب غير كافٍ'}</span>
-                                      <span className="inline-flex items-center gap-1 rounded-lg bg-black/25 px-2 py-0.5 text-sm font-black tabular-nums text-white">
-                                        <span dir="ltr">
-                                          {extra1Check.cost.toLocaleString('en-US')}
-                                        </span>
-                                        <GoldCoinIcon className="h-4 w-4" />
-                                      </span>
-                                    </>
-                                  )}
-                                </button>
                               </div>
-                            )}
-
-                            {extra2Built && (
-                              <div
-                                data-testid="extra-shelf-hall2-upgrade-card"
-                                className="rounded-[20px] border-2 border-[#E0B354]/45 bg-[#241E33] p-3.5 shadow-[0_6px_16px_rgba(8,11,19,0.45)]"
+                              <button
+                                type="button"
+                                data-testid="upgrade-army-supply-rack-btn"
+                                disabled={!armyCheck.ok}
+                                onClick={() => onUpgradeArmySupplyRack?.()}
+                                className={`relative mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-black transition-all duration-100 ${
+                                  adState.supplyRackLevel >= 2
+                                    ? 'cursor-default border border-[#E0B354]/40 bg-[#E0B354]/15 text-[#E0B354]'
+                                    : armyCheck.ok
+                                      ? 'border-2 border-[#F5D38E]/70 border-b-[5px] border-b-[#8E6A22] bg-gradient-to-b from-[#EAC36E] via-[#D4A443] to-[#B8862C] text-[#141A29] hover:brightness-105 active:translate-y-[3px] active:border-b-[2px]'
+                                      : 'cursor-not-allowed border-2 border-[#3C4766] border-b-[5px] border-b-[#111623] bg-[#242C42] text-[#A8B2C8]'
+                                }`}
                               >
-                                <div className="flex items-center justify-between gap-2">
-                                  <div className="flex items-center gap-2.5">
-                                    <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E0B354]/45 bg-[#33273F] text-[#E8C87A]">
-                                      <Layers className="h-5 w-5" />
-                                    </div>
-                                    <div>
-                                      <div className="text-sm font-black text-[#F5EFE2]">
-                                        الرف الملكي الإضافي (القاعة 2)
-                                      </div>
-                                      <div className="text-[11px] font-bold text-[#E8C87A]">
-                                        مخزون الرف: {shelvesState.hall2.stock.length} / {extra2Cap}
-                                      </div>
-                                    </div>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 rounded-xl border border-[#3C4766] bg-[#141928] px-2.5 py-1 text-xs font-black">
-                                    <span dir="ltr" className="tabular-nums text-[#F5EFE2]">
-                                      {extra2Cap}
-                                    </span>
-                                    {shelvesState.hall2.level < 2 && (
-                                      <>
-                                        <ArrowLeft className="h-3.5 w-3.5 text-[#E0B354]" />
-                                        <span dir="ltr" className="tabular-nums text-[#E8C87A]">
-                                          {extra2Check.nextCapacity}
-                                        </span>
-                                      </>
-                                    )}
-                                  </div>
-                                </div>
-                                <button
-                                  type="button"
-                                  data-testid="upgrade-extra-shelf-2-btn"
-                                  disabled={!extra2Check.ok}
-                                  onClick={() => onUpgradeExtraShelf?.(2)}
-                                  className={`relative mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-black transition-all duration-100 ${
-                                    shelvesState.hall2.level >= 2
-                                      ? 'cursor-default border border-[#E0B354]/40 bg-[#E0B354]/15 text-[#E0B354]'
-                                      : extra2Check.ok
-                                        ? 'border-2 border-[#96E2BA]/70 border-b-[5px] border-b-[#17613B] bg-gradient-to-b from-[#3EC982] via-[#2EB872] to-[#23945A] text-[#141A29] hover:brightness-105 active:translate-y-[3px] active:border-b-[2px]'
-                                        : 'cursor-not-allowed border-2 border-[#3C4766] border-b-[5px] border-b-[#111623] bg-[#242C42] text-[#A8B2C8]'
-                                  }`}
-                                >
-                                  {shelvesState.hall2.level >= 2 ? (
-                                    <>
-                                      <Star className="h-4 w-4 fill-[#E0B354] text-[#E0B354]" />
-                                      <span>الرف في السعة القصوى (6 أسلحة)</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <span>{extra2Check.ok ? 'توسعة الرف' : 'ذهب غير كافٍ'}</span>
-                                      <span className="inline-flex items-center gap-1 rounded-lg bg-black/25 px-2 py-0.5 text-sm font-black tabular-nums text-white">
-                                        <span dir="ltr">
-                                          {extra2Check.cost.toLocaleString('en-US')}
-                                        </span>
-                                        <GoldCoinIcon className="h-4 w-4" />
+                                {adState.supplyRackLevel >= 2 ? (
+                                  <>
+                                    <Star className="h-4 w-4 fill-[#E0B354] text-[#E0B354]" />
+                                    <span>رف الإمداد في السعة القصوى (10 أسلحة)</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span>{armyCheck.ok ? 'توسعة رف الإمداد' : 'ذهب غير كافٍ'}</span>
+                                    <span className="inline-flex items-center gap-1 rounded-lg bg-black/25 px-2 py-0.5 text-sm font-black tabular-nums text-white">
+                                      <span dir="ltr">
+                                        {armyCheck.cost.toLocaleString('en-US')}
                                       </span>
-                                    </>
-                                  )}
-                                </button>
-                              </div>
-                            )}
+                                      <GoldCoinIcon className="h-4 w-4" />
+                                    </span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
                           </div>
                         );
                       })()}
@@ -1403,6 +1270,87 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                       </>
                     )}
                   </button>
+                </div>
+              );
+            })()}
+
+            {/* Hall 1 Expansion Readiness Tracker (Visible once starter factory is built and before Hall 2 opens) */}
+            {!tycoon.builtPads.hall_2_expansion && tycoon.builtPads.factory_wooden_sword && (() => {
+              const gate = getHall1ExpansionReadiness(tycoon);
+              const items: Array<{ label: string; value: string; done: boolean }> = [
+                {
+                  label: 'مصانع القاعة 1',
+                  value: `${gate.factoriesBuilt}/${gate.factoriesTotal}`,
+                  done: gate.factoriesBuilt >= gate.factoriesTotal,
+                },
+                {
+                  label: 'رفوف القاعة 1',
+                  value: `${gate.racksBuilt}/${gate.racksTotal}`,
+                  done: gate.racksBuilt >= gate.racksTotal,
+                },
+                {
+                  label: 'ترقية المصانع (م.2+)',
+                  value: `${gate.factoriesUpgraded}/${gate.factoriesTotal}`,
+                  done: gate.factoriesUpgraded >= gate.factoriesTotal,
+                },
+                {
+                  label: 'ترقية الرفوف (م.2+)',
+                  value: `${gate.racksUpgraded}/${gate.factoriesTotal}`,
+                  done: gate.racksUpgraded >= gate.factoriesTotal,
+                },
+                {
+                  label: 'الكاشير وغرفة الموظفين',
+                  value: `${(gate.cashierBuilt ? 1 : 0) + (gate.hrRoomBuilt ? 1 : 0)}/2`,
+                  done: gate.cashierBuilt && gate.hrRoomBuilt,
+                },
+                {
+                  label: 'مستوى اللاعب',
+                  value: `${gate.playerLevel}/${gate.requiredPlayerLevel}`,
+                  done: gate.playerLevel >= gate.requiredPlayerLevel,
+                },
+              ];
+              return (
+                <div
+                  data-testid="hall2-readiness-card"
+                  className="rounded-[22px] border-2 border-[#E0B354]/45 bg-[#151C2F] p-3.5"
+                >
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 text-xs font-black text-[#E8C87A]">
+                      <Lock className="h-3.5 w-3.5 text-[#E0B354]" />
+                      متطلبات فتح توسعة المتجر (القاعة 2)
+                    </span>
+                    <span
+                      className={`rounded-lg px-2 py-0.5 text-[11px] font-black ${
+                        gate.ready
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-[#E0B354]/15 text-[#E8C87A]'
+                      }`}
+                    >
+                      {gate.ready ? 'جاهز للفتح ✓' : 'قيد التقدم'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {items.map((item) => (
+                      <div
+                        key={item.label}
+                        className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 text-[11px] font-bold ${
+                          item.done
+                            ? 'border-emerald-500/40 bg-emerald-950/35 text-emerald-200'
+                            : 'border-[#2D3650] bg-[#101524] text-slate-300'
+                        }`}
+                      >
+                        <span className="truncate">{item.label}</span>
+                        <span
+                          dir="ltr"
+                          className={`shrink-0 font-black tabular-nums ${
+                            item.done ? 'text-emerald-300' : 'text-[#E8C87A]'
+                          }`}
+                        >
+                          {item.done ? '✓' : item.value}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               );
             })()}

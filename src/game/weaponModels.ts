@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { MaterialTextureSet } from './textures';
 import { WeaponId, WeaponVisualTier } from './types';
+import { isTycoonWeaponId } from './weaponCatalog';
+import { attachWorld1WeaponToGroup } from './world1AssetRegistry';
 
 export interface ShopMaterials {
   floor: THREE.MeshStandardMaterial;
@@ -1443,7 +1445,7 @@ function buildArcaneStaff(mats: ShopMaterials): THREE.Group {
   return g;
 }
 
-export function createWeaponMeshById(
+function buildProceduralWeaponMeshById(
   weaponId: WeaponId,
   mats: ShopMaterials,
   tier: WeaponVisualTier = 1,
@@ -1480,6 +1482,23 @@ export function createWeaponMeshById(
     case 'arcaneStaff':
       return buildArcaneStaff(mats);
   }
+}
+
+export function createWeaponMeshById(
+  weaponId: WeaponId,
+  mats: ShopMaterials,
+  tier: WeaponVisualTier = 1,
+): THREE.Group {
+  const procedural = buildProceduralWeaponMeshById(weaponId, mats, tier);
+  if (!isTycoonWeaponId(weaponId)) {
+    return procedural;
+  }
+
+  const container = new THREE.Group();
+  container.userData.dynamic = true;
+  container.add(procedural);
+  attachWorld1WeaponToGroup(container, procedural, weaponId);
+  return container;
 }
 
 export function drawCustomerBadge(

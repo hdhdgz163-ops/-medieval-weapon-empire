@@ -149,7 +149,6 @@ export default function App() {
   });
 
   const [hud, setHud] = useState<HudSnapshot>(() => makeInitialSnapshot());
-  const [hudHidden, setHudHidden] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tycoonModal, setTycoonModal] = useState<TycoonModalType>(null);
   const [focusedWeapon, setFocusedWeapon] = useState<WeaponId | null>(null);
@@ -356,7 +355,6 @@ export default function App() {
     setOrdersModal({ open: false, tab: 'active' });
     setManagementSheet({ open: false, tab: 'craft', focusedSmith: null });
     setSettingsOpen(false);
-    setHudHidden(false);
     setScreenState('playing');
   }, [settings.language, settings.muted]);
 
@@ -520,11 +518,9 @@ export default function App() {
         <GameHud
           hud={hud}
           settings={settings}
-          hudHidden={hudHidden}
           activeTycoonModal={tycoonModal}
           upgradedBannerTier={upgradedBannerTier}
           goldFlyTrigger={goldFlyTrigger}
-          onToggleHudHidden={() => setHudHidden((prev) => !prev)}
           onToggleCameraMode={() =>
             setSettings((prev) => ({
               ...prev,
@@ -560,9 +556,6 @@ export default function App() {
             setOrdersModal((prev) => ({ ...prev, open: false }));
             setManagementSheet((prev) => ({ ...prev, open: false }));
             setTycoonModal(modal);
-          }}
-          onCollectCashPile={() => {
-            controllerRef.current?.triggerCollectCashPile();
           }}
           onJoystickChange={handleJoystickChange}
           onPrimaryInteract={handlePrimaryInteract}

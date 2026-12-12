@@ -20,6 +20,7 @@ import {
   selectFreeRackBrowseSlot,
 } from './pathfinding';
 import { CustomerAgent } from './types';
+import { SHOP_LAYOUT } from './shopLayoutConfig';
 import {
   beginOrAdvanceManualCheckout,
   completeCheckoutSaleForAgent,
@@ -54,16 +55,17 @@ function makeCustomer(overrides: Partial<CustomerAgent> = {}): CustomerAgent {
 }
 
 test('Checkout proximity covers all walkable sides of the counter without leaking across the shop', () => {
-  assert.equal(isPointNearCheckoutCounter(3.35, 4.0), true, 'Customer front side');
-  assert.equal(isPointNearCheckoutCounter(6.25, 3.85), true, 'Cashier back side');
-  assert.equal(isPointNearCheckoutCounter(4.85, 1.85), true, 'North side of counter');
-  assert.equal(isPointNearCheckoutCounter(4.85, 6.1), true, 'South side of counter');
-  assert.equal(isPointNearCheckoutCounter(-0.5, 3.0), false, 'Player spawn should not trigger checkout');
-  assert.equal(isPointNearCheckoutCounter(6.75, -0.4), false, 'Office door should not trigger checkout');
+  const c1 = SHOP_LAYOUT.counters[1];
+  assert.equal(isPointNearCheckoutCounter(c1.cashierX, c1.bounds.maxZ + 0.9), true, 'Customer front side');
+  assert.equal(isPointNearCheckoutCounter(c1.cashierStandSpot.x, c1.cashierStandSpot.z), true, 'Cashier back side');
+  assert.equal(isPointNearCheckoutCounter(c1.cashierX - 1.25, c1.centerZ), true, 'West side of cashier');
+  assert.equal(isPointNearCheckoutCounter(c1.cashierX + 1.25, c1.centerZ), true, 'East side of cashier');
+  assert.equal(isPointNearCheckoutCounter(-9.0, -7.0), false, 'Far back corner should not trigger checkout');
+  assert.equal(isPointNearCheckoutCounter(-9.0, 6.5), false, 'Far front-left should not trigger checkout');
 
-  const northZone = detectNearbyZone({
-    playerX: 4.85,
-    playerZ: 1.85,
+  const backZone = detectNearbyZone({
+    playerX: c1.cashierStandSpot.x,
+    playerZ: c1.cashierStandSpot.z,
     officeUnlocked: false,
     officeUnlockCost: 120,
     playerCarrying: null,
@@ -71,7 +73,7 @@ test('Checkout proximity covers all walkable sides of the counter without leakin
     totalReadyCount: 0,
     canAffordOffice: true,
   });
-  assert.equal(northZone?.zone, 'checkout');
+  assert.equal(backZone?.zone, 'checkout');
 });
 
 test('Queue slots avoid collisions during walking_to_checkout and repack smoothly', () => {

@@ -159,7 +159,7 @@ export class HrRoomStage {
     this.root.visible = false;
     scene.add(this.root);
 
-    this.camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.2, 60);
+    this.camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.5, 60);
     this.camera.position.set(HR_STAGE_ORIGIN.x, 3.85, HR_STAGE_ORIGIN.z + 7.45);
     this.cameraLookTarget.set(HR_STAGE_ORIGIN.x, 1.15, HR_STAGE_ORIGIN.z - 0.15);
     this.desiredLookTarget.copy(this.cameraLookTarget);
@@ -217,13 +217,13 @@ export class HrRoomStage {
     frontTrim.position.set(0, -0.04, 3.25);
     this.root.add(frontTrim);
 
-    // Elevated back row riser
-    const backRiser = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.36, 2.2), warmWoodFloorMat);
+    // Elevated back row riser (accommodates 4 symmetrical back-row pedestals)
+    const backRiser = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.36, 2.2), warmWoodFloorMat);
     backRiser.position.set(0, 0.18, -1.05);
     backRiser.receiveShadow = true;
     this.root.add(backRiser);
 
-    const riserGoldEdge = new THREE.Mesh(new THREE.BoxGeometry(7.24, 0.055, 0.07), matteGoldMat);
+    const riserGoldEdge = new THREE.Mesh(new THREE.BoxGeometry(8.24, 0.055, 0.07), matteGoldMat);
     riserGoldEdge.position.set(0, 0.36, 0.04);
     this.root.add(riserGoldEdge);
 
@@ -313,15 +313,16 @@ export class HrRoomStage {
     chest.add(chestLock);
     this.root.add(chest);
 
-    // 7 Circular Pedestals in 2 clean amphitheater rows (RTL right-to-left: Front 1,2,3,4 | Back 5,6,7)
+    // 8 Circular Pedestals in 2 clean symmetrical amphitheater rows (RTL: Front 1,2,3,8 | Back 4,5,6,7)
     const slotCoords: Record<EmployeeId, { x: number; y: number; z: number }> = {
-      1: { x: 2.35, y: 0.0, z: 1.08 },
-      2: { x: 0.78, y: 0.0, z: 1.08 },
-      3: { x: -0.78, y: 0.0, z: 1.08 },
-      4: { x: -2.35, y: 0.0, z: 1.08 },
-      5: { x: 1.85, y: 0.36, z: -0.95 },
-      6: { x: 0.0, y: 0.36, z: -0.95 },
-      7: { x: -1.85, y: 0.36, z: -0.95 },
+      1: { x: 2.55, y: 0.0, z: 1.08 },
+      2: { x: 0.85, y: 0.0, z: 1.08 },
+      3: { x: -0.85, y: 0.0, z: 1.08 },
+      8: { x: -2.55, y: 0.0, z: 1.08 },
+      4: { x: 2.4, y: 0.36, z: -0.95 },
+      5: { x: 0.8, y: 0.36, z: -0.95 },
+      6: { x: -0.8, y: 0.36, z: -0.95 },
+      7: { x: -2.4, y: 0.36, z: -0.95 },
     };
 
     const roleByEmpId: Record<
@@ -331,6 +332,7 @@ export class HrRoomStage {
       1: 'cashier',
       2: 'stocker',
       3: 'producer',
+      8: 'cashier',
       4: 'producer',
       5: 'stocker',
       6: 'treasurer',
@@ -619,6 +621,13 @@ export class HrRoomStage {
       }
 
       const rig = slot.characterRig;
+      if (rig.mixer) {
+        rig.mixer.update(Math.min(dt, 0.05));
+      }
+      const effectiveBaseX = rig.glbRoot ? 1 : slot.baseScale.x;
+      const effectiveBaseY = rig.glbRoot ? 1 : slot.baseScale.y;
+      const effectiveBaseZ = rig.glbRoot ? 1 : slot.baseScale.z;
+
       if (slot.celebrateTimer > 0) {
         slot.celebrateTimer = Math.max(0, slot.celebrateTimer - dt);
         const t = 1 - slot.celebrateTimer / slot.celebrateDuration; // 0..1
@@ -630,9 +639,9 @@ export class HrRoomStage {
         rig.group.position.y = 0.14 + jumpHeight;
         rig.group.rotation.y = spinAngle;
         rig.group.scale.set(
-          slot.baseScale.x * stretchXZ,
-          slot.baseScale.y * squash,
-          slot.baseScale.z * stretchXZ,
+          effectiveBaseX * stretchXZ,
+          effectiveBaseY * squash,
+          effectiveBaseZ * stretchXZ,
         );
         rig.leftArm.rotation.x = -Math.sin(t * Math.PI) * 1.25;
         rig.rightArm.rotation.x = -Math.sin(t * Math.PI) * 1.25;
@@ -643,7 +652,6 @@ export class HrRoomStage {
         const phase = this.elapsed * 2.1 + empId * 1.37;
         const breathe = Math.sin(phase) * 0.02;
         const lookYaw = Math.sin(this.elapsed * 0.9 + empId * 2.1) * 0.2;
-
         // Keep angle normalized near 0 so characters NEVER spin backwards after celebration
         let curY = rig.group.rotation.y % (Math.PI * 2);
         if (curY > Math.PI) curY -= Math.PI * 2;
@@ -652,9 +660,9 @@ export class HrRoomStage {
         rig.group.position.y = 0.14;
         rig.group.rotation.y = THREE.MathUtils.lerp(curY, lookYaw, damp);
         rig.group.scale.set(
-          slot.baseScale.x * (1 - breathe * 0.35),
-          slot.baseScale.y * (1 + breathe),
-          slot.baseScale.z * (1 - breathe * 0.35),
+          effectiveBaseX * (1 - breathe * 0.35),
+          effectiveBaseY * (1 + breathe),
+          effectiveBaseZ * (1 - breathe * 0.35),
         );
         rig.body.position.y = 0.36 + Math.sin(phase) * 0.014;
         rig.leftArm.rotation.x = THREE.MathUtils.lerp(rig.leftArm.rotation.x, Math.sin(phase) * 0.06, damp);

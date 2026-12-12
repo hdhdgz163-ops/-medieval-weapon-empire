@@ -53,64 +53,63 @@ export interface ShadowFrustumSpec {
  * forge, and character shadows with maximum texel density and zero shadow cutoff.
  */
 export const WORKSHOP_SHADOW_FRUSTUM: ShadowFrustumSpec = {
-  target: [-1.2, 0, -1.5],
-  left: -17.5,
-  right: 17.5,
+  target: [-3.5, 0, -1.0],
+  left: -18.5,
+  right: 18.5,
   top: 15.5,
   bottom: -15.5,
-  near: 6,
-  far: 48,
-  bias: -0.0005,
-  normalBias: 0.028,
-  radius: 2.5,
+  near: 5,
+  far: 52,
+  bias: -0.0004,
+  normalBias: 0.026,
+  radius: 3.4,
 };
 
 /**
  * Pure, tier-calibrated 3-point + hemisphere + physically-attenuated hearth lighting presets.
- * Preserves warm sunlit medieval identity while eliminating flat fill, keeping shadow detail
- * readable, preventing blown highlights on marble/steel, and giving Iron Smithy hearths
- * authentic distance-attenuated orange glow.
+ * Delivers bright, airy, eye-comfortable warm daylight with soft diagonal shadows matching
+ * clean stylized tycoon visuals while preserving medieval fantasy warmth.
  */
 export function getTierLightingConfig(tier: ShopTier): TierLightingConfig {
   if (tier === 1) {
-    // Calm, eye-comfortable matte cartoon tycoon lighting (reduced glare on warm beige floor)
+    // Bright, airy, warm eye-comfortable daylight with soft diagonal shadows
     return {
       tier: 1,
-      exposure: 1.01,
-      environmentIntensity: 0.42,
+      exposure: 1.04,
+      environmentIntensity: 0.48,
       hemi: {
-        skyColor: 0xdbeafe,
-        groundColor: 0xc2b097,
-        intensity: 0.76,
+        skyColor: 0xeaf4ff,
+        groundColor: 0xe4d5be,
+        intensity: 0.92,
       },
       key: {
-        color: 0xfff0d6,
-        intensity: 1.92,
+        color: 0xfff5e4,
+        intensity: 1.88,
         position: [-14, 24, 15],
       },
       fill: {
-        color: 0xc2e2fc,
-        intensity: 0.54,
-        position: [13, 12, 8],
+        color: 0xd4ebff,
+        intensity: 0.48,
+        position: [14, 14, 10],
       },
       rim: {
-        color: 0xffe4bc,
-        intensity: 0.34,
+        color: 0xffebd0,
+        intensity: 0.28,
         position: [10, 14, -14],
       },
       forgeBay0: {
         color: 0xff9a44,
-        baseIntensity: 3.4,
-        distance: 6.8,
+        baseIntensity: 2.6,
+        distance: 6.2,
         decay: 2.0,
       },
       forgeBay1: {
         color: 0xff7b2c,
         baseIntensity: 0,
-        distance: 6.5,
+        distance: 6.2,
         decay: 2.0,
       },
-      torchBaseIntensity: 2.4,
+      torchBaseIntensity: 2.2,
     };
   }
 

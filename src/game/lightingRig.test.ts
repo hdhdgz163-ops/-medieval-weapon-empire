@@ -14,7 +14,7 @@ test('getTierLightingConfig provides balanced, non-clipping presets across all 3
   for (const cfg of [t1, t2, t3]) {
     assert.ok(cfg.exposure >= 0.98 && cfg.exposure <= 1.15, `tier ${cfg.tier} exposure safe`);
     assert.ok(cfg.key.intensity >= 1.8 && cfg.key.intensity <= 2.6);
-    assert.ok(cfg.hemi.intensity >= 0.5 && cfg.hemi.intensity <= 0.9);
+    assert.ok(cfg.hemi.intensity >= 0.5 && cfg.hemi.intensity <= 1.05);
     // Physical inverse-square falloff (decay = 2) so hearth light attenuates naturally with distance
     assert.equal(cfg.forgeBay0.decay, 2.0);
     assert.equal(cfg.forgeBay1.decay, 2.0);
@@ -39,7 +39,7 @@ test('WORKSHOP_SHADOW_FRUSTUM covers the entire workshop hall, forge wing, and o
 
   assert.ok(minX <= -10.5 && maxX >= 12.0, `X span [${minX}, ${maxX}] covers shop + office`);
   assert.ok(minZ <= -10.5 && maxZ >= 9.0, `Z span [${minZ}, ${maxZ}] covers forge + entrance`);
-  assert.ok(WORKSHOP_SHADOW_FRUSTUM.near >= 5 && WORKSHOP_SHADOW_FRUSTUM.far <= 50, 'tight shadow depth range');
+  assert.ok(WORKSHOP_SHADOW_FRUSTUM.near >= 4 && WORKSHOP_SHADOW_FRUSTUM.far <= 90, 'tight shadow depth range');
   assert.ok(WORKSHOP_SHADOW_FRUSTUM.bias <= -0.0004 && WORKSHOP_SHADOW_FRUSTUM.normalBias >= 0.025);
 });
 

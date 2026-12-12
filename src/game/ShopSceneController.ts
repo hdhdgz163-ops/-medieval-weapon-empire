@@ -22,7 +22,6 @@ import {
   isAgentReadyAtFrontCheckout,
   isCheckoutQueueFull,
   isPointNearCheckoutCounter,
-  repackCheckoutQueue,
   selectFreeQueueSlot,
   selectFrontCheckoutCustomer,
 } from './checkout';
@@ -99,9 +98,21 @@ import {
   StaffRig,
 } from './models';
 import {
+  disposeSharedWeaponCloudTextures,
+  getSharedWeaponCloudTexture,
+  initWeaponSnapshots,
+} from './weaponSnapshots';
+import {
   REGULAR_CUSTOMER_GLB_POOL,
   updateCharacterGlbAnimation,
 } from './characterGlbLoader';
+import {
+  configureCustomerHandWeaponPose,
+  configureStackCarryWeaponPose,
+  getWorld1AssetDiagnostics,
+  preloadAllWorld1Assets,
+  tickWorld1AnimatedProps,
+} from './world1AssetRegistry';
 import { HrRoomStage } from './hrRoomStage';
 import {
   acceptSpecialOrder,
@@ -129,9 +140,9 @@ import {
   buildBrowseToCheckoutPath,
   buildEnterAndBrowsePath,
   buildLeaveShopPath,
+  buildObstacleAwarePath,
   buildRackToRackPath,
   buildSpecialCustomerEnterPath,
-  buildSpecialCustomerLeavePath,
   buildStockerOrderCollectionToOutputPath,
   buildStockerToOrderCollectionPath,
   buildStockerToOutputPath,
@@ -140,17 +151,21 @@ import {
   buildTycoonEnterAndBrowsePath,
   buildTycoonLeaveShopPath,
   CHECKOUT_QUEUE_SLOTS,
+  clampAgentCircleAgainstObstacles,
+  CUSTOMER_WALK_SPEED,
   detectNearbyZone,
   FACTORY_WORKER_PICKUP_SLOTS,
   getCheckoutQueueSlot,
   getRackCategoryForWeapon,
   getRackLookTarget,
   getRackStandWaypoint,
+  getShopObstacles,
   getTycoonFactoryWorkerPickupSlot,
   getTycoonRackLookTarget,
   getTycoonRackWorkerDropSlot,
   isClearanceWeaponForTier,
   isPointNearCheckout2Counter,
+  ObstacleBox,
   Point2D,
   RACK_WORKER_DROP_SLOTS,
   resolveCircleObstacles,
@@ -213,6 +228,7 @@ import {
   getFactoryCycleProgress01,
   getFactoryStats,
   getHighestTierBuiltWeapon,
+  getPerRackCapacityForWeapon,
   getPlayerCarryCapacity,
   getPlayerSpeedMultiplier,
   getRackCapacityForWeapon,
@@ -224,6 +240,7 @@ import {
   isFactoryAtMaxBuffer,
   isPadVisibleForPurchase,
   MAX_PLAYER_LEVEL,
+  pickBestTreasurerCashPile,
   pickupFactorySwordsToStack,
   pickupFromWeaponFactoryToStack,
   PLAYER_LEVEL_XP_TABLE,
@@ -258,13 +275,17 @@ import {
   updateFactoryStatusBillboard,
   updateGroundBuildPadTexture,
 } from './tycoonFactoryModels';
+import { FactoryVfxManager } from './factoryVfxSystem';
+import { DUAL_CONVEYOR_LANE_OFFSET_X } from './tycoonHall2AndFactories';
 import {
+  ARMY_CART_QUEUE_Z,
   ARMY_CASH_PILE_POS,
   ARMY_CASHIER_STAND_SPOT,
   ARMY_COUNTER_POS,
   ARMY_ROAD_X,
   ARMY_SUPPLY_RACK_POS,
   ARMY_SUPPLY_RACK_STAND_SPOT,
+  type ArmyConvoyType,
   canUpgradeArmySupplyRack,
   canUpgradeExtraShelf,
   createArmyCartOrder,
@@ -284,6 +305,7 @@ import {
   getExtraShelfHallWeapons,
   getExtraShelfSlot,
   getFrontQueuedOrWaitingArmyCart,
+  getUnfulfilledConvoyWeapons,
   takeWeaponFromExtraShelf,
   tickArmyDriveThru,
   upgradeArmySupplyRack,
@@ -307,6 +329,14 @@ import {
   TycoonWeaponId,
   WEAPON_CATALOG,
 } from './weaponCatalog';
+import {
+  SHOP_LAYOUT,
+  clampCameraTargetToShopBounds,
+  getStandaloneRackLayoutsForWeapon,
+  getUnifiedCounterBayLayout,
+  getUnifiedCounterForWeapon,
+  migrateSaveToUnifiedLayout,
+} from './shopLayoutConfig';
 
 // Reusable scratch math objects (Zero GC inside tick)
 const _mat4 = new THREE.Matrix4();
@@ -318,6 +348,10 @@ const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _color = new THREE.Color();
 const _euler = new THREE.Euler();
+
+/** Exact rear-counter standing spots from Single Source of Truth */
+const CASHIER_1_STAND_SPOT: Point2D = { ...SHOP_LAYOUT.counters[1].cashierStandSpot };
+const TREASURER_IDLE_SPOT: Point2D = { ...SHOP_LAYOUT.staffSlots.treasurerIdle };
 
 interface ParticleSlot {
   active: boolean;
@@ -369,8 +403,12 @@ export interface SceneCallbacks {
 }
 
 const MAX_PARTICLES = 64;
-const BASE_ISO_OFFSET = new THREE.Vector3(7.8, 17.1, 14.9);
-const PLAYER_EYE_Y = 0.8;
+const BASE_ISO_OFFSET = new THREE.Vector3(
+  SHOP_LAYOUT.camera.isoOffset.x,
+  SHOP_LAYOUT.camera.isoOffset.y,
+  SHOP_LAYOUT.camera.isoOffset.z,
+);
+const PLAYER_EYE_Y = SHOP_LAYOUT.camera.eyeY;
 const FP_EYE_HEIGHT = 1.48;
 const PLAYER_RADIUS = 0.36;
 const PLAYER_SPEED = 3.65;
@@ -396,6 +434,7 @@ export class ShopSceneController {
   private particleMesh: THREE.InstancedMesh;
   private particles: ParticleSlot[] = [];
   private particleCursor = 0;
+  private factoryVfx: FactoryVfxManager;
 
   private state: ShopSaveState;
   private tycoon: TycoonSaveExtension;
@@ -480,9 +519,9 @@ export class ShopSceneController {
   private incomingSpecialOffer: SpecialOrder | null = null;
 
   // Player state & input
-  private playerX = -0.5;
-  private playerZ = 3.0;
-  private playerRotY = Math.PI;
+  private playerX = SHOP_LAYOUT.playerSpawn.x;
+  private playerZ = SHOP_LAYOUT.playerSpawn.z;
+  private playerRotY = 0;
   private playerWalkCycle = 0;
   private playerCarrying: WeaponId | null = null;
   private playerCarryingOrderId: string | null = null;
@@ -601,9 +640,9 @@ export class ShopSceneController {
     waypoints: Point2D[];
   } = {
     active: false,
-    x: 6.25,
-    z: 3.85,
-    rotY: -Math.PI / 2,
+    x: CASHIER_1_STAND_SPOT.x,
+    z: CASHIER_1_STAND_SPOT.z,
+    rotY: 0,
     walkCycle: 0,
     stepIdx: 0,
     waypoints: [],
@@ -626,9 +665,9 @@ export class ShopSceneController {
     collectCooldown: number;
   } = {
     phase: 'idle',
-    x: 6.85,
-    z: -1.65,
-    rotY: Math.PI * 0.85,
+    x: TREASURER_IDLE_SPOT.x,
+    z: TREASURER_IDLE_SPOT.z,
+    rotY: 0,
     walkCycle: 0,
     stepIdx: 0,
     targetPile: null,
@@ -672,9 +711,9 @@ export class ShopSceneController {
     this.state = initialState;
     this.tycoon = ensureTycoonModeState(this.state);
     if (typeof window !== 'undefined') {
-      const testGrantKey = 'medieval_weapon_empire_test_5m_lvl50_v2';
+      const testGrantKey = 'medieval_weapon_empire_test_7m_lvl50_v1';
       if (!window.localStorage.getItem(testGrantKey)) {
-        this.state.gold = Math.max(this.state.gold, 5_000_000);
+        this.state.gold = Math.max(this.state.gold, 7_000_000);
         this.tycoon.playerXp = Math.max(
           this.tycoon.playerXp,
           PLAYER_LEVEL_XP_TABLE[MAX_PLAYER_LEVEL],
@@ -697,12 +736,13 @@ export class ShopSceneController {
       null,
     );
     const safePos = resolveCircleObstacles(
-      initialState.playerPos?.x ?? WAYPOINTS.playerSpawn.x,
-      initialState.playerPos?.z ?? WAYPOINTS.playerSpawn.z,
+      initialState.playerPos?.x ?? SHOP_LAYOUT.playerSpawn.x,
+      initialState.playerPos?.z ?? SHOP_LAYOUT.playerSpawn.z,
       PLAYER_RADIUS,
       initialState.officeUnlocked,
       initialState.shopTier,
       hasInitClearance,
+      this.tycoon.builtPads,
     );
     this.playerX = safePos.x;
     this.playerZ = safePos.z;
@@ -757,31 +797,37 @@ export class ShopSceneController {
       1.0,
       92,
     );
-    const initialTarget = new THREE.Vector3(this.playerX, PLAYER_EYE_Y, this.playerZ);
+    const initialClampedTarget = clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
+      hall2Open: Boolean(this.tycoon.builtPads.hall_2_expansion),
+      armyDriveThruOpen: Boolean(this.tycoon.builtPads.army_drive_thru),
+    });
+    const initialTarget = new THREE.Vector3(
+      initialClampedTarget.x,
+      PLAYER_EYE_Y,
+      initialClampedTarget.z,
+    );
     this.camera.position.copy(initialTarget).add(BASE_ISO_OFFSET);
     this.camera.lookAt(initialTarget);
 
     // First-Person Perspective Camera attached to scene (for FP hands viewmodel)
-    this.fpCamera = new THREE.PerspectiveCamera(aspect < 0.75 ? 74 : 66, aspect, 0.1, 90);
+    this.fpCamera = new THREE.PerspectiveCamera(aspect < 0.75 ? 74 : 66, aspect, 0.5, 90);
     this.fpCamera.rotation.order = 'YXZ';
     this.fpCamera.position.set(this.playerX, FP_EYE_HEIGHT, this.playerZ);
     this.fpCamera.rotation.set(this.fpPitch, this.fpYaw, 0, 'YXZ');
     this.scene.add(this.fpCamera);
     this.activeCamera = this.camera;
 
-    // Lock Orbit Rotation & Pan so the isometric angle stays rock-solid while following player
+    // Fixed Isometric Follow Camera: disable manual zoom, rotation, and pan completely
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.copy(initialTarget);
-    this.controls.enableDamping = !this.isSoftwareGl;
-    this.controls.dampingFactor = 0.08;
+    this.controls.enableDamping = false;
     this.controls.enableRotate = false;
     this.controls.enablePan = false;
-    this.controls.enableZoom = true;
-    this.controls.minZoom = 0.75;
-    this.controls.maxZoom = 1.9;
-    this.controls.addEventListener('change', () => {
-      this.targetZoom = this.camera.zoom;
-    });
+    this.controls.enableZoom = false;
+    this.controls.minZoom = 1.0;
+    this.controls.maxZoom = 1.0;
+    this.camera.zoom = 1.0;
+    this.camera.updateProjectionMatrix();
 
     // Warm Golden Sunlit Courtyard + Cool Sky Bounce + Subtle Forge Rim Rig (calibrated per tier)
     const initLight = getTierLightingConfig(initialState.shopTier);
@@ -835,17 +881,24 @@ export class ShopSceneController {
       1: createExtraDisplayShelfRig(1, this.materials),
       2: createExtraDisplayShelfRig(2, this.materials),
     };
-    this.world.root.add(this.extraShelfRigs[1].root);
-    this.world.root.add(this.extraShelfRigs[2].root);
+    // Legacy standalone extra shelves are permanently hidden in the unified counter layout
+    this.extraShelfRigs[1].root.visible = false;
+    this.extraShelfRigs[2].root.visible = false;
+
+    // Kick off single-load parallel caching of all World 1 GitHub FBX/GLTF 3D assets
+    preloadAllWorld1Assets();
+    // Capture one-time offscreen 3D snapshots of the real factory weapon models for cloud bubbles
+    initWeaponSnapshots(this.renderer, this.scene.environment);
+
     this.scene.add(this.world.root);
 
     this.hrStage = new HrRoomStage(this.scene, this.materials);
     this.hrStage.syncFromTycoon(this.tycoon);
 
-    // 3D Floating Checkout Progress Bars positioned directly above Cashier #1 & Cashier #2 counters
+    // 3D Floating Checkout Progress Bars positioned directly above Unified Counter #1 & #2 cashiers
     const barPositions: Array<[number, number, number]> = [
-      [6.05, 2.38, 4.0],
-      [CASHIER_2_PAD_POS.x, 2.38, CASHIER_2_PAD_POS.z],
+      [SHOP_LAYOUT.counters[1].cashierX, 2.38, SHOP_LAYOUT.counters[1].cashierZ],
+      [SHOP_LAYOUT.counters[2].cashierX, 2.38, SHOP_LAYOUT.counters[2].cashierZ],
     ];
     for (const [bx, by, bz] of barPositions) {
       const canvas = document.createElement('canvas');
@@ -895,6 +948,9 @@ export class ShopSceneController {
     this.particleMesh.instanceMatrix.needsUpdate = true;
     if (this.particleMesh.instanceColor) this.particleMesh.instanceColor.needsUpdate = true;
     this.scene.add(this.particleMesh);
+
+    this.factoryVfx = new FactoryVfxManager();
+    this.scene.add(this.factoryVfx.root);
 
     this.world.playerRig.group.position.set(this.playerX, 0, this.playerZ);
     this.world.playerRig.group.rotation.y = this.playerRotY;
@@ -971,6 +1027,7 @@ export class ShopSceneController {
           5: { ...this.tycoon.employees[5] },
           6: { ...this.tycoon.employees[6] },
           7: { ...this.tycoon.employees[7] },
+          8: { ...this.tycoon.employees[8] },
         },
         armyDriveThru: {
           ...ensureArmyDriveThruState(this.tycoon),
@@ -1038,6 +1095,18 @@ export class ShopSceneController {
       blacksmith1Queue: [...this.state.blacksmiths[1].craftQueue],
       fpsStatus: this.framePacer.getStatus(),
       frozenStaticNodes: this.frozenStaticNodeCount,
+      world1Assets: {
+        ...getWorld1AssetDiagnostics(),
+        playerModel: this.world.playerRig.group.userData?.world1Model ?? null,
+        playerHelmetBone: this.world.playerRig.group.userData?.helmetAttachedToBone ?? null,
+        playerShoulderPads: Boolean(this.world.playerRig.group.userData?.shoulderPadsAttached),
+        cashierModel: this.world.staffRigs.cashier.group.userData?.world1Model ?? null,
+        customerModels: this.customers.map((c) => ({
+          kind: c.agent.kind,
+          model: c.rig.group.userData?.world1Model ?? null,
+          heightMult: c.rig.group.userData?.world1HeightMult ?? 1,
+        })),
+      },
       staffGlbs: {
         player: {
           glbModelKey: this.world.playerRig.glbModelKey ?? null,
@@ -1195,18 +1264,26 @@ export class ShopSceneController {
       __armoryDebugUpgradeExtraShelf?: (hall: 1 | 2) => boolean;
     }).__armoryDebugUpgradeExtraShelf = (hall: 1 | 2) => this.triggerUpgradeExtraShelf(hall);
     (window as unknown as {
-      __armoryDebugForceArmyCart?: (weaponId?: TycoonWeaponId) => boolean;
-    }).__armoryDebugForceArmyCart = (weaponId?: TycoonWeaponId) => {
+      __armoryDebugForceArmyCart?: (weaponId?: TycoonWeaponId, convoyType?: ArmyConvoyType) => boolean;
+    }).__armoryDebugForceArmyCart = (weaponId?: TycoonWeaponId, convoyType?: ArmyConvoyType) => {
       if (!this.tycoon.builtPads.army_drive_thru) return false;
       const ad = ensureArmyDriveThruState(this.tycoon);
       const active = ad.carts.filter((c) => c.phase !== 'leaving');
       if (active.length >= 3) return false;
-      const cart = createArmyCartOrder(this.state, this.tycoon, active.length, Math.random, weaponId);
+      const cart = createArmyCartOrder(
+        this.state,
+        this.tycoon,
+        active.length,
+        Math.random,
+        weaponId,
+        undefined,
+        convoyType,
+      );
       if (active.length === 0) {
-        cart.posZ = -3.0;
+        cart.posZ = ARMY_CART_QUEUE_Z[0];
         cart.phase = 'waiting';
       } else {
-        cart.posZ = active.length === 1 ? -8.2 : -13.4;
+        cart.posZ = ARMY_CART_QUEUE_Z[active.length] ?? -12.4;
         cart.phase = 'entering';
       }
       ad.carts.push(cart);
@@ -1258,8 +1335,8 @@ export class ShopSceneController {
   private computeFrustumSize(width: number, height: number): number {
     const aspect = width / Math.max(height, 1);
     return aspect < 0.85
-      ? Math.max(14.0, Math.min(21.0, 10.2 / Math.max(aspect, 0.42)))
-      : 13.2;
+      ? Math.max(15.2, Math.min(22.0, 11.2 / Math.max(aspect, 0.42)))
+      : 15.0;
   }
 
   private handleResize() {
@@ -1617,6 +1694,9 @@ export class ShopSceneController {
       this.tycoonRigs.hall2Wing.root,
       this.tycoonRigs.cashPile.group,
       this.tycoonRigs.cashPile2.group,
+      this.tycoonRigs.unifiedCounters[1].root,
+      this.tycoonRigs.unifiedCounters[2].root,
+      this.factoryVfx.root,
     ]);
     for (const wid of TYCOON_WEAPON_ORDER) {
       dynamicRoots.add(this.tycoonRigs.factories[wid].root);
@@ -1683,7 +1763,7 @@ export class ShopSceneController {
     this.customers = [];
     this.state = nextState;
     this.tycoon = ensureTycoonModeState(this.state);
-    this.state.gold = Math.max(this.state.gold, 5_000_000);
+    this.state.gold = Math.max(this.state.gold, 7_000_000);
     this.tycoon.playerXp = Math.max(
       this.tycoon.playerXp,
       PLAYER_LEVEL_XP_TABLE[MAX_PLAYER_LEVEL],
@@ -1772,29 +1852,37 @@ export class ShopSceneController {
     this.clearStaffGreetingBubbles();
     this.cashierWalkIn = {
       active: false,
-      x: 6.25,
-      z: 3.85,
-      rotY: -Math.PI / 2,
+      x: CASHIER_1_STAND_SPOT.x,
+      z: CASHIER_1_STAND_SPOT.z,
+      rotY: 0,
       walkCycle: 0,
       stepIdx: 0,
       waypoints: [],
     };
-    this.world.staffRigs.cashier.group.position.set(6.25, 0, 3.85);
-    this.world.staffRigs.cashier.group.rotation.y = -Math.PI / 2;
+    this.world.staffRigs.cashier.group.position.set(
+      CASHIER_1_STAND_SPOT.x,
+      0,
+      CASHIER_1_STAND_SPOT.z,
+    );
+    this.world.staffRigs.cashier.group.rotation.y = 0;
 
     this.treasurerAgent = {
       phase: 'idle',
-      x: 6.85,
-      z: -1.65,
-      rotY: Math.PI * 0.85,
+      x: TREASURER_IDLE_SPOT.x,
+      z: TREASURER_IDLE_SPOT.z,
+      rotY: 0,
       walkCycle: 0,
       stepIdx: 0,
       targetPile: null,
       waypoints: [],
       collectCooldown: 0,
     };
-    this.world.staffRigs.treasurer.group.position.set(6.85, 0, -1.65);
-    this.world.staffRigs.treasurer.group.rotation.y = Math.PI * 0.85;
+    this.world.staffRigs.treasurer.group.position.set(
+      TREASURER_IDLE_SPOT.x,
+      0,
+      TREASURER_IDLE_SPOT.z,
+    );
+    this.world.staffRigs.treasurer.group.rotation.y = 0;
     this.armyCashierAgent = {
       phase: 'idle',
       x: ARMY_CASHIER_STAND_SPOT.x,
@@ -1816,13 +1904,21 @@ export class ShopSceneController {
     this.armyCashPileCooldown = 0;
     this.hrStage?.syncFromTycoon(this.tycoon);
 
+    migrateSaveToUnifiedLayout(this.state);
+    this.playerX = this.state.playerPos?.x ?? SHOP_LAYOUT.playerSpawn.x;
+    this.playerZ = this.state.playerPos?.z ?? SHOP_LAYOUT.playerSpawn.z;
+
     this.world.playerRig.group.position.set(this.playerX, 0, this.playerZ);
     this.world.playerRig.group.rotation.y = this.playerRotY;
     this.world.playerRig.group.visible = this.cameraMode === 'third';
     this.fpViewmodel.root.visible = this.cameraMode === 'first';
     this.fpCamera.position.set(this.playerX, FP_EYE_HEIGHT, this.playerZ);
     this.fpCamera.rotation.set(this.fpPitch, this.fpYaw, 0, 'YXZ');
-    this.controls.target.set(this.playerX, PLAYER_EYE_Y, this.playerZ);
+    const resetTarget = clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
+      hall2Open: Boolean(this.tycoon.builtPads.hall_2_expansion),
+      armyDriveThruOpen: Boolean(this.tycoon.builtPads.army_drive_thru),
+    });
+    this.controls.target.set(resetTarget.x, PLAYER_EYE_Y, resetTarget.z);
     this.camera.position.copy(this.controls.target).add(BASE_ISO_OFFSET);
     this.controls.update();
 
@@ -1834,12 +1930,55 @@ export class ShopSceneController {
     this.emitHudSnapshot();
   }
 
-  private clearCarryMesh(rig: StaffRig) {
+  private clearCarryMesh(rig: StaffRig | CharacterRig) {
     while (rig.carryMount.children.length > 0) {
       const child = rig.carryMount.children[0];
       rig.carryMount.remove(child);
       this.disposeChildGeometries(child);
     }
+    const rightHandAnchor = rig.group.userData?.rightHandAnchor as THREE.Group | undefined;
+    if (rightHandAnchor) {
+      while (rightHandAnchor.children.length > 0) {
+        const child = rightHandAnchor.children[0];
+        rightHandAnchor.remove(child);
+        this.disposeChildGeometries(child);
+      }
+    }
+  }
+
+  private getActiveShopObstacles(): ObstacleBox[] {
+    return getShopObstacles(
+      this.state.officeUnlocked,
+      this.state.shopTier,
+      this.hasClearanceStock(),
+      this.tycoon?.builtPads,
+    );
+  }
+
+  private buildInteriorAvoidancePath(from: Point2D, to: Point2D, agentRadius = 0.34): Point2D[] {
+    const obstacles = this.getActiveShopObstacles();
+    return buildObstacleAwarePath(from, to, obstacles, {
+      agentRadius,
+      hall2Open: Boolean(this.tycoon?.builtPads.hall_2_expansion),
+      officeUnlocked: this.state.officeUnlocked,
+    });
+  }
+
+  private buildCustomerLeaveWithAvoidance(
+    fromX: number,
+    fromZ: number,
+    exitSide: 'left' | 'right' | 'south',
+  ): Point2D[] {
+    const exitTail = buildLeaveShopPath(exitSide);
+    if (fromZ < 8.45) {
+      const toFoyer = this.buildInteriorAvoidancePath(
+        { x: fromX, z: fromZ },
+        { ...WAYPOINTS.foyer },
+        0.4,
+      );
+      return [...toFoyer, ...exitTail.slice(1)];
+    }
+    return buildTycoonLeaveShopPath(fromX, exitSide);
   }
 
   private createGripPivotedWeapon(weaponId: WeaponId): THREE.Group {
@@ -1848,6 +1987,16 @@ export class ShopSceneController {
     // Shift weapon inside a grip pivot so its leather handle (y ≈ +0.12 in local weapon coordinates) rests directly at the character's right hand (0,0,0)
     const pivot = new THREE.Group();
     mesh.position.set(0, -0.12, 0);
+    pivot.add(mesh);
+    return pivot;
+  }
+
+  private createCenteredCarryWeapon(weaponId: WeaponId): THREE.Group {
+    const tier = getWeaponVisualTier(this.state.productLevels[weaponId] ?? 1);
+    const mesh = createWeaponMeshById(weaponId, this.materials, tier);
+    // Centered at (0, 0, 0) so horizontally rotated weapons on the back/chest stack sit dead-center with zero lateral drift
+    const pivot = new THREE.Group();
+    mesh.position.set(0, 0, 0);
     pivot.add(mesh);
     return pivot;
   }
@@ -1884,36 +2033,33 @@ export class ShopSceneController {
     weaponId: WeaponId,
     slotIndex: number,
   ): { x: number; y: number; z: number } {
-    if (weaponId === 'woodenSword' || !isTycoonWeaponId(weaponId)) {
-      return this.getSwordRackSlotWorldPosition(slotIndex);
-    }
-    const rRig = this.tycoonRigs?.displayRacks[weaponId];
-    if (rRig && rRig.slots.length > 0) {
-      const idx = Math.max(0, Math.min(rRig.slots.length - 1, slotIndex));
-      const slot = rRig.slots[idx];
-      if (slot) {
-        const wp = new THREE.Vector3();
-        slot.getWorldPosition(wp);
+    if (isTycoonWeaponId(weaponId) && this.tycoonRigs?.unifiedCounters) {
+      const counterId = getUnifiedCounterForWeapon(weaponId);
+      const rig = this.tycoonRigs.unifiedCounters[counterId];
+      if (rig) {
+        const perRackCap = getPerRackCapacityForWeapon(this.tycoon, weaponId);
+        const wp = rig.getSlotWorldPosition(weaponId, slotIndex, perRackCap);
         return { x: wp.x, y: wp.y, z: wp.z };
       }
     }
-    const cfg = WEAPON_CATALOG[weaponId];
-    const col = Math.max(0, slotIndex) % 3;
-    const row = Math.floor(Math.max(0, slotIndex) / 3);
-    return {
-      x: cfg.rackX - 0.78 + col * 0.78,
-      y: row === 0 ? 1.02 : 1.38,
-      z: cfg.rackZ + (row === 0 ? 0.18 : -0.18),
-    };
+    if (isTycoonWeaponId(weaponId)) {
+      const bay = getUnifiedCounterBayLayout(weaponId);
+      const col = Math.max(0, slotIndex) % 3;
+      const row = Math.floor(Math.max(0, slotIndex) / 3);
+      return {
+        x: bay.x - 0.62 + col * 0.62,
+        y: 1.04,
+        z: bay.z + (row === 0 ? 0.16 : -0.18),
+      };
+    }
+    return this.getSwordRackSlotWorldPosition(slotIndex);
   }
 
   private setCarryMesh(rig: StaffRig, weaponId: WeaponId | null) {
     this.clearCarryMesh(rig);
     if (weaponId) {
-      const m = this.createGripPivotedWeapon(weaponId);
-      // Natural upright grip in right hand, tilted slightly forward away from torso/head
-      m.position.set(0, 0, 0);
-      m.rotation.set(0.32, 0.14, -0.15);
+      const m = this.createCenteredCarryWeapon(weaponId);
+      configureStackCarryWeaponPose(weaponId, m, 0);
       rig.carryMount.add(m);
     }
   }
@@ -1922,16 +2068,8 @@ export class ShopSceneController {
     this.clearCarryMesh(rig);
     for (let i = 0; i < stack.length; i++) {
       const wId = stack[i];
-      const m = this.createGripPivotedWeapon(wId);
-      if (i === 0) {
-        // Primary weapon held firmly by its grip in the right hand
-        m.position.set(0, 0, 0);
-        m.rotation.set(0.28, 0.12, -0.14);
-      } else {
-        // Additional weapons stack cleanly above/in front of the right-hand grip without clipping into the character's head or body
-        m.position.set(0.02, i * 0.088, 0.07 + Math.min(i, 6) * 0.015);
-        m.rotation.set(Math.PI / 2, 0, Math.PI / 2);
-      }
+      const m = this.createCenteredCarryWeapon(wId);
+      configureStackCarryWeaponPose(wId, m, i);
       rig.carryMount.add(m);
     }
   }
@@ -2209,12 +2347,10 @@ export class ShopSceneController {
       }
     }
 
-    // Animate Player Golden Ground Ring (gentle pulse + slow rotation)
+    // Player ground ring stays permanently hidden (zero floor circles)
     const pRing = this.world.playerRig.groundRing;
     if (pRing) {
-      const pulse = 1 + Math.sin(this.elapsed * 3.6) * 0.045;
-      pRing.scale.set(pulse, 1, pulse);
-      pRing.rotation.y = this.elapsed * 0.7;
+      pRing.visible = false;
     }
 
     // Animate Arcane Staff glowing crystals & orbiting sparkle motes on Hall 2 racks & factory tray
@@ -2410,22 +2546,32 @@ export class ShopSceneController {
     const ok = upgradeWeaponRack(this.state, this.tycoon, weaponId);
     if (!ok) return false;
 
-    const newCap = getRackCapacityForWeapon(this.tycoon, weaponId);
+    const perRackCap = getPerRackCapacityForWeapon(this.tycoon, weaponId);
+    const totalCap = getRackCapacityForWeapon(this.tycoon, weaponId);
     const cfg = WEAPON_CATALOG[weaponId];
-    const rackX = weaponId === 'woodenSword' ? WAYPOINTS.rackSwordsSpot.x : cfg.rackX;
-    const rackZ = weaponId === 'woodenSword' ? WAYPOINTS.rackSwordsSpot.z - 0.8 : cfg.rackZ;
     soundEngine.playUpgradeFanfare();
-    this.emitParticles(rackX, 1.35, rackZ, 24, true);
-    this.triggerElasticBounce(
-      weaponId === 'woodenSword'
-        ? this.world.t1SwordRackGroup
-        : this.tycoonRigs.displayRacks[weaponId]?.root,
-    );
+
+    // Sync 3D rack visuals first so upgraded dimensions & gold trim appear immediately on bounce!
+    this.syncRackVisuals();
+
+    const counterId = getUnifiedCounterForWeapon(weaponId);
+    const bays = this.tycoonRigs?.unifiedCounters?.[counterId]?.getBaysForWeapon(weaponId) ?? [];
+    let fxPlayed = false;
+    for (const bay of bays) {
+      if (!this.tycoon.builtPads[bay.padId]) continue;
+      this.emitParticles(bay.layout.x, 1.35, bay.layout.z, 24, true);
+      this.triggerElasticBounce(bay.bayGroup);
+      fxPlayed = true;
+    }
+    if (!fxPlayed) {
+      const fallbackBay = getUnifiedCounterBayLayout(weaponId, 1);
+      this.emitParticles(fallbackBay.x, 1.35, fallbackBay.z, 24, true);
+    }
+
     this.lastEventText =
       this.state.language === 'ar'
-        ? `تم تطوير ${cfg.rackNameAr} إلى سعة ${newCap} أسلحة!`
-        : `${cfg.rackNameEn} upgraded to ${newCap} weapons!`;
-    this.syncRackVisuals();
+        ? `تم تطوير ${cfg.rackNameAr} إلى ${perRackCap} أسلحة/رف (الإجمالي ${totalCap})!`
+        : `${cfg.rackNameEn} upgraded to ${perRackCap}/rack (${totalCap} total)!`;
     saveGameState(this.state);
     this.emitHudSnapshot();
     return true;
@@ -2449,14 +2595,20 @@ export class ShopSceneController {
     const cfg = WEAPON_CATALOG[weaponId];
     soundEngine.playUpgradeFanfare();
     this.factoryUpgradeFlashTimers[weaponId] = 0.55;
-    this.emitParticles(cfg.factoryX - 1.4, 1.6, cfg.machineZ, 20, true);
-    this.emitParticles(cfg.factoryX + 1.4, 1.6, cfg.machineZ, 20, true);
-    this.emitParticles(cfg.factoryX, 2.6, cfg.machineZ, 18, true);
+    const laneOffset = DUAL_CONVEYOR_LANE_OFFSET_X;
+    this.emitParticles(cfg.factoryX - laneOffset, 1.15, cfg.collectionZ - 0.72, 18, true);
+    this.emitParticles(cfg.factoryX + laneOffset, 1.15, cfg.collectionZ - 0.72, 18, true);
+    this.emitParticles(cfg.factoryX, 2.2, cfg.machineZ, 18, true);
+    this.factoryVfx.emitSparkleBurst(cfg.factoryX - laneOffset, 0.9, cfg.collectionZ - 0.65, 0x38bdf8, 12, false);
+    this.factoryVfx.emitSparkleBurst(cfg.factoryX + laneOffset, 0.9, cfg.collectionZ - 0.65, 0x38bdf8, 12, false);
+    this.factoryVfx.emitAirwaveRing(cfg.factoryX, 0.75, cfg.collectionZ - 0.65, 0x38bdf8, 2.5, 0.45, 0.3);
     this.lastEventText =
       this.state.language === 'ar'
         ? `تم تفعيل التطوير الميكانيكي (خط إنتاج مزدوج) في ${cfg.factoryNameAr}!`
         : `${cfg.factoryNameEn} Mechanical Dual-Line Activated!`;
-    syncFactoryVisualLevel(this.tycoonRigs.factories[weaponId], f.level, true);
+    const upgradedRig = this.tycoonRigs.factories[weaponId];
+    syncFactoryVisualLevel(upgradedRig, f.level, true);
+    this.triggerElasticBounce(upgradedRig.collectionTrayGroup);
     this.syncRackVisuals();
     this.syncWorldUpgradesAndStaff();
     saveGameState(this.state);
@@ -2688,6 +2840,8 @@ export class ShopSceneController {
         return this.world.staffRigs.treasurer;
       case 7:
         return this.world.staffRigs.armyCashier;
+      case 8:
+        return this.world.staffRigs.cashier2;
     }
   }
 
@@ -2713,29 +2867,41 @@ export class ShopSceneController {
   }
 
   private startEmployeeLiveSpawnEntry(empId: EmployeeId): void {
-    const doorStart: Point2D = { x: 8.85, z: -0.4 };
-    const doorExit: Point2D = { x: 7.35, z: -0.4 };
+    const doorStart: Point2D = {
+      x: SHOP_LAYOUT.hrRoom.insideStandSpot.x,
+      z: SHOP_LAYOUT.hrRoom.doorCenterZ,
+    };
+    const doorExit: Point2D = {
+      x: SHOP_LAYOUT.hrRoom.triggerSpot.x - 0.55,
+      z: SHOP_LAYOUT.hrRoom.doorCenterZ,
+    };
 
     if (empId === 1) {
       this.cashierWalkIn = {
         active: true,
         x: doorStart.x,
         z: doorStart.z,
-        rotY: -Math.PI / 2,
+        rotY: 0,
         walkCycle: 0,
         stepIdx: 0,
-        waypoints: [doorExit, { x: 6.25, z: 3.85 }],
+        waypoints: [
+          doorExit,
+          ...this.buildInteriorAvoidancePath(doorExit, CASHIER_1_STAND_SPOT, 0.32),
+        ],
       };
       this.world.staffRigs.cashier.group.position.set(doorStart.x, 0, doorStart.z);
     } else if (empId === 6) {
       this.treasurerAgent.phase = 'returning';
       this.treasurerAgent.x = doorStart.x;
       this.treasurerAgent.z = doorStart.z;
-      this.treasurerAgent.rotY = -Math.PI / 2;
+      this.treasurerAgent.rotY = 0;
       this.treasurerAgent.walkCycle = 0;
       this.treasurerAgent.stepIdx = 0;
       this.treasurerAgent.targetPile = null;
-      this.treasurerAgent.waypoints = [doorExit, { x: 6.85, z: -1.65 }];
+      this.treasurerAgent.waypoints = [
+        doorExit,
+        ...this.buildInteriorAvoidancePath(doorExit, TREASURER_IDLE_SPOT, 0.32),
+      ];
       this.world.staffRigs.treasurer.group.position.set(doorStart.x, 0, doorStart.z);
     } else if (empId === 7) {
       this.armyCashierAgent.phase = 'walk_in';
@@ -2748,20 +2914,33 @@ export class ShopSceneController {
       this.clearCarryMesh(this.world.staffRigs.armyCashier);
       this.armyCashierAgent.waypoints = [
         doorExit,
-        { x: -13.2, z: 2.2 },
-        { x: ARMY_CASHIER_STAND_SPOT.x, z: ARMY_CASHIER_STAND_SPOT.z },
+        ...this.buildInteriorAvoidancePath(
+          doorExit,
+          { x: ARMY_CASHIER_STAND_SPOT.x, z: ARMY_CASHIER_STAND_SPOT.z },
+          0.32,
+        ),
       ];
       this.world.staffRigs.armyCashier.group.position.set(doorStart.x, 0, doorStart.z);
+    } else if (empId === 8) {
+      this.world.staffRigs.cashier2.group.position.set(
+        CASHIER_2_STAND_SPOT.x,
+        0,
+        CASHIER_2_STAND_SPOT.z,
+      );
+      this.world.staffRigs.cashier2.group.rotation.y = 0;
     } else {
       const worker = this.transportWorkers[empId as 2 | 3 | 4 | 5];
       if (worker) {
         worker.agent.phase = 'returning';
         worker.agent.x = doorStart.x;
         worker.agent.z = doorStart.z;
-        worker.agent.rotY = -Math.PI / 2;
+        worker.agent.rotY = 0;
         worker.agent.walkCycle = 0;
         worker.agent.targetWeapon = null;
-        worker.agent.waypoints = [doorExit, { ...worker.idleSpot }];
+        worker.agent.waypoints = [
+          doorExit,
+          ...this.buildInteriorAvoidancePath(doorExit, worker.idleSpot, 0.32),
+        ];
         this.getShopStaffRig(empId).group.position.set(doorStart.x, 0, doorStart.z);
       }
     }
@@ -2793,12 +2972,14 @@ export class ShopSceneController {
     soundEngine.playUpgradeFanfare();
     const fxPos =
       empId === 1
-        ? { x: 6.25, z: 3.85 }
-        : empId === 6
-          ? { x: 6.85, z: -1.65 }
-          : empId === 7
-            ? { x: ARMY_CASHIER_STAND_SPOT.x, z: ARMY_CASHIER_STAND_SPOT.z }
-            : this.transportWorkers[empId as 2 | 3 | 4 | 5]?.idleSpot ?? { x: 3.2, z: -4.8 };
+        ? { x: CASHIER_1_STAND_SPOT.x, z: CASHIER_1_STAND_SPOT.z }
+        : empId === 8
+          ? { x: CASHIER_2_STAND_SPOT.x, z: CASHIER_2_STAND_SPOT.z }
+          : empId === 6
+            ? { x: TREASURER_IDLE_SPOT.x, z: TREASURER_IDLE_SPOT.z }
+            : empId === 7
+              ? { x: ARMY_CASHIER_STAND_SPOT.x, z: ARMY_CASHIER_STAND_SPOT.z }
+              : this.transportWorkers[empId as 2 | 3 | 4 | 5]?.idleSpot ?? { ...SHOP_LAYOUT.staffSlots.workerIdle[0] };
     this.emitParticles(fxPos.x, 1.2, fxPos.z, 14, true);
 
     if (this.hrRoomActive) {
@@ -2840,11 +3021,11 @@ export class ShopSceneController {
     return true;
   }
 
-  public triggerCollectCashPile(which: 1 | 2 | 3 | 'all' = 'all'): number {
+  public triggerCollectCashPile(which: 1 | 2 | 3): number {
     let totalCollected = 0;
     let originWorldX = this.playerX;
     let originWorldZ = this.playerZ;
-    if (which === 1 || which === 'all') {
+    if (which === 1) {
       const a1 = Math.max(0, Math.round(this.tycoon.cashPileGold ?? 0));
       if (a1 > 0) {
         this.tycoon.cashPileGold = 0;
@@ -2858,10 +3039,10 @@ export class ShopSceneController {
           Math.min(10, Math.max(6, Math.ceil(a1 / 25))),
         );
         this.emitParticles(originWorldX, 0.85, originWorldZ, 14, true);
-        this.spawnFloatingProfitSprite(6.05, 2.05, 4.0, a1);
+        this.spawnFloatingProfitSprite(originWorldX, 2.05, originWorldZ, a1);
       }
     }
-    if (which === 2 || which === 'all') {
+    if (which === 2) {
       const a2 = Math.max(0, Math.round(this.tycoon.cashPile2Gold ?? 0));
       if (a2 > 0) {
         this.tycoon.cashPile2Gold = 0;
@@ -2875,10 +3056,10 @@ export class ShopSceneController {
           Math.min(10, Math.max(6, Math.ceil(a2 / 25))),
         );
         this.emitParticles(originWorldX, 0.85, originWorldZ, 14, true);
-        this.spawnFloatingProfitSprite(-18.4, 2.05, 5.0, a2);
+        this.spawnFloatingProfitSprite(originWorldX, 2.05, originWorldZ, a2);
       }
     }
-    if (which === 3 || which === 'all') {
+    if (which === 3) {
       const ad = ensureArmyDriveThruState(this.tycoon);
       const a3 = Math.max(0, Math.round(ad.cashPileGold ?? 0));
       if (a3 > 0) {
@@ -2898,6 +3079,7 @@ export class ShopSceneController {
     }
     if (totalCollected <= 0) return 0;
     this.state.gold += totalCollected;
+    this.factoryVfx.emitSparkleBurst(originWorldX, 0.92, originWorldZ, 0xfef08a, 14);
     soundEngine.playCoinPickupRising(0);
 
     // Project cash pile position to 2D viewport coordinates for HUD flying gold coins + counter bounce
@@ -3147,7 +3329,7 @@ export class ShopSceneController {
     soundEngine.playUpgradeFanfare();
     const fxPos =
       role === 'cashier'
-        ? { x: 6.25, z: 4.0 }
+        ? { x: CASHIER_1_STAND_SPOT.x, z: CASHIER_1_STAND_SPOT.z }
         : role === 'producer'
           ? { x: 3.8, z: -5.8 }
           : { x: 3.2, z: -4.8 };
@@ -3587,8 +3769,8 @@ export class ShopSceneController {
         : t.goldenNormalToast(tycoonPayout);
     this.lastEventText = msg;
     const cid: 1 | 2 = entity.agent.assignedCheckout ?? 1;
-    const fxX = cid === 2 ? -18.4 : 6.05;
-    const fxZ = cid === 2 ? 5.0 : 4.0;
+    const fxX = SHOP_LAYOUT.counters[cid].cashierX;
+    const fxZ = SHOP_LAYOUT.counters[cid].cashierZ;
     this.spawnFloatingProfitSprite(fxX, 2.05, fxZ, tycoonPayout);
     if (mode === 'ad_reward' || mode === 'golden_10x') {
       soundEngine.playGoldenRewardChime();
@@ -3598,15 +3780,15 @@ export class ShopSceneController {
       this.emitParticles(fxX, 1.35, fxZ, 14, true);
     }
 
-    while (entity.rig.carryMount.children.length > 0) {
-      const child = entity.rig.carryMount.children[0];
-      entity.rig.carryMount.remove(child);
-      this.disposeChildGeometries(child);
-    }
-    drawCustomerBadge(entity.rig.badgeCanvas, entity.rig.badgeTexture, 'happy', null);
+    // Keep the primary purchased weapon gripped in the customer's right hand; keep thought cloud hidden after purchase
+    entity.rig.badgePlane.visible = false;
     entity.agent.phase = 'leaving';
     entity.agent.queueSlot = 99;
-    entity.agent.waypoints = buildTycoonLeaveShopPath(entity.agent.x, 'south');
+    entity.agent.waypoints = this.buildCustomerLeaveWithAvoidance(
+      entity.agent.x,
+      entity.agent.z,
+      'south',
+    );
     this.packCustomerQueue(cid);
     saveGameState(this.state);
     this.emitHudSnapshot();
@@ -3652,7 +3834,11 @@ export class ShopSceneController {
         visitor.rig.badgePlane.visible = false;
       }
       visitor.agent.phase = 'leaving';
-      visitor.agent.waypoints = buildSpecialCustomerLeavePath('south');
+      visitor.agent.waypoints = this.buildCustomerLeaveWithAvoidance(
+        visitor.agent.x,
+        visitor.agent.z,
+        'south',
+      );
     }
   }
 
@@ -3879,10 +4065,31 @@ export class ShopSceneController {
         }
         const rRig = this.tycoonRigs.displayRacks[wid];
         if (rRig) {
-          const rackBuilt = Boolean(this.tycoon.builtPads[WEAPON_CATALOG[wid].rackPadId]);
-          const rCap = getRackCapacityForWeapon(this.tycoon, wid);
-          syncWeaponDisplayRackVisual(rRig, rackBuilt ? (this.state.inventory[wid] ?? 0) : 0, rCap);
+          rRig.root.visible = false;
         }
+      }
+
+      // Sync both Hall Fixtures (12 evolving display racks + standalone cashiers)
+      const hall2Open = Boolean(this.tycoon.builtPads.hall_2_expansion);
+      const rackLevels = ensureTycoonRackLevelsMap(this.tycoon);
+      const capacities = {} as Record<TycoonWeaponId, number>;
+      for (const w of TYCOON_WEAPON_ORDER) {
+        capacities[w] = getPerRackCapacityForWeapon(this.tycoon, w);
+      }
+      for (const counterId of [1, 2] as const) {
+        const cRig = this.tycoonRigs.unifiedCounters[counterId];
+        if (!cRig) continue;
+        cRig.syncState({
+          visible: counterId === 1 ? true : hall2Open,
+          builtPads: this.tycoon.builtPads,
+          inventory: this.state.inventory,
+          capacities,
+          rackLevels,
+          cashierBuilt:
+            counterId === 1
+              ? Boolean(this.tycoon.builtPads.checkout_counter)
+              : Boolean(this.tycoon.builtPads.checkout_counter_2),
+        });
       }
     }
 
@@ -3932,12 +4139,10 @@ export class ShopSceneController {
     this.world.doorRightIron.visible = false;
     this.world.doorLeftPivot.rotation.y = this.doorOpenAmount * 1.42;
     this.world.doorRightPivot.rotation.y = -this.doorOpenAmount * 1.42;
-    this.world.registerGroup.position.y = 1.04;
-    const checkoutBuilt = Boolean(this.tycoon?.builtPads.checkout_counter);
-    const swordRackBuilt = Boolean(this.tycoon?.builtPads.rack_wooden_sword);
-    this.world.registerGroup.visible = checkoutBuilt;
-    this.world.t1Counter.visible = checkoutBuilt;
-    this.world.t1SwordRackGroup.visible = swordRackBuilt;
+    // Permanently hide all legacy separate counter, register, office annex, and display racks
+    this.world.registerGroup.visible = false;
+    this.world.t1Counter.visible = false;
+    this.world.t1SwordRackGroup.visible = false;
     this.world.t1DaggerRackGroup.visible = false;
     this.world.t1ForgeOutputBenchGroup.visible = false;
     this.world.orderBoardGroup.visible = false;
@@ -3966,25 +4171,33 @@ export class ShopSceneController {
     soundEngine.setForgeAmbient(false);
 
     for (let i = 0; i < this.world.registerTiers.length; i++) {
-      this.world.registerTiers[i].visible = i < this.state.registerLevel;
+      this.world.registerTiers[i].visible = false;
     }
 
-    this.world.officeDoorBarrier.visible = !this.state.officeUnlocked;
+    this.world.officeDoorBarrier.visible = !Boolean(this.tycoon?.builtPads.hr_room);
 
-    // Section 4: 5 Employees in Tycoon Mode (Employee 1 at Checkout Counter #1 & #2; Employees 2..5 transport workers)
+    // Section 4: Staff positions aligned to Unified Counters (Cashier #1 & #2 face +Z toward straight customer queues)
     const cashier2Built = Boolean(this.tycoon?.builtPads.checkout_counter_2);
     const hall2Open = Boolean(this.tycoon?.builtPads.hall_2_expansion);
     this.world.staffRigs.cashier.group.visible =
       Boolean(this.tycoon?.builtPads.checkout_counter) &&
       Boolean(this.tycoon?.employees[1].hired);
+    if (!this.cashierWalkIn.active) {
+      this.world.staffRigs.cashier.group.position.set(
+        CASHIER_1_STAND_SPOT.x,
+        0,
+        CASHIER_1_STAND_SPOT.z,
+      );
+      this.world.staffRigs.cashier.group.rotation.y = 0;
+    }
     this.world.staffRigs.cashier2.group.visible =
-      cashier2Built && Boolean(this.tycoon?.employees[1].hired);
+      cashier2Built && Boolean(this.tycoon?.employees[8]?.hired);
     this.world.staffRigs.cashier2.group.position.set(
       CASHIER_2_STAND_SPOT.x,
       0,
       CASHIER_2_STAND_SPOT.z,
     );
-    this.world.staffRigs.cashier2.group.rotation.y = -Math.PI / 2;
+    this.world.staffRigs.cashier2.group.rotation.y = 0;
     this.world.staffRigs.stocker.group.visible = Boolean(this.tycoon?.employees[2].hired);
     this.world.staffRigs.producer.group.visible = Boolean(this.tycoon?.employees[3].hired);
     this.world.staffRigs.employee4.group.visible = Boolean(this.tycoon?.employees[4].hired);
@@ -3995,7 +4208,7 @@ export class ShopSceneController {
       Boolean(this.tycoon?.employees[7]?.hired);
     this.hrStage?.syncFromTycoon(this.tycoon);
 
-    // Hall 2 West dividing wall & pre-expansion outdoor props visibility
+    // Right Hall 2 dividing wall & pre-expansion outdoor props visibility
     this.world.hall2PreExpansionProps.visible = !hall2Open;
     if (!hall2Open) {
       this.hall2WallSlideT = 0;
@@ -4021,14 +4234,15 @@ export class ShopSceneController {
         }
         const rRig = this.tycoonRigs.displayRacks[wid];
         if (rRig) {
-          rRig.root.visible = Boolean(this.tycoon.builtPads[WEAPON_CATALOG[wid].rackPadId]);
+          rRig.root.visible = false;
         }
       }
 
       const armyBuilt = Boolean(this.tycoon.builtPads.army_drive_thru);
       this.tycoonRigs.hall2Wing.root.visible = hall2Open;
-      this.tycoonRigs.hall2Wing.cashier2CounterGroup.visible = cashier2Built;
+      this.tycoonRigs.hall2Wing.cashier2CounterGroup.visible = false;
       this.tycoonRigs.hall2Wing.setArmyDriveThruOpen(armyBuilt);
+      this.world.setArmyDriveThruOpen(armyBuilt);
 
       if (this.armyDriveThruRig) {
         const ad = ensureArmyDriveThruState(this.tycoon);
@@ -4037,18 +4251,10 @@ export class ShopSceneController {
         updateCashPileVisual(this.armyDriveThruRig.cashPile, ad.cashPileGold);
       }
 
+      // Legacy extra display shelves are permanently hidden
       if (this.extraShelfRigs) {
-        const shelves = ensureExtraDisplayShelvesState(this.tycoon);
-        this.extraShelfRigs[1].syncFromSlot(
-          Boolean(this.tycoon.builtPads.extra_rack_hall_1),
-          shelves.hall1,
-          this.elapsed,
-        );
-        this.extraShelfRigs[2].syncFromSlot(
-          Boolean(this.tycoon.builtPads.extra_rack_hall_2),
-          shelves.hall2,
-          this.elapsed,
-        );
+        this.extraShelfRigs[1].root.visible = false;
+        this.extraShelfRigs[2].root.visible = false;
       }
 
       this.tycoonRigs.cashPile.group.visible = Boolean(this.tycoon.builtPads.checkout_counter);
@@ -4057,9 +4263,15 @@ export class ShopSceneController {
       this.tycoonRigs.cashPile2.group.visible = cashier2Built;
       updateCashPileVisual(this.tycoonRigs.cashPile2, this.tycoon.cashPile2Gold ?? 0);
 
+      // Sync both Unified Counters on every upgrade / state refresh
+      this.syncRackVisuals();
+
       for (const padId of TYCOON_PAD_ORDER) {
         const padRig = this.tycoonRigs.buildPads[padId];
-        const visible = isPadVisibleForPurchase(this.tycoon, padId);
+        // Permanently omit legacy extra standalone display rack pads
+        const isLegacyExtraRackPad =
+          padId === 'extra_rack_hall_1' || padId === 'extra_rack_hall_2';
+        const visible = !isLegacyExtraRackPad && isPadVisibleForPurchase(this.tycoon, padId);
         if (!visible) {
           padRig.group.visible = false;
           padRig.wasVisible = false;
@@ -4106,7 +4318,9 @@ export class ShopSceneController {
     // Refresh build pad Progressive Surprise Reveal pop-in, affordability & live payment progress
     for (const padId of TYCOON_PAD_ORDER) {
       const padRig = this.tycoonRigs.buildPads[padId];
-      const visible = isPadVisibleForPurchase(this.tycoon, padId);
+      const isLegacyExtraRackPad =
+        padId === 'extra_rack_hall_1' || padId === 'extra_rack_hall_2';
+      const visible = !isLegacyExtraRackPad && isPadVisibleForPurchase(this.tycoon, padId);
       animateGroundBuildPadReveal(padRig, visible, dt, this.elapsed);
       if (padRig.group.visible) {
         const payProgress = this.activePayingPadId === padId ? this.activePayingPadProgress : 0;
@@ -4136,12 +4350,9 @@ export class ShopSceneController {
       this.armyDriveThruRig.root.visible = false;
     }
 
-    const extraShelves = ensureExtraDisplayShelvesState(this.tycoon);
-    if (this.tycoon.builtPads.extra_rack_hall_1) {
-      this.extraShelfRigs[1].syncFromSlot(true, extraShelves.hall1, this.elapsed);
-    }
-    if (this.tycoon.builtPads.extra_rack_hall_2) {
-      this.extraShelfRigs[2].syncFromSlot(true, extraShelves.hall2, this.elapsed);
+    if (this.extraShelfRigs) {
+      this.extraShelfRigs[1].root.visible = false;
+      this.extraShelfRigs[2].root.visible = false;
     }
 
     for (const wid of TYCOON_WEAPON_ORDER) {
@@ -4159,17 +4370,33 @@ export class ShopSceneController {
       const isMech = Boolean(f.mechanicalDual);
       const cfg = WEAPON_CATALOG[wid];
 
+      const emitLaunchVfx = (sx: number, sz: number) => {
+        this.emitParticles(sx, 0.78, sz, 4, false);
+        if (wid === 'royalBow') {
+          this.factoryVfx.emitAirwaveRing(sx, 0.62, sz, 0x2dd4bf, 1.95, 0.36, 0.24);
+          this.factoryVfx.emitSparkleBurst(sx, 0.68, sz, 0x5eead4, 7);
+        } else if (wid === 'arcaneStaff') {
+          this.factoryVfx.emitAirwaveRing(sx, 0.62, sz, 0x38bdf8, 1.75, 0.34, 0.2);
+          this.factoryVfx.emitArcaneMotes(sx, 0.68, sz, 6);
+        } else if (wid === 'woodenSword') {
+          this.factoryVfx.emitSawdust(sx, 0.66, sz, 6);
+        } else if (wid === 'ironSword') {
+          this.factoryVfx.emitForgeEmbers(sx, 0.68, sz, 5);
+        } else if (wid === 'knightShield') {
+          this.factoryVfx.emitPressImpactSparks(sx, 0.68, sz, 7);
+        } else if (wid === 'battleAxe') {
+          this.factoryVfx.emitGrindingSparks(sx, 0.68, sz, 7);
+        }
+      };
+
       if (tickRes.spawnedOnConveyor) {
-        this.emitParticles(
-          cfg.factoryX + (isMech ? -1.35 : 0),
-          0.82,
-          cfg.machineZ + (isMech ? 0.25 : 1.17),
-          4,
-          false,
+        emitLaunchVfx(
+          cfg.factoryX + (isMech ? -DUAL_CONVEYOR_LANE_OFFSET_X : 0),
+          cfg.machineZ + 0.86,
         );
       }
       if (tickRes.spawnedOnLane2) {
-        this.emitParticles(cfg.factoryX + 1.35, 0.82, cfg.machineZ + 0.25, 4, false);
+        emitLaunchVfx(cfg.factoryX + DUAL_CONVEYOR_LANE_OFFSET_X, cfg.machineZ + 0.86);
       }
       if (tickRes.arrivedAtCollection) {
         anyArrived = true;
@@ -4188,6 +4415,7 @@ export class ShopSceneController {
         isMech,
         Boolean(f.lane2ConveyorActive),
         f.lane2ConveyorProgress ?? 0,
+        this.factoryVfx,
       );
 
       const flashRem = this.factoryUpgradeFlashTimers[wid] ?? 0;
@@ -4410,6 +4638,7 @@ export class ShopSceneController {
     // 1. Stepping onto an active Ground Build Pad fills its live progress bar & streams 3D gold coins into it
     let standingOnPad: TycoonPadId | null = null;
     for (const padId of TYCOON_PAD_ORDER) {
+      if (padId === 'extra_rack_hall_1' || padId === 'extra_rack_hall_2') continue;
       if (!isPadVisibleForPurchase(this.tycoon, padId)) continue;
       const def = TYCOON_BUILD_PADS[padId];
       if (
@@ -4501,6 +4730,7 @@ export class ShopSceneController {
               this.playerZ,
             );
             this.triggerElasticBounce(this.tycoonRigs.factories[nearFactoryWeapon].collectionTrayGroup);
+            this.factoryVfx.emitSparkleBurst(slotWorld.x, slotWorld.y + 0.14, slotWorld.z, 0xe0f2fe, 9);
             soundEngine.playItemPickup();
             this.syncRackVisuals();
             saveGameState(this.state);
@@ -4512,31 +4742,32 @@ export class ShopSceneController {
       }
     }
 
-    // 3. Selective per-rack auto-deposit: standing near Rack #N deposits ONLY matching weapon #N from mixed stack
+    // 3. Smart Auto-Unload near any of the 12 Standalone Display Racks (Primary + Secondary)
     if (this.playerCarryStack.length > 0) {
       let matchedRackWeapon: TycoonWeaponId | null = null;
+      let matchedRackPadId: import('./weaponCatalog').TycoonRackPadId | null = null;
+      let bestDist = Infinity;
+      const hall2Open = Boolean(this.tycoon.builtPads.hall_2_expansion);
       for (const wid of TYCOON_WEAPON_ORDER) {
         const cfg = WEAPON_CATALOG[wid];
-        if (!this.tycoon.builtPads[cfg.rackPadId]) continue;
+        if (cfg.hall === 2 && !hall2Open) continue;
         if (!this.playerCarryStack.includes(wid)) continue;
         const rackCap = getRackCapacityForWeapon(this.tycoon, wid);
         if ((this.state.inventory[wid] ?? 0) >= rackCap) continue;
 
-        let nearThisRack = false;
-        if (wid === 'woodenSword') {
-          const rackPt = WAYPOINTS.rackSwordsSpot;
-          const padPt = TYCOON_BUILD_PADS.rack_wooden_sword;
-          nearThisRack =
-            Math.hypot(this.playerX - rackPt.x, this.playerZ - rackPt.z) <= 2.1 ||
-            Math.hypot(this.playerX - padPt.x, this.playerZ - padPt.z) <= 1.85;
-        } else {
-          nearThisRack =
-            Math.hypot(this.playerX - cfg.rackStandSpot.x, this.playerZ - cfg.rackStandSpot.z) <= 1.95 ||
-            Math.hypot(this.playerX - cfg.rackX, this.playerZ - cfg.rackZ) <= 1.95;
-        }
-        if (nearThisRack) {
-          matchedRackWeapon = wid;
-          break;
+        const weaponRacks = getStandaloneRackLayoutsForWeapon(wid);
+        for (const bay of weaponRacks) {
+          if (!this.tycoon.builtPads[bay.padId]) continue;
+          const d = Math.min(
+            Math.hypot(this.playerX - bay.standSpot.x, this.playerZ - bay.standSpot.z),
+            Math.hypot(this.playerX - bay.x, this.playerZ - bay.z),
+            Math.hypot(this.playerX - bay.customerFrontSpot.x, this.playerZ - bay.customerFrontSpot.z),
+          );
+          if (d <= 2.1 && d < bestDist) {
+            bestDist = d;
+            matchedRackWeapon = wid;
+            matchedRackPadId = bay.padId;
+          }
         }
       }
 
@@ -4565,11 +4796,14 @@ export class ShopSceneController {
               slotPos.y,
               slotPos.z,
             );
-            this.triggerElasticBounce(
-              matchedRackWeapon === 'woodenSword'
-                ? this.world.t1SwordRackGroup
-                : this.tycoonRigs.displayRacks[matchedRackWeapon]?.root,
-            );
+            const cId = getUnifiedCounterForWeapon(matchedRackWeapon);
+            const bayRig = matchedRackPadId
+              ? this.tycoonRigs.unifiedCounters[cId]?.bays[matchedRackPadId]
+              : this.tycoonRigs.unifiedCounters[cId]?.getBaysForWeapon(matchedRackWeapon)[0];
+            if (bayRig) {
+              this.triggerElasticBounce(bayRig.bayGroup);
+            }
+            this.factoryVfx.emitSparkleBurst(slotPos.x, slotPos.y + 0.14, slotPos.z, 0xfef08a, 10);
             soundEngine.playRackPlace();
             this.syncRackVisuals();
             saveGameState(this.state);
@@ -4578,53 +4812,6 @@ export class ShopSceneController {
         }
       } else {
         this.playerRackDepositTimer = 0;
-      }
-
-      // 3B. Extra Display Shelves (Hall 1 & Hall 2) auto-deposit for matching hall weapons
-      const nearExtra1 =
-        Boolean(this.tycoon.builtPads.extra_rack_hall_1) &&
-        (Math.hypot(this.playerX - EXTRA_RACK_HALL1_STAND_SPOT.x, this.playerZ - EXTRA_RACK_HALL1_STAND_SPOT.z) <= 1.85 ||
-          Math.hypot(this.playerX - EXTRA_RACK_HALL1_POS.x, this.playerZ - EXTRA_RACK_HALL1_POS.z) <= 1.95);
-      const nearExtra2 =
-        Boolean(this.tycoon.builtPads.extra_rack_hall_2) &&
-        (Math.hypot(this.playerX - EXTRA_RACK_HALL2_STAND_SPOT.x, this.playerZ - EXTRA_RACK_HALL2_STAND_SPOT.z) <= 1.85 ||
-          Math.hypot(this.playerX - EXTRA_RACK_HALL2_POS.x, this.playerZ - EXTRA_RACK_HALL2_POS.z) <= 1.95);
-      const targetExtraHall: 1 | 2 | null = nearExtra1 ? 1 : nearExtra2 ? 2 : null;
-      if (targetExtraHall) {
-        this.playerExtraShelfTimer -= dt;
-        if (this.playerExtraShelfTimer <= 0) {
-          this.playerExtraShelfTimer = 0.095;
-          const deposited = depositOneWeaponToExtraShelf(
-            this.tycoon,
-            targetExtraHall,
-            this.playerCarryStack,
-          );
-          if (deposited) {
-            const shelfPos = targetExtraHall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
-            this.playerCarrying = this.playerCarryStack[0] ?? null;
-            this.setCarryStackMeshes(this.world.playerRig, this.playerCarryStack);
-            this.spawnWeaponTransferArc(
-              deposited,
-              this.playerX,
-              0.85,
-              this.playerZ,
-              shelfPos.x,
-              1.25,
-              shelfPos.z,
-            );
-            this.triggerElasticBounce(this.extraShelfRigs[targetExtraHall].root);
-            soundEngine.playRackPlace();
-            this.extraShelfRigs[targetExtraHall].syncFromSlot(
-              true,
-              getExtraShelfSlot(this.tycoon, targetExtraHall),
-              this.elapsed,
-            );
-            saveGameState(this.state);
-            this.emitHudSnapshot();
-          }
-        }
-      } else {
-        this.playerExtraShelfTimer = 0;
       }
 
       // 3C. Army Drive-Thru: Military Supply Rack auto-deposit & Direct Window Delivery to waiting Army Cart
@@ -4697,7 +4884,21 @@ export class ShopSceneController {
                 }
                 this.armyCashPileCooldown = 0.25;
                 soundEngine.playGoldenRewardChime();
-                this.emitParticles(ARMY_COUNTER_POS.x, 1.4, ARMY_COUNTER_POS.z, 20, true);
+                if (outcome.torchIgnited) {
+                  soundEngine.playHypeTorchIgnite(outcome.torchIgnited);
+                }
+                if (outcome.triggeredRoyalStreak || outcome.bannerLeveledUp) {
+                  soundEngine.playRoyalHornFanfare();
+                  this.emitParticles(ARMY_ROAD_X - 2.55, 2.2, -3.5, 26, true);
+                }
+                this.emitParticles(ARMY_COUNTER_POS.x, 1.4, ARMY_COUNTER_POS.z, 22, true);
+                this.emitParticles(
+                  ARMY_ROAD_X + 1.4,
+                  1.55,
+                  ARMY_COUNTER_POS.z,
+                  outcome.convoyType === 'royal_chariot' ? 32 : 20,
+                  true,
+                );
                 this.spawnFloatingProfitSprite(
                   ARMY_CASH_PILE_POS.x,
                   2.1,
@@ -4786,8 +4987,10 @@ export class ShopSceneController {
         ? 0.36
         : 0.36 + Math.abs(Math.cos(this.playerWalkCycle)) * 0.05;
       rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.09, leanAlpha);
-      rig.carryMount.rotation.z = Math.sin(this.playerWalkCycle) * (this.playerCarrying ? 0.085 : 0);
-      rig.carryMount.rotation.x = Math.cos(this.playerWalkCycle * 2) * (this.playerCarrying ? 0.04 : 0);
+      rig.carryMount.rotation.z = Math.sin(this.playerWalkCycle) * (this.playerCarrying ? 0.045 : 0);
+      rig.carryMount.rotation.x =
+        -rig.body.rotation.x * 0.45 +
+        Math.cos(this.playerWalkCycle * 2) * (this.playerCarrying ? 0.025 : 0);
     } else {
       if (!playerHandledByGlb) {
         rig.leftLeg.rotation.x = 0;
@@ -4804,6 +5007,31 @@ export class ShopSceneController {
       rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0, leanAlpha);
       rig.carryMount.rotation.z = THREE.MathUtils.lerp(rig.carryMount.rotation.z, 0, leanAlpha);
       rig.carryMount.rotation.x = THREE.MathUtils.lerp(rig.carryMount.rotation.x, 0, leanAlpha);
+    }
+
+    // Subtle golden pulse glow ONLY when the player's carried weapon stack is at Full Capacity
+    if (rig.fullCapacityGlow) {
+      const maxCarryCap = getPlayerCarryCapacity(this.tycoon.playerCarryLevel);
+      const isFullCarry = maxCarryCap > 0 && this.playerCarryStack.length >= maxCarryCap;
+      rig.fullCapacityGlow.visible = isFullCarry;
+      if (isFullCarry) {
+        const pulse = 0.5 + 0.5 * Math.sin(this.elapsed * 4.4);
+        const floorRing = rig.fullCapacityGlow.children[0] as THREE.Mesh | undefined;
+        if (floorRing) {
+          const s = 0.96 + pulse * 0.12;
+          floorRing.scale.set(s, s, 1);
+          const ringMat = floorRing.material as THREE.MeshBasicMaterial;
+          ringMat.opacity = 0.24 + pulse * 0.26;
+        }
+        const backSprite = rig.fullCapacityGlow.children[1] as THREE.Sprite | undefined;
+        if (backSprite) {
+          const stackHeight = Math.min(1.4, this.playerCarryStack.length * 0.105);
+          backSprite.position.set(0, 0.55 + stackHeight * 0.52, -0.38);
+          backSprite.scale.set(1.25 + pulse * 0.22, 1.05 + stackHeight * 0.82 + pulse * 0.2, 1);
+          const spMat = backSprite.material as THREE.SpriteMaterial;
+          spMat.opacity = 0.44 + pulse * 0.3;
+        }
+      }
     }
 
     this.updateWeaponTransferArcs(dt);
@@ -4881,34 +5109,37 @@ export class ShopSceneController {
     const list = this.customers
       .filter((c) => (c.agent.assignedCheckout ?? 1) === checkoutId)
       .map((c) => c.agent);
-    if (checkoutId === 2) {
-      const queued = list
-        .filter(
-          (a) =>
-            !a.despawned &&
-            (a.phase === 'waiting_checkout' ||
-              a.phase === 'paying' ||
-              a.phase === 'waiting_golden_decision'),
-        )
-        .sort((a, b) => {
-          const aActive = a.phase === 'paying' || a.phase === 'waiting_golden_decision' ? 0 : 1;
-          const bActive = b.phase === 'paying' || b.phase === 'waiting_golden_decision' ? 0 : 1;
-          if (aActive !== bActive) return aActive - bActive;
-          return a.queueSlot - b.queueSlot;
-        });
-      for (let idx = 0; idx < queued.length; idx++) {
-        const agent = queued[idx];
-        const desiredSlot = Math.min(idx, CASHIER_2_QUEUE_SLOTS.length - 1);
-        if (agent.queueSlot !== desiredSlot) {
-          agent.queueSlot = desiredSlot;
-          if (agent.phase === 'waiting_checkout') {
-            agent.waypoints = [{ ...getCheckoutQueueSlot(2, desiredSlot) }];
-          }
+    const maxSlots =
+      checkoutId === 2 ? CASHIER_2_QUEUE_SLOTS.length : CHECKOUT_QUEUE_SLOTS.length;
+    const queued = list
+      .filter(
+        (a) =>
+          !a.despawned &&
+          (a.phase === 'waiting_checkout' ||
+            a.phase === 'paying' ||
+            a.phase === 'waiting_golden_decision'),
+      )
+      .sort((a, b) => {
+        const aActive = a.phase === 'paying' || a.phase === 'waiting_golden_decision' ? 0 : 1;
+        const bActive = b.phase === 'paying' || b.phase === 'waiting_golden_decision' ? 0 : 1;
+        if (aActive !== bActive) return aActive - bActive;
+        return a.queueSlot - b.queueSlot;
+      });
+    for (let idx = 0; idx < queued.length; idx++) {
+      const agent = queued[idx];
+      const desiredSlot = Math.min(idx, maxSlots - 1);
+      if (agent.queueSlot !== desiredSlot) {
+        agent.queueSlot = desiredSlot;
+        if (agent.phase === 'waiting_checkout') {
+          const targetSlot = getCheckoutQueueSlot(checkoutId, desiredSlot);
+          agent.waypoints = this.buildInteriorAvoidancePath(
+            { x: agent.x, z: agent.z },
+            targetSlot,
+            0.4,
+          );
         }
       }
-      return;
     }
-    repackCheckoutQueue(list);
   }
 
   private spawnCustomer(forceGolden = false): boolean {
@@ -4916,19 +5147,8 @@ export class ShopSceneController {
     if (builtLines.length === 0 || !this.tycoon.builtPads.checkout_counter) {
       return false;
     }
-    const shelves = ensureExtraDisplayShelvesState(this.tycoon);
-    const extra1Stock = this.tycoon.builtPads.extra_rack_hall_1 ? shelves.hall1.stock : [];
-    const extra2Stock = this.tycoon.builtPads.extra_rack_hall_2 ? shelves.hall2.stock : [];
-    const extraCountOf = (w: TycoonWeaponId) =>
-      extra1Stock.filter((x) => x === w).length + extra2Stock.filter((x) => x === w).length;
-
-    const stockedLines = builtLines.filter(
-      (w) => (this.state.inventory[w] ?? 0) + extraCountOf(w) > 0,
-    );
-    const totalStock = stockedLines.reduce(
-      (sum, w) => sum + (this.state.inventory[w] ?? 0) + extraCountOf(w),
-      0,
-    );
+    const stockedLines = builtLines.filter((w) => (this.state.inventory[w] ?? 0) > 0);
+    const totalStock = stockedLines.reduce((sum, w) => sum + (this.state.inventory[w] ?? 0), 0);
     if (totalStock <= 0) return false;
 
     const hasActiveGolden = this.customers.some(
@@ -4943,7 +5163,7 @@ export class ShopSceneController {
     if (isGolden) {
       const highestBuilt = getHighestTierBuiltWeapon(this.tycoon);
       targetWeapon =
-        (this.state.inventory[highestBuilt] ?? 0) + extraCountOf(highestBuilt) > 0
+        (this.state.inventory[highestBuilt] ?? 0) > 0
           ? highestBuilt
           : stockedLines[stockedLines.length - 1];
     } else {
@@ -4960,16 +5180,7 @@ export class ShopSceneController {
       }
     }
 
-    // Check if the customer should visit an Extra Display Shelf for this weapon
-    let targetExtraShelfHall: 1 | 2 | undefined;
-    const onRegular = (this.state.inventory[targetWeapon] ?? 0) > 0;
-    const onExtra1 = extra1Stock.includes(targetWeapon);
-    const onExtra2 = extra2Stock.includes(targetWeapon);
-    if (onExtra1 && (!onRegular || Math.random() < 0.42)) {
-      targetExtraShelfHall = 1;
-    } else if (onExtra2 && (!onRegular || Math.random() < 0.42)) {
-      targetExtraShelfHall = 2;
-    }
+    const targetExtraShelfHall: 1 | 2 | undefined = undefined;
 
     recordCustomerKindSpawned(this.state, kind);
 
@@ -4986,14 +5197,37 @@ export class ShopSceneController {
       this.state.shopTier,
       this.customers.map((c) => c.agent),
     );
-    const path = buildTycoonEnterAndBrowsePath(side, targetWeapon, rackSlotIndex);
+    const targetCfg = WEAPON_CATALOG[targetWeapon];
+    const secondaryRackBuilt = Boolean(this.tycoon.builtPads[targetCfg.secondaryRackPadId]);
+    const perRackCap = getPerRackCapacityForWeapon(this.tycoon, targetWeapon);
+    const chosenRackSlot: 1 | 2 =
+      secondaryRackBuilt &&
+      ((this.state.inventory[targetWeapon] ?? 0) > perRackCap
+        ? Math.random() < 0.55
+        : Math.random() < 0.35)
+        ? 2
+        : 1;
+    const basePath = buildTycoonEnterAndBrowsePath(
+      side,
+      targetWeapon,
+      rackSlotIndex,
+      chosenRackSlot,
+    );
+    let finalBrowseTarget = basePath[basePath.length - 1];
     if (targetExtraShelfHall) {
       const extraStand =
         targetExtraShelfHall === 1 ? EXTRA_RACK_HALL1_STAND_SPOT : EXTRA_RACK_HALL2_STAND_SPOT;
       const offsetX = (Math.random() - 0.5) * 0.9;
-      path.pop();
-      path.push({ x: extraStand.x + offsetX, z: extraStand.z });
+      finalBrowseTarget = { x: extraStand.x + offsetX, z: extraStand.z };
     }
+    // Keep exterior approach -> foyer intact, then route interior leg around all racks/counters via A*
+    const foyerIdx = basePath.findIndex(
+      (p) => Math.abs(p.x - WAYPOINTS.foyer.x) < 0.05 && Math.abs(p.z - WAYPOINTS.foyer.z) < 0.05,
+    );
+    const exteriorPrefix = foyerIdx >= 0 ? basePath.slice(0, foyerIdx + 1) : basePath.slice(0, -1);
+    const interiorStart = exteriorPrefix[exteriorPrefix.length - 1] ?? { ...WAYPOINTS.foyer };
+    const interiorLeg = this.buildInteriorAvoidancePath(interiorStart, finalBrowseTarget, 0.4);
+    const path = [...exteriorPrefix, ...interiorLeg];
     const variant = isGolden
       ? 0
       : (this.regularSpawnCounter++ + Math.floor(Math.random() * 2)) %
@@ -5004,13 +5238,10 @@ export class ShopSceneController {
 
     const start = path[0];
     rig.group.position.set(start.x, 0, start.z);
-    drawCustomerBadge(
-      rig.badgeCanvas,
-      rig.badgeTexture,
-      isGolden ? 'golden' : 'want',
-      targetWeapon,
-      profileRoll.desiredQuantity,
-    );
+    // Display smaller white thought-cloud with ONLY the real 3D snapshot of the requested weapon (zero text/numbers)
+    const badgeMat = rig.badgePlane.material as THREE.MeshBasicMaterial;
+    badgeMat.map = getSharedWeaponCloudTexture(targetWeapon, isGolden);
+    badgeMat.needsUpdate = true;
     rig.badgePlane.visible = true;
     this.scene.add(rig.group);
 
@@ -5059,7 +5290,18 @@ export class ShopSceneController {
     const order = generateRandomSpecialOrder(this.state.shopTier, {
       archetype: forcedArchetype,
     });
-    const path = buildSpecialCustomerEnterPath('south');
+    const rawSpecialPath = buildSpecialCustomerEnterPath('south');
+    const specialFoyerIdx = rawSpecialPath.findIndex(
+      (p) => Math.abs(p.x - WAYPOINTS.foyer.x) < 0.05 && Math.abs(p.z - WAYPOINTS.foyer.z) < 0.05,
+    );
+    const specialPrefix =
+      specialFoyerIdx >= 0 ? rawSpecialPath.slice(0, specialFoyerIdx + 1) : rawSpecialPath.slice(0, -1);
+    const specialInteriorStart = specialPrefix[specialPrefix.length - 1] ?? { ...WAYPOINTS.foyer };
+    const specialTarget = rawSpecialPath[rawSpecialPath.length - 1] ?? { ...WAYPOINTS.specialCustomerWaitSpot };
+    const path = [
+      ...specialPrefix,
+      ...this.buildInteriorAvoidancePath(specialInteriorStart, specialTarget, 0.4),
+    ];
     const rig = createSpecialCustomerCharacter(order.archetype, this.materials);
 
     const start = path[0];
@@ -5107,22 +5349,31 @@ export class ShopSceneController {
   }
 
   private attachCustomerCarriedWeapons(rig: CharacterRig, weapons: WeaponId[]) {
-    while (rig.carryMount.children.length > 0) {
-      const child = rig.carryMount.children[0];
-      rig.carryMount.remove(child);
-      this.disposeChildGeometries(child);
-    }
+    this.clearCarryMesh(rig);
+    const rightHandAnchor = rig.group.userData?.rightHandAnchor as THREE.Group | undefined;
+
     for (let idx = 0; idx < weapons.length; idx++) {
       const wId = weapons[idx];
-      const mesh = this.createGripPivotedWeapon(wId);
+      const tier = getWeaponVisualTier(this.state.productLevels[wId] ?? 1);
+      const rawMesh = createWeaponMeshById(wId, this.materials, tier);
+      const holder = new THREE.Group();
+      holder.add(rawMesh);
+
       if (idx === 0) {
-        mesh.position.set(0, 0, 0);
-        mesh.rotation.set(0.28, 0.12, -0.14);
+        configureCustomerHandWeaponPose(wId, holder);
+        holder.userData.customerPrimaryWeapon = true;
+        if (rightHandAnchor) {
+          rightHandAnchor.add(holder);
+        } else {
+          rig.carryMount.add(holder);
+        }
       } else {
-        mesh.position.set(0.02, idx * 0.085, 0.06);
-        mesh.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+        // Additional purchased item tucked neatly alongside the right side without body clipping
+        holder.scale.setScalar(0.62);
+        holder.position.set(-0.08, idx * 0.09, 0.08);
+        holder.rotation.set(0.42, 0.1, -0.15);
+        rig.carryMount.add(holder);
       }
-      rig.carryMount.add(mesh);
     }
   }
 
@@ -5136,13 +5387,8 @@ export class ShopSceneController {
     const primaryWeapon = pickedList[0] ?? agent.targetWeapon;
     if (!primaryWeapon) return;
 
-    drawCustomerBadge(
-      rig.badgeCanvas,
-      rig.badgeTexture,
-      agent.kind === 'golden' ? 'golden' : 'pay',
-      primaryWeapon,
-      pickedList.length,
-    );
+    // Immediately hide the request thought-cloud once the customer picks up/buys their weapon
+    rig.badgePlane.visible = false;
 
     const cashier2Built = Boolean(this.tycoon.builtPads.checkout_counter_2);
     const activeQ1 = this.customers.filter(
@@ -5186,7 +5432,12 @@ export class ShopSceneController {
     const slotIdx = this.getFreeQueueSlot(chosenCheckout);
     agent.queueSlot = slotIdx;
     agent.phase = 'walking_to_checkout';
-    agent.waypoints = buildTycoonBrowseToCheckoutPath(agent.x, agent.z, chosenCheckout, slotIdx);
+    const queueSlotPos = getCheckoutQueueSlot(chosenCheckout, slotIdx);
+    agent.waypoints = this.buildInteriorAvoidancePath(
+      { x: agent.x, z: agent.z },
+      queueSlotPos,
+      0.4,
+    );
   }
 
   private updateCustomers(dt: number) {
@@ -5219,8 +5470,10 @@ export class ShopSceneController {
       this.spawnTimer = 0;
     }
 
-    const baseWalkSpeed = 2.45;
-    const cashierHired = this.state.staff.cashier.hired;
+    // Unified calm walking speed for ALL customers matching base delivery staff speed (2.45)
+    const customerWalkSpeed = CUSTOMER_WALK_SPEED;
+    const cashier1Hired = Boolean(this.tycoon.employees[1]?.hired);
+    const cashier2Hired = Boolean(this.tycoon.employees[8]?.hired);
     const playerNearCheckout1 = isPointNearCheckoutCounter(this.playerX, this.playerZ);
     const playerNearCheckout1Hysteresis = isPointNearCheckoutCounter(
       this.playerX,
@@ -5234,7 +5487,7 @@ export class ShopSceneController {
     for (let i = this.customers.length - 1; i >= 0; i--) {
       const entity = this.customers[i];
       const { agent, rig } = entity;
-      const agentWalkSpeed = baseWalkSpeed * (agent.walkSpeedMultiplier ?? 1);
+      const agentWalkSpeed = customerWalkSpeed;
       let isMoving = false;
 
       if (agent.phase === 'walking_to_order_spot') {
@@ -5244,10 +5497,10 @@ export class ShopSceneController {
           }
           rig.badgePlane.visible = false;
           agent.phase = 'leaving';
-          agent.waypoints = buildSpecialCustomerLeavePath('south');
+          agent.waypoints = this.buildCustomerLeaveWithAvoidance(agent.x, agent.z, 'south');
         } else {
           isMoving = true;
-          const arrived = advanceAgentAlongPath(agent, baseWalkSpeed * 0.95, dt);
+          const arrived = advanceAgentAlongPath(agent, agentWalkSpeed, dt);
           if (arrived) {
             agent.phase = 'waiting_order_decision';
             agent.phaseTimer = 0;
@@ -5275,14 +5528,14 @@ export class ShopSceneController {
           }
           rig.badgePlane.visible = false;
           agent.phase = 'leaving';
-          agent.waypoints = buildSpecialCustomerLeavePath('south');
+          agent.waypoints = this.buildCustomerLeaveWithAvoidance(agent.x, agent.z, 'south');
           this.emitHudSnapshot();
         }
       } else if (agent.phase === 'entering' || agent.phase === 'walking_to_rack') {
         if ((!this.state.shopOpen || this.doorOpenAmount < 0.95) && agent.z > 7.1) {
           rig.badgePlane.visible = false;
           agent.phase = 'leaving';
-          agent.waypoints = buildTycoonLeaveShopPath(agent.x, 'south');
+          agent.waypoints = this.buildCustomerLeaveWithAvoidance(agent.x, agent.z, 'south');
         } else {
           isMoving = true;
           const arrived = advanceAgentAlongPath(agent, agentWalkSpeed, dt);
@@ -5296,7 +5549,14 @@ export class ShopSceneController {
                 agent.targetExtraShelfHall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
               agent.rotY = Math.atan2(look.x - agent.x, look.z - agent.z);
             } else if (desired) {
-              const look = getTycoonRackLookTarget(desired);
+              const p1 = getTycoonRackLookTarget(desired, 1);
+              const p2 = getTycoonRackLookTarget(desired, 2);
+              const use2 =
+                isTycoonWeaponId(desired) &&
+                Boolean(this.tycoon.builtPads[WEAPON_CATALOG[desired].secondaryRackPadId]) &&
+                Math.hypot(agent.x - p2.x, agent.z - p2.z) <
+                  Math.hypot(agent.x - p1.x, agent.z - p1.z);
+              const look = use2 ? p2 : p1;
               agent.rotY = Math.atan2(look.x - agent.x, look.z - agent.z);
             }
           }
@@ -5316,7 +5576,14 @@ export class ShopSceneController {
             const baseYaw = Math.atan2(look.x - agent.x, look.z - agent.z);
             agent.rotY = baseYaw + Math.sin(agent.phaseTimer * 3.6) * 0.16;
           } else if (desired) {
-            const look = getTycoonRackLookTarget(desired);
+            const p1 = getTycoonRackLookTarget(desired, 1);
+            const p2 = getTycoonRackLookTarget(desired, 2);
+            const use2 =
+              isTycoonWeaponId(desired) &&
+              Boolean(this.tycoon.builtPads[WEAPON_CATALOG[desired].secondaryRackPadId]) &&
+              Math.hypot(agent.x - p2.x, agent.z - p2.z) <
+                Math.hypot(agent.x - p1.x, agent.z - p1.z);
+            const look = use2 ? p2 : p1;
             const baseYaw = Math.atan2(look.x - agent.x, look.z - agent.z);
             agent.rotY = baseYaw + Math.sin(agent.phaseTimer * 3.6) * 0.16;
           }
@@ -5405,11 +5672,12 @@ export class ShopSceneController {
             } else {
               agent.leftEmptyHanded = true;
               recordCustomerLeftWithoutBuying(this.state);
-              drawCustomerBadge(rig.badgeCanvas, rig.badgeTexture, 'empty_handed', null);
+              rig.badgePlane.visible = false;
               soundEngine.playCustomerLeaveEmpty();
               agent.phase = 'leaving';
-              agent.waypoints = buildTycoonLeaveShopPath(
+              agent.waypoints = this.buildCustomerLeaveWithAvoidance(
                 agent.x,
+                agent.z,
                 Math.random() > 0.5 ? 'left' : 'right',
               );
               saveGameState(this.state);
@@ -5422,7 +5690,7 @@ export class ShopSceneController {
         const arrived = advanceAgentAlongPath(agent, agentWalkSpeed, dt);
         if (arrived) {
           agent.phase = 'waiting_checkout';
-          agent.rotY = Math.PI / 2;
+          agent.rotY = Math.PI;
           this.packCustomerQueue(agent.assignedCheckout ?? 1);
           this.emitHudSnapshot();
         }
@@ -5432,7 +5700,7 @@ export class ShopSceneController {
           isMoving = true;
           const arrived = advanceAgentAlongPath(agent, agentWalkSpeed, dt);
           if (arrived) {
-            agent.rotY = Math.PI / 2;
+            agent.rotY = Math.PI;
           }
         }
         const frontEntity = this.getFrontCheckoutCustomer(cid);
@@ -5443,32 +5711,36 @@ export class ShopSceneController {
             Math.hypot(agent.x - frontSlot.x, agent.z - frontSlot.z) <= 1.65);
 
         const playerNearThis = cid === 2 ? playerNearCheckout2 : playerNearCheckout1;
+        const thisCashierHired = cid === 2 ? cashier2Hired : cashier1Hired;
+        const thisCashierEmpId: EmployeeId = cid === 2 ? 8 : 1;
         if (readyAtFront) {
-          const cashierSpeedMult = cashierHired
-            ? getEmployeeDualStats(1, this.tycoon.employees[1]).speed
+          const cashierSpeedMult = thisCashierHired
+            ? getEmployeeDualStats(thisCashierEmpId, this.tycoon.employees[thisCashierEmpId]).speed
             : 1;
-          if (agent.kind === 'golden' && (cashierHired || playerNearThis)) {
+          if (agent.kind === 'golden' && (thisCashierHired || playerNearThis)) {
             this.activateGoldenOfferForCustomer(entity);
-            if (cashierHired) {
+            if (thisCashierHired) {
               agent.phaseTimer = 0;
               agent.phaseDuration = Math.max(
                 0.35,
                 getEffectiveCheckoutDuration(this.state, true) / cashierSpeedMult,
               );
             }
-          } else if (agent.kind !== 'golden' && (cashierHired || playerNearThis)) {
+          } else if (agent.kind !== 'golden' && (thisCashierHired || playerNearThis)) {
             agent.phase = 'paying';
             agent.phaseTimer = 0;
             agent.phaseDuration = Math.max(
               0.35,
-              getEffectiveCheckoutDuration(this.state, cashierHired) / cashierSpeedMult,
+              getEffectiveCheckoutDuration(this.state, thisCashierHired) / cashierSpeedMult,
             );
-            agent.rotY = Math.PI / 2;
+            agent.rotY = Math.PI;
           }
         }
       } else if (agent.phase === 'waiting_golden_decision') {
-        agent.rotY = Math.PI / 2;
-        if (cashierHired && agent.goldenTxId) {
+        const cid: 1 | 2 = agent.assignedCheckout ?? 1;
+        const thisCashierHired = cid === 2 ? cashier2Hired : cashier1Hired;
+        agent.rotY = Math.PI;
+        if (thisCashierHired && agent.goldenTxId) {
           agent.phaseTimer += dt;
           if (agent.phaseTimer >= Math.max(0.85, agent.phaseDuration)) {
             this.resolveGoldenCheckout(agent.goldenTxId, 'golden_10x');
@@ -5480,11 +5752,12 @@ export class ShopSceneController {
           isMoving = true;
           const arrived = advanceAgentAlongPath(agent, agentWalkSpeed, dt);
           if (arrived) {
-            agent.rotY = Math.PI / 2;
+            agent.rotY = Math.PI;
           }
         }
         const playerNearThisHyst = cid === 2 ? playerNearCheckout2 : playerNearCheckout1Hysteresis;
-        if (!cashierHired && !playerNearThisHyst) {
+        const thisCashierHired = cid === 2 ? cashier2Hired : cashier1Hired;
+        if (!thisCashierHired && !playerNearThisHyst) {
           agent.phase = 'waiting_checkout';
           agent.phaseTimer = 0;
         } else {
@@ -5528,24 +5801,22 @@ export class ShopSceneController {
               const msg = t.soldToast(itemSummary, tycoonEarned);
               this.lastEventText = msg;
               soundEngine.playCoinSale();
-              const fxX = cid === 2 ? -18.4 : 6.05;
-              const fxZ = cid === 2 ? 5.0 : 4.0;
+              const fxX = SHOP_LAYOUT.counters[cid].cashierX;
+              const fxZ = SHOP_LAYOUT.counters[cid].cashierZ;
               this.spawnFloatingProfitSprite(fxX, 2.05, fxZ, tycoonEarned);
               this.emitParticles(fxX, 1.35, fxZ, 12 + (sale.soldWeapons.length - 1) * 5, true);
+              this.factoryVfx.emitSparkleBurst(fxX, 1.25, fxZ, 0xfde047, 14);
+              this.factoryVfx.emitAirwaveRing(fxX, 1.05, fxZ, 0xfacc15, 1.65, 0.38, 0.2);
               saveGameState(this.state);
               this.emitHudSnapshot();
             }
-            while (rig.carryMount.children.length > 0) {
-              const child = rig.carryMount.children[0];
-              rig.carryMount.remove(child);
-              this.disposeChildGeometries(child);
-            }
-            drawCustomerBadge(rig.badgeCanvas, rig.badgeTexture, 'happy', null);
+            // Keep the customer's primary purchased weapon in their right hand; cloud stays hidden
+            rig.badgePlane.visible = false;
             agent.phase = 'leaving';
             agent.queueSlot = 99;
             const exitChoice: 'left' | 'right' | 'south' =
               Math.random() < 0.35 ? 'left' : Math.random() < 0.7 ? 'right' : 'south';
-            agent.waypoints = buildTycoonLeaveShopPath(agent.x, exitChoice);
+            agent.waypoints = this.buildCustomerLeaveWithAvoidance(agent.x, agent.z, exitChoice);
             this.packCustomerQueue(cid);
             this.emitHudSnapshot();
           }
@@ -5558,6 +5829,18 @@ export class ShopSceneController {
         }
       }
 
+      // 2D sliding obstacle safety while moving inside the shop interior (keeps all customers cleanly off racks, counters, and walls)
+      if (isMoving && !agent.despawned && agent.z < 8.45) {
+        const safe = clampAgentCircleAgainstObstacles(
+          agent.x,
+          agent.z,
+          0.38,
+          this.getActiveShopObstacles(),
+        );
+        agent.x = safe.x;
+        agent.z = safe.z;
+      }
+
       if (agent.despawned) {
         if (entity.hitbox) {
           const idx = this.world.interactables.indexOf(entity.hitbox);
@@ -5566,11 +5849,7 @@ export class ShopSceneController {
         if (agent.kind === 'special' && this.incomingSpecialOffer?.id === agent.specialOrderId) {
           this.incomingSpecialOffer = null;
         }
-        while (rig.carryMount.children.length > 0) {
-          const child = rig.carryMount.children[0];
-          rig.carryMount.remove(child);
-          this.disposeChildGeometries(child);
-        }
+        this.clearCarryMesh(rig);
         this.scene.remove(rig.group);
         rig.badgeTexture.dispose();
         this.customers.splice(i, 1);
@@ -5591,7 +5870,7 @@ export class ShopSceneController {
         rig,
         dt,
         isMoving,
-        agent.walkSpeedMultiplier ?? 1,
+        1.0,
         customerOverrideClip,
       );
 
@@ -5638,11 +5917,9 @@ export class ShopSceneController {
         rig.body.position.y = 0.36;
       }
 
-      // Animate Golden VIP Customer aura ring & floating crown
+      // VIP Ground Ring stays permanently hidden (zero floor circles); floating crown animates smoothly
       if (rig.groundRing) {
-        const vipPulse = 1 + Math.sin(this.elapsed * 4.4) * 0.07;
-        rig.groundRing.scale.set(vipPulse, 1, vipPulse);
-        rig.groundRing.rotation.y = this.elapsed * 1.1;
+        rig.groundRing.visible = false;
       }
       if (rig.floatingCrown) {
         rig.floatingCrown.position.y = 1.72 + Math.sin(this.elapsed * 3.6) * 0.08;
@@ -5689,11 +5966,24 @@ export class ShopSceneController {
       },
     );
 
+    const interiorObstacles = this.getActiveShopObstacles();
     for (let i = 0; i < this.customers.length; i++) {
       const { agent, rig } = this.customers[i];
+      if (!agent.despawned && agent.z < 8.45) {
+        const safe = clampAgentCircleAgainstObstacles(agent.x, agent.z, 0.38, interiorObstacles);
+        agent.x = safe.x;
+        agent.z = safe.z;
+      }
       rig.group.position.set(agent.x, 0, agent.z);
       rig.group.rotation.y = agent.rotY;
-      rig.badgePlane.quaternion.copy(this.activeCamera.quaternion);
+      rig.badgePlane.quaternion
+        .copy(rig.group.quaternion)
+        .invert()
+        .multiply(this.activeCamera.quaternion);
+      if (rig.badgePlane.visible) {
+        const baseCloudY = agent.kind === 'golden' ? 2.25 : 2.08;
+        rig.badgePlane.position.y = baseCloudY + Math.sin(this.elapsed * 2.8 + i * 1.1) * 0.045;
+      }
     }
   }
 
@@ -5720,8 +6010,12 @@ export class ShopSceneController {
         this.cashierWalkIn.stepIdx = stepIdx;
         if (done) {
           this.cashierWalkIn.active = false;
-          cashierRig.group.position.set(6.25, 0, 3.85);
-          cashierRig.group.rotation.y = -Math.PI / 2;
+          cashierRig.group.position.set(
+            CASHIER_1_STAND_SPOT.x,
+            0,
+            CASHIER_1_STAND_SPOT.z,
+          );
+          cashierRig.group.rotation.y = 0;
           cashierRig.leftLeg.rotation.x = 0;
           cashierRig.rightLeg.rotation.x = 0;
           cashierRig.leftArm.rotation.x = 0;
@@ -5744,23 +6038,25 @@ export class ShopSceneController {
           cashierRig.rightArm.rotation.x = cashierBusy ? -0.45 + Math.sin(this.elapsed * 9) * 0.2 : 0;
         }
       }
+    }
 
-      if (this.tycoon.builtPads.checkout_counter_2) {
-        const c2Rig = this.world.staffRigs.cashier2;
-        const front2 = this.getFrontCheckoutCustomer(2);
-        const c2Busy =
-          Boolean(front2) &&
-          (front2?.agent.phase === 'paying' || front2?.agent.phase === 'waiting_golden_decision');
-        const c2Glb = updateCharacterGlbAnimation(
-          c2Rig,
-          dt,
-          false,
-          cashierStats.speed,
-          c2Busy ? 'special' : 'idle',
-        );
-        if (!c2Glb) {
-          c2Rig.rightArm.rotation.x = c2Busy ? -0.45 + Math.sin(this.elapsed * 9) * 0.2 : 0;
-        }
+    // 1B. Employee 8 (Cashier #2) independent animation at Hall 2 Checkout Counter #2
+    if (this.tycoon.employees[8]?.hired && this.tycoon.builtPads.checkout_counter_2) {
+      const c2Rig = this.world.staffRigs.cashier2;
+      const c2Stats = getEmployeeDualStats(8, this.tycoon.employees[8]);
+      const front2 = this.getFrontCheckoutCustomer(2);
+      const c2Busy =
+        Boolean(front2) &&
+        (front2?.agent.phase === 'paying' || front2?.agent.phase === 'waiting_golden_decision');
+      const c2Glb = updateCharacterGlbAnimation(
+        c2Rig,
+        dt,
+        false,
+        c2Stats.speed,
+        c2Busy ? 'special' : 'idle',
+      );
+      if (!c2Glb) {
+        c2Rig.rightArm.rotation.x = c2Busy ? -0.45 + Math.sin(this.elapsed * 9) * 0.2 : 0;
       }
     }
 
@@ -5772,23 +6068,60 @@ export class ShopSceneController {
       5: this.world.staffRigs.employee5,
     };
 
-    const buildWorkerPath = (fromX: number, target: Point2D): Point2D[] => {
-      const fromHall2 = fromX < -12.8;
-      const toHall2 = target.x < -12.8;
-      if (fromHall2 !== toHall2) {
-        return [{ x: -13.2, z: 2.2 }, { ...target }];
-      }
-      return [{ ...target }];
-    };
+    const activeObstacles = this.getActiveShopObstacles();
+    const hall2Open = Boolean(this.tycoon.builtPads.hall_2_expansion);
+    const buildWorkerPath = (fromPt: Point2D, target: Point2D): Point2D[] =>
+      buildObstacleAwarePath(fromPt, target, activeObstacles, {
+        agentRadius: 0.33,
+        hall2Open,
+        officeUnlocked: this.state.officeUnlocked,
+      });
 
-    // Track factories already claimed by other employees so workers spread out smartly
+    // Full Task Reservation tracking across Employees 2..5:
+    // - claimedPickupCounts: workers currently heading to each factory
+    // - reservedRackDeliveries: weapons already carried or en-route toward each display rack
+    // - waitingCustomerCounts: active customers currently heading to or browsing each weapon rack
     const claimedPickupCounts: Partial<Record<TycoonWeaponId, number>> = {};
+    const reservedRackDeliveries: Partial<Record<TycoonWeaponId, number>> = {};
     for (const empId of [2, 3, 4, 5] as const) {
       if (!this.tycoon.employees[empId].hired) continue;
-      const wAgent = this.transportWorkers[empId].agent;
+      const wObj = this.transportWorkers[empId];
+      const wAgent = wObj.agent;
       if (wAgent.phase === 'to_output' && wAgent.targetWeapon) {
         claimedPickupCounts[wAgent.targetWeapon] =
           (claimedPickupCounts[wAgent.targetWeapon] ?? 0) + 1;
+        if ((wAgent.dropTarget ?? 'rack') === 'rack') {
+          const wCap = getEmployeeDualStats(empId, this.tycoon.employees[empId]).carry;
+          const fReady = getWeaponFactoryInstance(this.tycoon, wAgent.targetWeapon).readyCount;
+          const expectedPickup = Math.max(1, Math.min(wCap, fReady));
+          reservedRackDeliveries[wAgent.targetWeapon] =
+            (reservedRackDeliveries[wAgent.targetWeapon] ?? 0) + expectedPickup;
+        }
+      } else if (
+        wAgent.phase === 'to_rack' &&
+        wAgent.targetWeapon &&
+        (wAgent.dropTarget ?? 'rack') === 'rack'
+      ) {
+        const carriedQty = wObj.stack.filter((w) => w === wAgent.targetWeapon).length;
+        if (carriedQty > 0) {
+          reservedRackDeliveries[wAgent.targetWeapon] =
+            (reservedRackDeliveries[wAgent.targetWeapon] ?? 0) + carriedQty;
+        }
+      }
+    }
+
+    const waitingCustomerCounts: Partial<Record<TycoonWeaponId, number>> = {};
+    for (const c of this.customers) {
+      if (c.agent.despawned) continue;
+      if (
+        (c.agent.phase === 'entering' ||
+          c.agent.phase === 'walking_to_rack' ||
+          c.agent.phase === 'browsing') &&
+        c.agent.targetWeapon &&
+        isTycoonWeaponId(c.agent.targetWeapon)
+      ) {
+        waitingCustomerCounts[c.agent.targetWeapon] =
+          (waitingCustomerCounts[c.agent.targetWeapon] ?? 0) + 1;
       }
     }
 
@@ -5832,33 +6165,18 @@ export class ShopSceneController {
               const fInst = getWeaponFactoryInstance(this.tycoon, neededW);
               const inSupply = ad.supplyStock.filter((x) => x === neededW).length;
               const remainingNeed = Math.max(0, (frontCart?.requestedQty ?? 0) - (frontCart?.deliveredQty ?? 0));
-              if (fInst.built && fInst.readyCount > 0 && inSupply < remainingNeed) {
+              const alreadyHeading = claimedPickupCounts[neededW] ?? 0;
+              if (
+                fInst.built &&
+                fInst.readyCount > alreadyHeading &&
+                inSupply < remainingNeed
+              ) {
                 return { action: 'pickup', weaponId: neededW, dropTarget: 'army_supply' };
               }
             }
           }
         }
-        // 2. Extra Display Shelves (Hall 1 & Hall 2)
-        for (const hall of [1, 2] as const) {
-          const padId = hall === 1 ? 'extra_rack_hall_1' : 'extra_rack_hall_2';
-          if (!this.tycoon.builtPads[padId]) continue;
-          const slot = getExtraShelfSlot(this.tycoon, hall);
-          const cap = getExtraShelfCapacity(this.tycoon, hall);
-          if (slot.stock.length >= cap) continue;
-          const allowed = getExtraShelfHallWeapons(hall);
-          const dropTarget = hall === 1 ? 'extra_hall1' : 'extra_hall2';
-          for (const w of allowed) {
-            if (stack.includes(w)) {
-              return { action: 'deliver', weaponId: w, dropTarget };
-            }
-          }
-          for (const w of allowed) {
-            const fInst = getWeaponFactoryInstance(this.tycoon, w);
-            if (fInst.built && fInst.readyCount > 0) {
-              return { action: 'pickup', weaponId: w, dropTarget };
-            }
-          }
-        }
+        // Legacy Extra Display Shelves are retired in the unified counter layout
         return { action: 'idle', weaponId: null, dropTarget: 'rack' };
       };
 
@@ -5875,248 +6193,327 @@ export class ShopSceneController {
         if (dropTarget === 'extra_hall2') {
           return { x: EXTRA_RACK_HALL2_STAND_SPOT.x, z: EXTRA_RACK_HALL2_STAND_SPOT.z };
         }
-        return getTycoonRackWorkerDropSlot(weaponId, worker.slotIndex);
+        const cfg = WEAPON_CATALOG[weaponId];
+        const perRackCap = getPerRackCapacityForWeapon(this.tycoon, weaponId);
+        const rackSlot: 1 | 2 =
+          Boolean(this.tycoon.builtPads[cfg.secondaryRackPadId]) &&
+          (this.state.inventory[weaponId] ?? 0) >= perRackCap
+            ? 2
+            : 1;
+        return getTycoonRackWorkerDropSlot(weaponId, worker.slotIndex, rackSlot);
       };
 
-      if (st.phase === 'idle') {
+      const isCurrentDropDestinationFull = (): boolean => {
+        const tw = st.targetWeapon;
+        if (!tw) return false;
+        if (st.dropTarget === 'army_supply') {
+          if (!this.tycoon.builtPads.army_drive_thru) return true;
+          const ad = ensureArmyDriveThruState(this.tycoon);
+          return ad.supplyStock.length >= getArmySupplyRackCapacity(ad);
+        }
+        if (st.dropTarget === 'extra_hall1' || st.dropTarget === 'extra_hall2') {
+          const hall: 1 | 2 = st.dropTarget === 'extra_hall1' ? 1 : 2;
+          const padId = hall === 1 ? 'extra_rack_hall_1' : 'extra_rack_hall_2';
+          if (!this.tycoon.builtPads[padId]) return true;
+          return getExtraShelfSlot(this.tycoon, hall).stock.length >= getExtraShelfCapacity(this.tycoon, hall);
+        }
+        const cap = getRackCapacityForWeapon(this.tycoon, tw);
+        return (this.state.inventory[tw] ?? 0) >= cap;
+      };
+
+      const assignNextWorkOrReturn = (returnToIdleIfNone: boolean): void => {
         const task = assignSmartEmployeeTask(
           this.state,
           this.tycoon,
           stack,
           undefined,
           claimedPickupCounts,
+          { reservedRackDeliveries, waitingCustomerCounts },
         );
         if (task.action === 'deliver' && task.weaponId) {
           st.targetWeapon = task.weaponId;
           st.dropTarget = 'rack';
+          const qty = stack.filter((w) => w === task.weaponId).length;
+          reservedRackDeliveries[task.weaponId] =
+            (reservedRackDeliveries[task.weaponId] ?? 0) + Math.max(1, qty);
           st.phase = 'to_rack';
-          st.waypoints = buildWorkerPath(st.x, resolveDropWaypoint(task.weaponId, 'rack'));
-        } else if (task.action === 'pickup' && task.weaponId) {
+          st.waypoints = buildWorkerPath(
+            { x: st.x, z: st.z },
+            resolveDropWaypoint(task.weaponId, 'rack'),
+          );
+          return;
+        }
+        if (task.action === 'pickup' && task.weaponId) {
           st.targetWeapon = task.weaponId;
           st.dropTarget = 'rack';
           claimedPickupCounts[task.weaponId] = (claimedPickupCounts[task.weaponId] ?? 0) + 1;
+          const fReady = getWeaponFactoryInstance(this.tycoon, task.weaponId).readyCount;
+          reservedRackDeliveries[task.weaponId] =
+            (reservedRackDeliveries[task.weaponId] ?? 0) + Math.max(1, Math.min(carryCap, fReady));
           st.phase = 'to_output';
           const pickupPt = getTycoonFactoryWorkerPickupSlot(task.weaponId, worker.slotIndex);
-          st.waypoints = buildWorkerPath(st.x, pickupPt);
-        } else {
-          const sec = pickSecondaryTask();
-          if (sec.action === 'deliver' && sec.weaponId) {
-            st.targetWeapon = sec.weaponId;
-            st.dropTarget = sec.dropTarget;
-            st.phase = 'to_rack';
-            st.waypoints = buildWorkerPath(st.x, resolveDropWaypoint(sec.weaponId, sec.dropTarget));
-          } else if (sec.action === 'pickup' && sec.weaponId) {
-            st.targetWeapon = sec.weaponId;
-            st.dropTarget = sec.dropTarget;
-            claimedPickupCounts[sec.weaponId] = (claimedPickupCounts[sec.weaponId] ?? 0) + 1;
-            st.phase = 'to_output';
-            const pickupPt = getTycoonFactoryWorkerPickupSlot(sec.weaponId, worker.slotIndex);
-            st.waypoints = buildWorkerPath(st.x, pickupPt);
-          }
+          st.waypoints = buildWorkerPath({ x: st.x, z: st.z }, pickupPt);
+          return;
         }
-      } else if (st.phase === 'to_output') {
-        moving = true;
-        if (advanceAgentAlongPath(st, speed, dt)) {
-          const targetW: TycoonWeaponId = st.targetWeapon ?? 'woodenSword';
-          const fInst = getWeaponFactoryInstance(this.tycoon, targetW);
-          const slotIdxBeforePickup = Math.max(0, fInst.readyCount - 1);
-          const pickedCount = pickupFromWeaponFactoryToStack(
-            this.state,
-            this.tycoon,
-            targetW,
-            stack,
-            carryCap,
+        const sec = pickSecondaryTask();
+        if (sec.action === 'deliver' && sec.weaponId) {
+          st.targetWeapon = sec.weaponId;
+          st.dropTarget = sec.dropTarget;
+          st.phase = 'to_rack';
+          st.waypoints = buildWorkerPath(
+            { x: st.x, z: st.z },
+            resolveDropWaypoint(sec.weaponId, sec.dropTarget),
           );
-          if (pickedCount > 0 || stack.length > 0) {
-            if (pickedCount > 0) {
-              const slotWorld = this.getFactoryCollectionSlotWorldPosition(
-                slotIdxBeforePickup,
-                targetW,
-              );
-              this.spawnWeaponTransferArc(
-                targetW,
-                slotWorld.x,
-                slotWorld.y,
-                slotWorld.z,
-                st.x,
-                0.84,
-                st.z,
-              );
-              this.triggerElasticBounce(this.tycoonRigs.factories[targetW]?.collectionTrayGroup);
-            }
-            const deliverWeapon: TycoonWeaponId = isTycoonWeaponId(stack[0] ?? '')
-              ? (stack[0] as TycoonWeaponId)
-              : targetW;
-            st.targetWeapon = deliverWeapon;
-            st.carrying = stack[0] ?? deliverWeapon;
-            st.carryingOrderId = null;
-            this.setCarryStackMeshes(rig, stack);
-            this.syncRackVisuals();
-            st.phase = 'to_rack';
-            st.waypoints = buildWorkerPath(
-              st.x,
-              resolveDropWaypoint(deliverWeapon, st.dropTarget ?? 'rack'),
+          return;
+        }
+        if (sec.action === 'pickup' && sec.weaponId) {
+          st.targetWeapon = sec.weaponId;
+          st.dropTarget = sec.dropTarget;
+          claimedPickupCounts[sec.weaponId] = (claimedPickupCounts[sec.weaponId] ?? 0) + 1;
+          st.phase = 'to_output';
+          const pickupPt = getTycoonFactoryWorkerPickupSlot(sec.weaponId, worker.slotIndex);
+          st.waypoints = buildWorkerPath({ x: st.x, z: st.z }, pickupPt);
+          return;
+        }
+        if (returnToIdleIfNone) {
+          st.targetWeapon = null;
+          st.dropTarget = 'rack';
+          st.phase = 'returning';
+          st.waypoints = buildWorkerPath({ x: st.x, z: st.z }, worker.idleSpot);
+        }
+      };
+
+      if (st.phase === 'idle') {
+        assignNextWorkOrReturn(false);
+      } else if (st.phase === 'to_output') {
+        // Dynamic mid-route check: if target factory emptied while en route and worker has no items, redirect immediately
+        const tw = st.targetWeapon;
+        if (tw && stack.length === 0 && getWeaponFactoryInstance(this.tycoon, tw).readyCount <= 0) {
+          if (claimedPickupCounts[tw]) {
+            claimedPickupCounts[tw] = Math.max(0, (claimedPickupCounts[tw] ?? 1) - 1);
+          }
+          st.targetWeapon = null;
+          st.dropTarget = 'rack';
+          assignNextWorkOrReturn(true);
+        } else {
+          moving = true;
+          if (advanceAgentAlongPath(st, speed, dt)) {
+            const targetW: TycoonWeaponId = st.targetWeapon ?? 'woodenSword';
+            const fInst = getWeaponFactoryInstance(this.tycoon, targetW);
+            const slotIdxBeforePickup = Math.max(0, fInst.readyCount - 1);
+            const pickedCount = pickupFromWeaponFactoryToStack(
+              this.state,
+              this.tycoon,
+              targetW,
+              stack,
+              carryCap,
             );
-            saveGameState(this.state);
-            this.emitHudSnapshot();
-          } else {
-            st.targetWeapon = null;
-            st.dropTarget = 'rack';
-            st.phase = 'returning';
-            st.waypoints = buildWorkerPath(st.x, worker.idleSpot);
+            if (pickedCount > 0 || stack.length > 0) {
+              if (pickedCount > 0) {
+                const slotWorld = this.getFactoryCollectionSlotWorldPosition(
+                  slotIdxBeforePickup,
+                  targetW,
+                );
+                this.spawnWeaponTransferArc(
+                  targetW,
+                  slotWorld.x,
+                  slotWorld.y,
+                  slotWorld.z,
+                  st.x,
+                  0.84,
+                  st.z,
+                );
+                this.triggerElasticBounce(this.tycoonRigs.factories[targetW]?.collectionTrayGroup);
+              }
+              const deliverWeapon: TycoonWeaponId = isTycoonWeaponId(stack[0] ?? '')
+                ? (stack[0] as TycoonWeaponId)
+                : targetW;
+              st.targetWeapon = deliverWeapon;
+              st.carrying = stack[0] ?? deliverWeapon;
+              st.carryingOrderId = null;
+              this.setCarryStackMeshes(rig, stack);
+              this.syncRackVisuals();
+              st.phase = 'to_rack';
+              st.waypoints = buildWorkerPath(
+                { x: st.x, z: st.z },
+                resolveDropWaypoint(deliverWeapon, st.dropTarget ?? 'rack'),
+              );
+              saveGameState(this.state);
+              this.emitHudSnapshot();
+            } else {
+              assignNextWorkOrReturn(true);
+            }
           }
         }
       } else if (st.phase === 'to_rack' || st.phase === 'to_order_collection') {
-        moving = true;
-        if (advanceAgentAlongPath(st, speed, dt)) {
-          const targetW: TycoonWeaponId =
-            st.targetWeapon ?? (isTycoonWeaponId(stack[0] ?? '') ? (stack[0] as TycoonWeaponId) : 'woodenSword');
-          let placedAny = false;
-          if (st.dropTarget === 'army_supply') {
-            while (stack.includes(targetW)) {
-              const dep = depositOneWeaponToArmySupplyRack(this.tycoon, stack, targetW);
-              if (!dep) break;
-              placedAny = true;
-              this.spawnWeaponTransferArc(
-                dep,
-                st.x,
-                0.84,
-                st.z,
-                ARMY_SUPPLY_RACK_POS.x,
-                1.2,
-                ARMY_SUPPLY_RACK_POS.z,
-              );
-            }
-            this.armyDriveThruRig.syncFromState(
-              Boolean(this.tycoon.builtPads.army_drive_thru),
-              ensureArmyDriveThruState(this.tycoon),
-              this.elapsed,
+        // Dynamic mid-route check: if target rack filled up before arrival, seamlessly redirect to another valid drop or next task!
+        if (st.phase === 'to_rack' && isCurrentDropDestinationFull()) {
+          const prevTarget = st.targetWeapon;
+          const altSec = pickSecondaryTask();
+          if (altSec.action === 'deliver' && altSec.weaponId) {
+            st.targetWeapon = altSec.weaponId;
+            st.dropTarget = altSec.dropTarget;
+            st.waypoints = buildWorkerPath(
+              { x: st.x, z: st.z },
+              resolveDropWaypoint(altSec.weaponId, altSec.dropTarget),
             );
-          } else if (st.dropTarget === 'extra_hall1' || st.dropTarget === 'extra_hall2') {
-            const hall: 1 | 2 = st.dropTarget === 'extra_hall1' ? 1 : 2;
-            const shelfPos = hall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
-            while (stack.length > 0) {
-              const dep = depositOneWeaponToExtraShelf(this.tycoon, hall, stack);
-              if (!dep) break;
-              placedAny = true;
-              this.spawnWeaponTransferArc(dep, st.x, 0.84, st.z, shelfPos.x, 1.25, shelfPos.z);
-              this.triggerElasticBounce(this.extraShelfRigs[hall].root);
-            }
-            this.extraShelfRigs[hall].syncFromSlot(
-              true,
-              getExtraShelfSlot(this.tycoon, hall),
-              this.elapsed,
-            );
+            moving = true;
           } else {
-            while (stack.includes(targetW)) {
-              const targetSlotIdx = this.state.inventory[targetW] ?? 0;
-              if (
-                !depositMatchingWeaponFromStackToRack(
-                  this.state,
-                  this.tycoon,
-                  targetW,
-                  stack,
-                )
-              ) {
-                break;
+            // Return undeliverable carried excess cleanly to factory buffer & immediately grab next open task
+            if (prevTarget) {
+              let returned = 0;
+              for (let si = stack.length - 1; si >= 0; si--) {
+                if (stack[si] === prevTarget) {
+                  stack.splice(si, 1);
+                  returned++;
+                }
               }
-              placedAny = true;
-              const slotPos = this.getRackSlotWorldPosition(targetW, targetSlotIdx);
-              this.spawnWeaponTransferArc(
-                targetW,
-                st.x,
-                0.84,
-                st.z,
-                slotPos.x,
-                slotPos.y,
-                slotPos.z,
-              );
-              this.triggerElasticBounce(
-                targetW === 'woodenSword'
-                  ? this.world.t1SwordRackGroup
-                  : this.tycoonRigs.displayRacks[targetW]?.root,
-              );
+              if (returned > 0) {
+                const fInst = getWeaponFactoryInstance(this.tycoon, prevTarget);
+                fInst.readyCount += returned;
+                this.state.readyBuffer[prevTarget] = fInst.readyCount;
+              }
             }
+            st.carrying = stack[0] ?? null;
+            if (stack.length > 0) this.setCarryStackMeshes(rig, stack);
+            else this.clearCarryMesh(rig);
+            this.syncRackVisuals();
+            assignNextWorkOrReturn(true);
           }
-          // Return any excess of targetW that could not fit back to that factory buffer
-          let excessCount = 0;
-          for (let si = stack.length - 1; si >= 0; si--) {
-            if (stack[si] === targetW) {
-              stack.splice(si, 1);
-              excessCount++;
-            }
-          }
-          if (excessCount > 0) {
-            const fInst = getWeaponFactoryInstance(this.tycoon, targetW);
-            fInst.readyCount += excessCount;
-            this.state.readyBuffer[targetW] = fInst.readyCount;
-          }
-
-          st.carrying = stack[0] ?? null;
-          st.carryingOrderId = null;
-          st.dropTarget = 'rack';
-          if (stack.length > 0) {
-            this.setCarryStackMeshes(rig, stack);
-          } else {
-            this.clearCarryMesh(rig);
-          }
-          this.syncRackVisuals();
-          if (placedAny) {
-            soundEngine.playRackPlace();
-          }
-          saveGameState(this.state);
-          this.emitHudSnapshot();
-
-          const nextTask = assignSmartEmployeeTask(
-            this.state,
-            this.tycoon,
-            stack,
-            undefined,
-            claimedPickupCounts,
-          );
-          if (nextTask.action === 'deliver' && nextTask.weaponId) {
-            st.targetWeapon = nextTask.weaponId;
-            st.dropTarget = 'rack';
-            st.phase = 'to_rack';
-            st.waypoints = buildWorkerPath(st.x, resolveDropWaypoint(nextTask.weaponId, 'rack'));
-          } else if (nextTask.action === 'pickup' && nextTask.weaponId) {
-            st.targetWeapon = nextTask.weaponId;
-            st.dropTarget = 'rack';
-            claimedPickupCounts[nextTask.weaponId] =
-              (claimedPickupCounts[nextTask.weaponId] ?? 0) + 1;
-            st.phase = 'to_output';
-            const pickupPt = getTycoonFactoryWorkerPickupSlot(nextTask.weaponId, worker.slotIndex);
-            st.waypoints = buildWorkerPath(st.x, pickupPt);
-          } else {
-            const sec = pickSecondaryTask();
-            if (sec.action === 'deliver' && sec.weaponId) {
-              st.targetWeapon = sec.weaponId;
-              st.dropTarget = sec.dropTarget;
-              st.phase = 'to_rack';
-              st.waypoints = buildWorkerPath(st.x, resolveDropWaypoint(sec.weaponId, sec.dropTarget));
-            } else if (sec.action === 'pickup' && sec.weaponId) {
-              st.targetWeapon = sec.weaponId;
-              st.dropTarget = sec.dropTarget;
-              claimedPickupCounts[sec.weaponId] = (claimedPickupCounts[sec.weaponId] ?? 0) + 1;
-              st.phase = 'to_output';
-              const pickupPt = getTycoonFactoryWorkerPickupSlot(sec.weaponId, worker.slotIndex);
-              st.waypoints = buildWorkerPath(st.x, pickupPt);
+        } else {
+          moving = true;
+          if (advanceAgentAlongPath(st, speed, dt)) {
+            const targetW: TycoonWeaponId =
+              st.targetWeapon ?? (isTycoonWeaponId(stack[0] ?? '') ? (stack[0] as TycoonWeaponId) : 'woodenSword');
+            let placedAny = false;
+            if (st.dropTarget === 'army_supply') {
+              while (stack.includes(targetW)) {
+                const dep = depositOneWeaponToArmySupplyRack(this.tycoon, stack, targetW);
+                if (!dep) break;
+                placedAny = true;
+                this.spawnWeaponTransferArc(
+                  dep,
+                  st.x,
+                  0.84,
+                  st.z,
+                  ARMY_SUPPLY_RACK_POS.x,
+                  1.2,
+                  ARMY_SUPPLY_RACK_POS.z,
+                );
+              }
+              this.armyDriveThruRig.syncFromState(
+                Boolean(this.tycoon.builtPads.army_drive_thru),
+                ensureArmyDriveThruState(this.tycoon),
+                this.elapsed,
+              );
+            } else if (st.dropTarget === 'extra_hall1' || st.dropTarget === 'extra_hall2') {
+              const hall: 1 | 2 = st.dropTarget === 'extra_hall1' ? 1 : 2;
+              const shelfPos = hall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
+              while (stack.length > 0) {
+                const dep = depositOneWeaponToExtraShelf(this.tycoon, hall, stack);
+                if (!dep) break;
+                placedAny = true;
+                this.spawnWeaponTransferArc(dep, st.x, 0.84, st.z, shelfPos.x, 1.25, shelfPos.z);
+                this.triggerElasticBounce(this.extraShelfRigs[hall].root);
+              }
+              this.extraShelfRigs[hall].syncFromSlot(
+                true,
+                getExtraShelfSlot(this.tycoon, hall),
+                this.elapsed,
+              );
             } else {
-              st.targetWeapon = null;
-              st.dropTarget = 'rack';
-              st.phase = 'returning';
-              st.waypoints = buildWorkerPath(st.x, worker.idleSpot);
+              while (stack.includes(targetW)) {
+                const targetSlotIdx = this.state.inventory[targetW] ?? 0;
+                if (
+                  !depositMatchingWeaponFromStackToRack(
+                    this.state,
+                    this.tycoon,
+                    targetW,
+                    stack,
+                  )
+                ) {
+                  break;
+                }
+                placedAny = true;
+                const slotPos = this.getRackSlotWorldPosition(targetW, targetSlotIdx);
+                this.spawnWeaponTransferArc(
+                  targetW,
+                  st.x,
+                  0.84,
+                  st.z,
+                  slotPos.x,
+                  slotPos.y,
+                  slotPos.z,
+                );
+                const cId = getUnifiedCounterForWeapon(targetW);
+                const perRackCap = getPerRackCapacityForWeapon(this.tycoon, targetW);
+                const weaponBays = this.tycoonRigs.unifiedCounters[cId]?.getBaysForWeapon(targetW) ?? [];
+                const bayRig =
+                  targetSlotIdx >= perRackCap && weaponBays[1]?.lastBuilt
+                    ? weaponBays[1]
+                    : weaponBays[0];
+                if (bayRig) {
+                  this.triggerElasticBounce(bayRig.bayGroup);
+                }
+              }
             }
+            // Return any excess of targetW that could not fit back to that factory buffer
+            let excessCount = 0;
+            for (let si = stack.length - 1; si >= 0; si--) {
+              if (stack[si] === targetW) {
+                stack.splice(si, 1);
+                excessCount++;
+              }
+            }
+            if (excessCount > 0) {
+              const fInst = getWeaponFactoryInstance(this.tycoon, targetW);
+              fInst.readyCount += excessCount;
+              this.state.readyBuffer[targetW] = fInst.readyCount;
+            }
+
+            st.carrying = stack[0] ?? null;
+            st.carryingOrderId = null;
+            st.dropTarget = 'rack';
+            if (stack.length > 0) {
+              this.setCarryStackMeshes(rig, stack);
+            } else {
+              this.clearCarryMesh(rig);
+            }
+            this.syncRackVisuals();
+            if (placedAny) {
+              soundEngine.playRackPlace();
+            }
+            saveGameState(this.state);
+            this.emitHudSnapshot();
+
+            assignNextWorkOrReturn(true);
           }
         }
       } else if (st.phase === 'returning') {
-        moving = true;
-        if (advanceAgentAlongPath(st, speed, dt)) {
-          st.phase = 'idle';
-          st.lastRack = null;
-          st.targetWeapon = null;
-          st.dropTarget = 'rack';
+        // Interrupt return-to-idle immediately if new work became available (unless still stepping out of HR doorway)
+        if (st.x < 7.6) {
+          const prevPhase = st.phase;
+          assignNextWorkOrReturn(false);
+          if (st.phase !== prevPhase) {
+            moving = true;
+          }
         }
+        if (st.phase === 'returning') {
+          moving = true;
+          if (advanceAgentAlongPath(st, speed, dt)) {
+            st.phase = 'idle';
+            st.lastRack = null;
+            st.targetWeapon = null;
+            st.dropTarget = 'rack';
+          }
+        }
+      }
+
+      // Gentle 2D sliding obstacle safety while moving inside shop aisles
+      if (moving) {
+        const safe = clampAgentCircleAgainstObstacles(st.x, st.z, 0.31, activeObstacles);
+        st.x = safe.x;
+        st.z = safe.z;
       }
 
       activeWorkers.push({
@@ -6244,12 +6641,11 @@ export class ShopSceneController {
       }
     } else if (ag.phase === 'idle') {
       const waitingCart = getActiveWaitingArmyCart(ad);
-      if (
-        waitingCart &&
-        ag.handoffCooldown <= 0 &&
-        ad.supplyStock.includes(waitingCart.weaponId)
-      ) {
-        ag.carryingWeapon = waitingCart.weaponId;
+      const matchWeapon = waitingCart
+        ? getUnfulfilledConvoyWeapons(waitingCart).find((w) => ad.supplyStock.includes(w))
+        : undefined;
+      if (waitingCart && ag.handoffCooldown <= 0 && matchWeapon) {
+        ag.carryingWeapon = matchWeapon;
         ag.phase = 'to_supply_rack';
         ag.waypoints = [{ x: ARMY_SUPPLY_RACK_STAND_SPOT.x, z: ARMY_SUPPLY_RACK_STAND_SPOT.z }];
       } else {
@@ -6259,11 +6655,14 @@ export class ShopSceneController {
       moving = true;
       if (advanceAgentAlongPath(ag, speed, dt)) {
         const waitingCart = getActiveWaitingArmyCart(ad);
-        if (waitingCart && ad.supplyStock.includes(waitingCart.weaponId)) {
-          ag.carryingWeapon = waitingCart.weaponId;
-          this.setCarryStackMeshes(rig, [waitingCart.weaponId]);
+        const matchWeapon = waitingCart
+          ? getUnfulfilledConvoyWeapons(waitingCart).find((w) => ad.supplyStock.includes(w))
+          : undefined;
+        if (waitingCart && matchWeapon) {
+          ag.carryingWeapon = matchWeapon;
+          this.setCarryStackMeshes(rig, [matchWeapon]);
           this.spawnWeaponTransferArc(
-            waitingCart.weaponId,
+            matchWeapon,
             ARMY_SUPPLY_RACK_POS.x,
             1.15,
             ARMY_SUPPLY_RACK_POS.z,
@@ -6310,7 +6709,21 @@ export class ShopSceneController {
             }
             this.armyCashPileCooldown = 0.2;
             soundEngine.playGoldenRewardChime();
+            if (outcome.torchIgnited) {
+              soundEngine.playHypeTorchIgnite(outcome.torchIgnited);
+            }
+            if (outcome.triggeredRoyalStreak || outcome.bannerLeveledUp) {
+              soundEngine.playRoyalHornFanfare();
+              this.emitParticles(ARMY_ROAD_X - 2.55, 2.2, -3.5, 26, true);
+            }
             this.emitParticles(ARMY_COUNTER_POS.x, 1.4, ARMY_COUNTER_POS.z, 22, true);
+            this.emitParticles(
+              ARMY_ROAD_X + 1.4,
+              1.55,
+              ARMY_COUNTER_POS.z,
+              outcome.convoyType === 'royal_chariot' ? 32 : 20,
+              true,
+            );
             this.spawnFloatingProfitSprite(
               ARMY_CASH_PILE_POS.x,
               2.1,
@@ -6394,9 +6807,9 @@ export class ShopSceneController {
     this.emitParticles(originX, 0.85, originZ, 12, true);
 
     if (which === 1) {
-      this.spawnFloatingProfitSprite(6.05, 2.05, 4.0, pileGold);
+      this.spawnFloatingProfitSprite(originX, 2.05, originZ, pileGold);
     } else if (which === 2) {
-      this.spawnFloatingProfitSprite(-18.4, 2.05, 5.0, pileGold);
+      this.spawnFloatingProfitSprite(originX, 2.05, originZ, pileGold);
     } else {
       this.spawnFloatingProfitSprite(ARMY_CASH_PILE_POS.x, 2.05, ARMY_CASH_PILE_POS.z, pileGold);
     }
@@ -6426,7 +6839,7 @@ export class ShopSceneController {
     const empStats = getEmployeeDualStats(6, emp6);
     const colStats = getTreasurerCollectionStats(empStats.carryLevel);
     const speed = 2.55 * empStats.speed;
-    const standbySpot: Point2D = { x: 6.85, z: -1.65 };
+    const standbySpot: Point2D = { ...TREASURER_IDLE_SPOT };
 
     if (tr.collectCooldown > 0) {
       tr.collectCooldown = Math.max(0, tr.collectCooldown - dt);
@@ -6449,24 +6862,25 @@ export class ShopSceneController {
     const getPileGold = (which: 1 | 2 | 3 | null) =>
       which === 1 ? pile1Gold : which === 2 ? pile2Gold : which === 3 ? pile3Gold : 0;
 
-    const buildPath = (fromX: number, target: Point2D): Point2D[] => {
-      const fromHall2 = fromX < -12.8;
-      const toHall2 = target.x < -12.8;
-      if (fromHall2 !== toHall2) {
-        return [{ x: -13.2, z: 2.2 }, { ...target }];
-      }
-      return [{ ...target }];
-    };
+    const activeObstacles = this.getActiveShopObstacles();
+    const buildPath = (fromPt: Point2D, target: Point2D): Point2D[] =>
+      buildObstacleAwarePath(fromPt, target, activeObstacles, {
+        agentRadius: 0.33,
+        hall2Open: Boolean(this.tycoon.builtPads.hall_2_expansion),
+        officeUnlocked: this.state.officeUnlocked,
+      });
 
-    const pickTargetPile = (): 1 | 2 | 3 | null => {
-      const candidates: Array<{ id: 1 | 2 | 3; dist: number }> = [];
-      if (pile1Gold > 0) candidates.push({ id: 1, dist: Math.hypot(tr.x - pile1Pos.x, tr.z - pile1Pos.z) });
-      if (pile2Gold > 0) candidates.push({ id: 2, dist: Math.hypot(tr.x - pile2Pos.x, tr.z - pile2Pos.z) });
-      if (pile3Gold > 0) candidates.push({ id: 3, dist: Math.hypot(tr.x - pile3Pos.x, tr.z - pile3Pos.z) });
-      if (candidates.length === 0) return null;
-      candidates.sort((a, b) => a.dist - b.dist);
-      return candidates[0].id;
-    };
+    const pickTargetPile = (stickyTarget?: 1 | 2 | 3 | null): 1 | 2 | 3 | null =>
+      pickBestTreasurerCashPile(
+        [
+          { id: 1, gold: pile1Gold, x: pile1Pos.x, z: pile1Pos.z },
+          { id: 2, gold: pile2Gold, x: pile2Pos.x, z: pile2Pos.z },
+          { id: 3, gold: pile3Gold, x: pile3Pos.x, z: pile3Pos.z },
+        ],
+        tr.x,
+        tr.z,
+        stickyTarget,
+      );
 
     // Magnetic pickup check whenever Treasurer passes within pickupRadius of any cash pile
     if (tr.collectCooldown <= 0) {
@@ -6485,25 +6899,25 @@ export class ShopSceneController {
     let moving = false;
 
     if (tr.phase === 'idle') {
-      const nextPile = pickTargetPile();
+      const nextPile = pickTargetPile(null);
       if (nextPile) {
         tr.targetPile = nextPile;
         tr.phase = 'to_pile';
         const targetPos = getPilePos(nextPile);
-        tr.waypoints = buildPath(tr.x, { x: targetPos.x, z: targetPos.z });
+        tr.waypoints = buildPath({ x: tr.x, z: tr.z }, { x: targetPos.x, z: targetPos.z });
       }
     } else if (tr.phase === 'to_pile') {
       const targetGold = getPileGold(tr.targetPile);
       if (targetGold <= 0) {
-        const alt = pickTargetPile();
+        const alt = pickTargetPile(null);
         if (alt) {
           tr.targetPile = alt;
           const targetPos = getPilePos(alt);
-          tr.waypoints = buildPath(tr.x, { x: targetPos.x, z: targetPos.z });
+          tr.waypoints = buildPath({ x: tr.x, z: tr.z }, { x: targetPos.x, z: targetPos.z });
         } else {
           tr.targetPile = null;
           tr.phase = 'returning';
-          tr.waypoints = buildPath(tr.x, standbySpot);
+          tr.waypoints = buildPath({ x: tr.x, z: tr.z }, standbySpot);
         }
       } else {
         moving = true;
@@ -6512,26 +6926,26 @@ export class ShopSceneController {
             this.collectCashPileByTreasurer(tr.targetPile);
             tr.collectCooldown = 0.25 / colStats.suctionRate;
           }
-          const nextPile = pickTargetPile();
+          const nextPile = pickTargetPile(null);
           if (nextPile) {
             tr.targetPile = nextPile;
             const targetPos = getPilePos(nextPile);
-            tr.waypoints = buildPath(tr.x, { x: targetPos.x, z: targetPos.z });
+            tr.waypoints = buildPath({ x: tr.x, z: tr.z }, { x: targetPos.x, z: targetPos.z });
           } else {
             tr.targetPile = null;
             tr.phase = 'returning';
-            tr.waypoints = buildPath(tr.x, standbySpot);
+            tr.waypoints = buildPath({ x: tr.x, z: tr.z }, standbySpot);
           }
         }
       }
     } else if (tr.phase === 'returning') {
       // Interrupt return walk if a cash pile just filled up (unless still stepping out of HR door)
-      const nextPile = tr.x < 7.6 ? pickTargetPile() : null;
+      const nextPile = tr.x < 7.6 ? pickTargetPile(null) : null;
       if (nextPile) {
         tr.targetPile = nextPile;
         tr.phase = 'to_pile';
         const targetPos = getPilePos(nextPile);
-        tr.waypoints = buildPath(tr.x, { x: targetPos.x, z: targetPos.z });
+        tr.waypoints = buildPath({ x: tr.x, z: tr.z }, { x: targetPos.x, z: targetPos.z });
         moving = true;
       } else {
         moving = true;
@@ -6543,16 +6957,31 @@ export class ShopSceneController {
       }
     }
 
+    if (moving) {
+      const safe = clampAgentCircleAgainstObstacles(tr.x, tr.z, 0.31, activeObstacles);
+      tr.x = safe.x;
+      tr.z = safe.z;
+    }
+
     rig.group.position.set(tr.x, 0, tr.z);
     rig.group.rotation.y = tr.rotY;
+    const treasurerGlb = updateCharacterGlbAnimation(
+      rig,
+      dt,
+      moving,
+      empStats.speed,
+      moving ? 'walk' : 'idle',
+    );
 
     if (moving) {
       const swing = Math.sin(tr.walkCycle) * 0.45;
-      rig.leftLeg.rotation.x = swing;
-      rig.rightLeg.rotation.x = -swing;
-      rig.leftArm.rotation.x = -swing * 0.55;
-      rig.rightArm.rotation.x = swing * 0.55;
-      rig.body.position.y = 0.36 + Math.abs(Math.cos(tr.walkCycle)) * 0.04;
+      if (!treasurerGlb) {
+        rig.leftLeg.rotation.x = swing;
+        rig.rightLeg.rotation.x = -swing;
+        rig.leftArm.rotation.x = -swing * 0.55;
+        rig.rightArm.rotation.x = swing * 0.55;
+      }
+      rig.body.position.y = treasurerGlb ? 0.36 : 0.36 + Math.abs(Math.cos(tr.walkCycle)) * 0.04;
       rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.08, leanAlpha);
       rig.body.rotation.y = THREE.MathUtils.lerp(rig.body.rotation.y, 0, leanAlpha);
 
@@ -6562,10 +6991,12 @@ export class ShopSceneController {
       }
       tr.stepIdx = stepIdx;
     } else {
-      rig.leftLeg.rotation.x = 0;
-      rig.rightLeg.rotation.x = 0;
-      rig.leftArm.rotation.x = Math.sin(this.elapsed * 2.1) * 0.04;
-      rig.rightArm.rotation.x = -Math.sin(this.elapsed * 2.1) * 0.04;
+      if (!treasurerGlb) {
+        rig.leftLeg.rotation.x = 0;
+        rig.rightLeg.rotation.x = 0;
+        rig.leftArm.rotation.x = Math.sin(this.elapsed * 2.1) * 0.04;
+        rig.rightArm.rotation.x = -Math.sin(this.elapsed * 2.1) * 0.04;
+      }
       rig.body.position.y = 0.36 + Math.sin(this.elapsed * 2.3) * 0.015;
       rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0, leanAlpha);
       rig.body.rotation.y = Math.sin(this.elapsed * 0.85) * 0.14;
@@ -6666,36 +7097,36 @@ export class ShopSceneController {
       return;
     }
 
-    // SMOOTH FOLLOW-PLAYER ISOMETRIC CAMERA (locked angle, zero auto-rotation, crisp tracking)
-    const followAlpha = 1 - Math.exp(-12.5 * dt);
-    this.controls.target.x = THREE.MathUtils.lerp(this.controls.target.x, this.playerX, followAlpha);
+    // FIXED ISOMETRIC FOLLOW CAMERA (locked zoom & rotation, clamped neatly inside shop bounds)
+    const hall2Open = Boolean(this.tycoon?.builtPads.hall_2_expansion);
+    const armyDriveThruOpen = Boolean(this.tycoon?.builtPads.army_drive_thru);
+    const clamped = clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
+      hall2Open,
+      armyDriveThruOpen,
+    });
+    const followAlpha = 1 - Math.exp(-SHOP_LAYOUT.camera.followSmoothRate * dt);
+    this.controls.target.x = THREE.MathUtils.lerp(this.controls.target.x, clamped.x, followAlpha);
     this.controls.target.y = THREE.MathUtils.lerp(this.controls.target.y, PLAYER_EYE_Y, followAlpha);
-    this.controls.target.z = THREE.MathUtils.lerp(this.controls.target.z, this.playerZ, followAlpha);
+    this.controls.target.z = THREE.MathUtils.lerp(this.controls.target.z, clamped.z, followAlpha);
     this.camera.position.copy(this.controls.target).add(BASE_ISO_OFFSET);
+    this.camera.lookAt(this.controls.target);
 
-    // Keep directional sun shadow frustum centered around active wing so Hall 2 gets crisp shadows at zero extra GPU cost
-    if (this.tycoon?.builtPads.hall_2_expansion) {
-      const targetShadowX = Math.max(-26, Math.min(0, this.controls.target.x));
-      const basePos = this.currentLightCfg.key.position;
-      this.keyLight.target.position.x = THREE.MathUtils.lerp(
-        this.keyLight.target.position.x,
-        targetShadowX,
-        followAlpha,
-      );
-      this.keyLight.position.x = basePos[0] + this.keyLight.target.position.x;
-    }
+    // Keep directional sun shadow frustum tracking active wing so Hall 1, Hall 2 & Army Drive-Thru get soft shadows
+    const basePos = this.currentLightCfg.key.position;
+    const defaultTargetX = WORKSHOP_SHADOW_FRUSTUM.target[0];
+    const desiredShadowX = Math.max(-9.0, Math.min(13.0, this.controls.target.x));
+    this.keyLight.target.position.x = THREE.MathUtils.lerp(
+      this.keyLight.target.position.x,
+      desiredShadowX,
+      followAlpha,
+    );
+    this.keyLight.position.x = basePos[0] + (this.keyLight.target.position.x - defaultTargetX);
 
-    if (this.cameraResetting) {
-      this.camera.zoom = THREE.MathUtils.damp(this.camera.zoom, this.targetZoom, 6.0, dt);
+    if (this.camera.zoom !== 1.0) {
+      this.camera.zoom = 1.0;
       this.camera.updateProjectionMatrix();
-      if (Math.abs(this.camera.zoom - this.targetZoom) < 0.01) {
-        this.camera.zoom = this.targetZoom;
-        this.camera.updateProjectionMatrix();
-        this.cameraResetting = false;
-      }
     }
-
-    this.controls.update();
+    this.cameraResetting = false;
   }
 
   private emitHudSnapshot() {
@@ -6805,6 +7236,7 @@ export class ShopSceneController {
               5: { ...this.tycoon.employees[5] },
               6: { ...this.tycoon.employees[6] },
               7: { ...this.tycoon.employees[7] },
+              8: { ...this.tycoon.employees[8] },
             },
             armyDriveThru: {
               ...ensureArmyDriveThruState(this.tycoon),
@@ -6885,8 +7317,12 @@ export class ShopSceneController {
     this.lastFrameMs = nowMs;
     const totalDt = Math.min(rawDt, 2.0);
 
+    const fxDt = Math.min(totalDt, 0.08);
     this.updateAtmosphereAndForge(Math.min(totalDt, 0.05));
-    this.updateParticles(Math.min(totalDt, 0.08));
+    this.updateParticles(fxDt);
+    this.factoryVfx.update(fxDt);
+    this.tycoonRigs.unifiedCounters[1].tickSlotAnimations(fxDt);
+    this.tycoonRigs.unifiedCounters[2].tickSlotAnimations(fxDt);
 
     if (this.screenState === 'playing') {
       let remaining = totalDt;
@@ -6907,6 +7343,8 @@ export class ShopSceneController {
         this.emitHudSnapshot();
       }
     }
+
+    tickWorld1AnimatedProps(totalDt, this.elapsed);
 
     this.updateFirstPersonViewmodel();
     this.updateCameraFraming(totalDt);
@@ -7018,9 +7456,11 @@ export class ShopSceneController {
     for (const c of this.customers) {
       c.rig.badgeTexture.dispose();
     }
+    disposeSharedWeaponCloudTextures();
     this.clearStaffGreetingBubbles();
     this.staffGreetingBubbleTex?.dispose();
     this.staffGreetingBubbleTex = null;
+    this.factoryVfx?.dispose();
     this.hrStage?.dispose();
     this.controls.dispose();
     disposeShopTextures(this.textures);

@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { RACK_CATEGORIES, WEAPON_ORDER } from './economy';
 import { SMITH_BAY_POSITIONS } from './pathfinding';
+import { SHOP_LAYOUT } from './shopLayoutConfig';
+import {
+  createCustomerSandFloorTexture,
+  createWorkZoneTileTexture,
+} from './unifiedCounterModels';
 import { buildMedievalVillageSurroundings } from './villageModels';
 import {
   createShopMaterials,
@@ -52,6 +57,13 @@ import type {
   CharacterGlbClipName,
   CharacterGlbId,
 } from './characterGlbLoader';
+import {
+  alignWeaponMeshFlushOnSurface,
+  attachWorld1CrownToGroup,
+  attachWorld1CustomerCharacter,
+  attachWorld1PlayerKnight,
+  attachWorld1StaffCharacter,
+} from './world1AssetRegistry';
 
 const WARM_WOOD_PALETTE = [0xffffff, 0xf3e5d2, 0xe4d0b6, 0xd8c0a2, 0xcab090, 0xecdecb, 0xdfc8ab];
 const DARK_TIMBER_PALETTE = [0x9f7c5b, 0x88674a, 0xab8866, 0x765940, 0x927051, 0x6c513a];
@@ -500,11 +512,13 @@ export function createCustomerCharacter(variant: number, mats: ShopMaterials): C
   const badgeMat = new THREE.MeshBasicMaterial({
     map: badgeTexture,
     transparent: true,
+    depthTest: false,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const badgePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.42), badgeMat);
-  badgePlane.position.y = isGreenGoblin ? 1.46 : 1.5;
+  const badgePlane = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 1.06), badgeMat);
+  badgePlane.position.y = isGreenGoblin ? 1.92 : 2.08;
+  badgePlane.renderOrder = 22;
   badgePlane.visible = false;
   group.add(badgePlane);
 
@@ -513,7 +527,7 @@ export function createCustomerCharacter(variant: number, mats: ShopMaterials): C
     group.scale.set(0.82, 1.14, 0.82);
   }
 
-  return {
+  const rig: CharacterRig = {
     group,
     leftLeg,
     rightLeg,
@@ -525,6 +539,11 @@ export function createCustomerCharacter(variant: number, mats: ShopMaterials): C
     badgeCanvas,
     badgeTexture,
   };
+  attachWorld1CustomerCharacter(rig, {
+    seed: variant + Math.floor(Math.random() * 10_000),
+    isGoldenVip: false,
+  });
+  return rig;
 }
 
 export function createGoldenCustomerCharacter(mats: ShopMaterials): CharacterRig {
@@ -647,46 +666,26 @@ export function createGoldenCustomerCharacter(mats: ShopMaterials): CharacterRig
   const badgeMat = new THREE.MeshBasicMaterial({
     map: badgeTexture,
     transparent: true,
+    depthTest: false,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const badgePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.88, 0.44), badgeMat);
-  badgePlane.position.y = 1.88;
+  const badgePlane = new THREE.Mesh(new THREE.PlaneGeometry(1.14, 1.14), badgeMat);
+  badgePlane.position.y = 2.25;
+  badgePlane.renderOrder = 22;
   badgePlane.visible = false;
   group.add(badgePlane);
 
-  // Shimmering Matte-Gold VIP Ground Aura Ring
+  // VIP Ground Ring permanently disabled (clean floor with zero ground circles)
   const groundRing = new THREE.Group();
   groundRing.position.y = 0.042;
-  const vipInnerRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.46, 0.58, 32),
-    new THREE.MeshBasicMaterial({
-      color: 0xe0b354,
-      transparent: true,
-      opacity: 0.88,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  vipInnerRing.rotation.x = -Math.PI / 2;
-  groundRing.add(vipInnerRing);
-  const vipOuterGlow = new THREE.Mesh(
-    new THREE.RingGeometry(0.58, 0.8, 32),
-    new THREE.MeshBasicMaterial({
-      color: 0xc99636,
-      transparent: true,
-      opacity: 0.36,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  vipOuterGlow.rotation.x = -Math.PI / 2;
-  groundRing.add(vipOuterGlow);
+  groundRing.visible = false;
   group.add(groundRing);
 
-  // Floating Animated Golden Crown above VIP King's head
+  // Floating Animated Golden Crown above VIP Customer's head (Crown.fbx with procedural fallback)
   const floatingCrown = new THREE.Group();
-  floatingCrown.position.y = 1.46;
+  floatingCrown.position.y = 1.66;
+  const fallbackCrownParts: THREE.Object3D[] = [];
   const floatCrownMat = new THREE.MeshStandardMaterial({
     color: 0xe0b354,
     emissive: 0xa16207,
@@ -696,21 +695,25 @@ export function createGoldenCustomerCharacter(mats: ShopMaterials): CharacterRig
   });
   const fcBand = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.16, 0.1, 14), floatCrownMat);
   floatingCrown.add(fcBand);
+  fallbackCrownParts.push(fcBand);
   for (let p = 0; p < 5; p++) {
     const a = (p * Math.PI * 2) / 5;
     const spike = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.15, 4), floatCrownMat);
     spike.position.set(Math.cos(a) * 0.145, 0.1, Math.sin(a) * 0.145);
     floatingCrown.add(spike);
+    fallbackCrownParts.push(spike);
     const orb = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), mats.ruby);
     orb.position.set(Math.cos(a) * 0.145, 0.18, Math.sin(a) * 0.145);
     floatingCrown.add(orb);
+    fallbackCrownParts.push(orb);
   }
+  attachWorld1CrownToGroup(floatingCrown, fallbackCrownParts);
   group.add(floatingCrown);
 
-  // Slim tall Royal VIP silhouette
+  // Slim tall Royal VIP silhouette (fallback)
   group.scale.set(0.86, 1.2, 0.86);
 
-  return {
+  const rig: CharacterRig = {
     group,
     leftLeg,
     rightLeg,
@@ -724,6 +727,11 @@ export function createGoldenCustomerCharacter(mats: ShopMaterials): CharacterRig
     groundRing,
     floatingCrown,
   };
+  attachWorld1CustomerCharacter(rig, {
+    seed: Math.floor(Math.random() * 10_000),
+    isGoldenVip: true,
+  });
+  return rig;
 }
 
 export function createSpecialCustomerCharacter(
@@ -900,11 +908,13 @@ export function createSpecialCustomerCharacter(
   const badgeMat = new THREE.MeshBasicMaterial({
     map: badgeTexture,
     transparent: true,
+    depthTest: false,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
-  const badgePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.43), badgeMat);
-  badgePlane.position.y = 1.62;
+  const badgePlane = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 1.06), badgeMat);
+  badgePlane.position.y = 2.04;
+  badgePlane.renderOrder = 22;
   badgePlane.visible = false;
   group.add(badgePlane);
 
@@ -938,6 +948,7 @@ export interface StaffRig {
   glbActions?: Partial<Record<CharacterGlbClipName, THREE.AnimationAction>>;
   activeGlbClip?: CharacterGlbClipName;
   groundRing?: THREE.Group;
+  fullCapacityGlow?: THREE.Group;
 }
 
 export interface BlacksmithBayRig {
@@ -1024,6 +1035,7 @@ export interface ShopWorldRefs {
   };
   hall2DividingWallGroup: THREE.Group;
   hall2PreExpansionProps: THREE.Group;
+  setArmyDriveThruOpen: (open: boolean) => void;
   interactables: THREE.Object3D[];
 }
 
@@ -1042,984 +1054,330 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   // 1. Living Medieval Village Surroundings
   const { hall2PreExpansionProps } = buildMedievalVillageSurroundings(root, mats);
 
-  // 2. Unified Store Architecture Shell (+20% physical 3D area expansion)
+  // 2. Unified Store Architecture Shell (1:1 World Units driven by SHOP_LAYOUT Single Source of Truth)
   const tier1Group = new THREE.Group();
-  tier1Group.scale.set(1.2, 1, 1.2);
+  tier1Group.scale.set(1, 1, 1);
   const tier2Group = new THREE.Group();
   tier2Group.visible = false;
   root.add(tier1Group);
   root.add(tier2Group);
 
+  const h1 = SHOP_LAYOUT.hall1;
+  const fz = SHOP_LAYOUT.floorZones;
+  const wl = SHOP_LAYOUT.walls;
+  const ent = SHOP_LAYOUT.entrance;
+  const ad = SHOP_LAYOUT.armyDriveThru;
+
+  // Retained helper for legacy office tile material reference below (office annex stays hidden)
+  const createCartoonTileFloorTexture = (repeatX: number, repeatY: number): THREE.CanvasTexture =>
+    createWorkZoneTileTexture(repeatX, repeatY);
+
   // =========================================================================
-  // PHASE 3 STEP 1A: CLEAN "PIZZA READY" CARTOON TYCOON SHOP INTERIOR
-  // Clean Bright Warm-Cream Tile Floor, Sleek Rounded Muted Zones with Subtle
-  // Bronze/Gold Trim & Soft Interaction Outlines, Warm Ivory/Sandstone Walls
+  // CLEAN TWO-ZONE INTERIOR FLOOR (Work Tiled Cream vs. Customer Warm Sand)
   // =========================================================================
-  const createCartoonTileFloorTexture = (repeatX: number, repeatY: number): THREE.CanvasTexture => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      // Smooth matte warm beige base (no stone noise, no glare for long play sessions)
-      ctx.fillStyle = '#c8b699';
-      ctx.fillRect(0, 0, 512, 512);
-
-      const tilePalette = ['#d5c4a8', '#d2c0a3', '#d4c3a6', '#d6c6aa'];
-      const cell = 256;
-      const seam = 3;
-      for (let gx = 0; gx < 2; gx++) {
-        for (let gy = 0; gy < 2; gy++) {
-          const x = gx * cell + seam * 0.5;
-          const y = gy * cell + seam * 0.5;
-          const w = cell - seam;
-          const h = cell - seam;
-          ctx.fillStyle = tilePalette[gx * 2 + gy];
-          ctx.beginPath();
-          ctx.roundRect(x, y, w, h, 6);
-          ctx.fill();
-        }
-      }
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(repeatX, repeatY);
-    tex.anisotropy = 4;
-    return tex;
-  };
-
-  const createCartoonWallMasonryTexture = (repeatX: number, repeatY: number): THREE.CanvasTexture => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext('2d');
-    if (ctx) {
-      // Soft warm cream mortar lines
-      ctx.fillStyle = '#ddd1bc';
-      ctx.fillRect(0, 0, 512, 512);
-
-      const rows = 4;
-      const cols = 2;
-      const rowH = 512 / rows;
-      const colW = 512 / cols;
-      const stoneTones = ['#f7efe0', '#f3e9d6', '#f5ecdb', '#efe3cc', '#f8f1e3', '#f2e7d3'];
-      const gap = 4;
-
-      for (let r = 0; r < rows; r++) {
-        const offsetX = (r % 2) * (colW * 0.5);
-        for (let c = -1; c <= cols; c++) {
-          const bx = c * colW + offsetX + gap * 0.5;
-          const by = r * rowH + gap * 0.5;
-          const bw = colW - gap;
-          const bh = rowH - gap;
-          const tone = stoneTones[(r * 3 + (c + 2)) % stoneTones.length];
-          ctx.fillStyle = tone;
-          ctx.beginPath();
-          ctx.roundRect(bx, by, bw, bh, 7);
-          ctx.fill();
-
-          // Subtle top warm highlight on each sandstone ashlar block
-          ctx.fillStyle = 'rgba(255, 253, 248, 0.35)';
-          ctx.fillRect(bx + 6, by + 3, bw - 12, 5);
-        }
-      }
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(repeatX, repeatY);
-    tex.anisotropy = 8;
-    return tex;
-  };
-
-  // Rounded-corner floor geometry helpers (zero harsh boxy corners!)
-  const makeRoundedRectShape = (w: number, d: number, radius: number): THREE.Shape => {
-    const hw = w * 0.5;
-    const hd = d * 0.5;
-    const r = Math.min(radius, hw * 0.9, hd * 0.9);
-    const s = new THREE.Shape();
-    s.moveTo(-hw + r, -hd);
-    s.lineTo(hw - r, -hd);
-    s.quadraticCurveTo(hw, -hd, hw, -hd + r);
-    s.lineTo(hw, hd - r);
-    s.quadraticCurveTo(hw, hd, hw - r, hd);
-    s.lineTo(-hw + r, hd);
-    s.quadraticCurveTo(-hw, hd, -hw, hd - r);
-    s.lineTo(-hw, -hd + r);
-    s.quadraticCurveTo(-hw, -hd, -hw + r, -hd);
-    return s;
-  };
-
-  const createRoundedZoneFloorMat = (
-    w: number,
-    d: number,
-    radius: number,
-    mat: THREE.Material,
-  ): THREE.Mesh => {
-    const geo = new THREE.ShapeGeometry(makeRoundedRectShape(w, d, radius), 8);
-    geo.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.receiveShadow = true;
-    return mesh;
-  };
-
-  const createRoundedOutlineBand = (
-    w: number,
-    d: number,
-    radius: number,
-    thickness: number,
-    mat: THREE.Material,
-  ): THREE.Mesh => {
-    const outer = makeRoundedRectShape(w, d, radius);
-    const iw = Math.max(0.1, w - thickness * 2);
-    const id = Math.max(0.1, d - thickness * 2);
-    const ir = Math.max(0.04, radius - thickness);
-    const hole = makeRoundedRectShape(iw, id, ir);
-    outer.holes.push(hole);
-    const geo = new THREE.ShapeGeometry(outer, 8);
-    geo.rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.receiveShadow = true;
-    return mesh;
-  };
-
   const sandstoneSubfloorMat = new THREE.MeshStandardMaterial({
-    color: 0xcfbb9c,
-    roughness: 0.93,
+    color: 0xe7dfd2,
+    roughness: 0.94,
     metalness: 0.0,
   });
   const hallSubfloorMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(19.9, 0.1, 20.7),
+    new THREE.BoxGeometry(h1.width + 0.4, 0.1, h1.depth + 0.4),
     sandstoneSubfloorMat,
   );
-  hallSubfloorMesh.position.set(-1.175, -0.05, -2.775);
+  hallSubfloorMesh.position.set(h1.centerX, -0.05, h1.centerZ);
   hallSubfloorMesh.receiveShadow = true;
   tier1Group.add(hallSubfloorMesh);
 
-  // Smooth matte warm beige shop floor (eye-comfortable, roughness 0.93, zero metalness)
-  const cartoonTileFloorMat = new THREE.MeshStandardMaterial({
+  // Back Half: Light creamy-ivory tiled Work & Production Zone (#F3EFE9 with soft dots)
+  const workDepth = fz.workMaxZ - fz.workMinZ;
+  const workCenterZ = (fz.workMinZ + fz.workMaxZ) * 0.5;
+  const workFloorMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: createCartoonTileFloorTexture(6.0, 6.38),
-    roughness: 0.93,
+    map: createWorkZoneTileTexture(h1.width / 3.2, workDepth / 3.2),
+    roughness: 0.94,
     metalness: 0.0,
   });
-  const mainShopTileFloor = new THREE.Mesh(
-    new THREE.PlaneGeometry(19.65, 20.45),
-    cartoonTileFloorMat,
-  );
-  mainShopTileFloor.rotation.x = -Math.PI / 2;
-  mainShopTileFloor.position.set(-1.175, 0.008, -2.775);
-  mainShopTileFloor.receiveShadow = true;
-  tier1Group.add(mainShopTileFloor);
+  const workZoneFloor = new THREE.Mesh(new THREE.PlaneGeometry(h1.width, workDepth), workFloorMat);
+  workZoneFloor.rotation.x = -Math.PI / 2;
+  workZoneFloor.position.set(h1.centerX, 0.008, workCenterZ);
+  workZoneFloor.receiveShadow = true;
+  tier1Group.add(workZoneFloor);
 
-  // Cohesive muted Premium Cartoon Tycoon zone materials (no harsh solid white!)
+  // Front Half: Clean warm matte sandy/apricot-cream Customer Hall & Entrance (#F1D6B5)
+  const custDepth = fz.customerMaxZ - fz.customerMinZ;
+  const custCenterZ = (fz.customerMinZ + fz.customerMaxZ) * 0.5;
+  const customerFloorMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: createCustomerSandFloorTexture(h1.width / 4.0, custDepth / 4.0),
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+  const customerZoneFloor = new THREE.Mesh(
+    new THREE.PlaneGeometry(h1.width, custDepth),
+    customerFloorMat,
+  );
+  customerZoneFloor.rotation.x = -Math.PI / 2;
+  customerZoneFloor.position.set(h1.centerX, 0.008, custCenterZ);
+  customerZoneFloor.receiveShadow = true;
+  tier1Group.add(customerZoneFloor);
+
+  // Crisp subtle matte-gold floor seam strip right along Z = dividerZ separating Work & Customer zones
+  const wallIvoryMat = new THREE.MeshStandardMaterial({
+    color: fz.colors.wallIvory,
+    roughness: 0.84,
+    metalness: 0.0,
+  });
+  const wallBaseTrimMat = new THREE.MeshStandardMaterial({
+    color: fz.colors.wallBaseTrim,
+    roughness: 0.82,
+    metalness: 0.0,
+  });
+  const wallTopOakTrimMat = new THREE.MeshStandardMaterial({
+    color: fz.colors.wallTopTrimOak,
+    roughness: 0.58,
+    metalness: 0.06,
+  });
+  const wallTopGoldTrimMat = new THREE.MeshStandardMaterial({
+    color: fz.colors.wallTopTrimGold,
+    roughness: 0.36,
+    metalness: 0.56,
+  });
   const royalNavyMat = new THREE.MeshStandardMaterial({
     color: 0x2c4566,
     roughness: 0.68,
     metalness: 0.05,
   });
-  const mutedCrimsonZoneMat = new THREE.MeshStandardMaterial({
-    color: 0xa24046,
+  const thinBronzeTrimMat = wallTopGoldTrimMat;
+  const sandstonePlinthMat = wallBaseTrimMat;
+
+  const zoneSeamMat = new THREE.MeshStandardMaterial({
+    color: 0xc8bfb2,
     roughness: 0.72,
-    metalness: 0.03,
+    metalness: 0.08,
   });
-  const emeraldZoneMat = new THREE.MeshStandardMaterial({
-    color: 0x2e6f56,
-    roughness: 0.68,
-    metalness: 0.04,
-  });
-  const warmSlateZoneMat = new THREE.MeshStandardMaterial({
-    color: 0x586675,
-    roughness: 0.7,
-    metalness: 0.1,
-  });
-  const warmSandstoneZoneMat = new THREE.MeshStandardMaterial({
-    color: 0xe7d8be,
-    roughness: 0.72,
-    metalness: 0.02,
-  });
-  const thinBronzeTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xc9a054,
-    roughness: 0.36,
-    metalness: 0.62,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-  });
-  const softInteractionGlowMat = new THREE.MeshBasicMaterial({
-    color: 0x5eead4,
-    transparent: true,
-    opacity: 0.42,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-  const warmGoldGlowMat = new THREE.MeshBasicMaterial({
-    color: 0xfbd36d,
-    transparent: true,
-    opacity: 0.44,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-
-  // Warm ivory/sandstone wall materials + light warm oak secondary wood trim
-  const ivoryWallCoreMat = new THREE.MeshStandardMaterial({
-    color: 0xf4ead8,
-    roughness: 0.76,
-    metalness: 0.02,
-  });
-  const ivoryStonePillarMat = new THREE.MeshStandardMaterial({
-    color: 0xf7efe1,
-    roughness: 0.7,
-    metalness: 0.03,
-  });
-  const sandstonePlinthMat = new THREE.MeshStandardMaterial({
-    color: 0xe6d7bc,
-    roughness: 0.74,
-    metalness: 0.02,
-  });
-  const lightOakTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xbc8850,
-    roughness: 0.64,
-    metalness: 0.04,
-  });
-
-  const makeWallMasonryMat = (repX: number, repY: number) =>
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: createCartoonWallMasonryTexture(repX, repY),
-      roughness: 0.78,
-      metalness: 0.02,
-    });
-  const wallMasonryLongMat = makeWallMasonryMat(6.0, 1.45);
-  const wallMasonryShortMat = makeWallMasonryMat(3.0, 1.25);
-  const wallMasonryLowMat = makeWallMasonryMat(3.0, 0.42);
-
-  // 2. Sleek Rounded-Corner Functional Zone Mats (Expanded Hall 1 + Clear Production vs Showroom Separation)
-  // 2A. Unified Back Production Line Floor Zone (Local Z in [-12.70, -6.55] => World Z in [-15.24, -7.86])
-  const prodLineFloorMat = new THREE.MeshStandardMaterial({
-    color: 0xc5b293,
-    roughness: 0.93,
-    metalness: 0.0,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-  });
-  const hall1ProdStrip = new THREE.Mesh(new THREE.PlaneGeometry(19.25, 6.12), prodLineFloorMat);
-  hall1ProdStrip.rotation.x = -Math.PI / 2;
-  hall1ProdStrip.position.set(-1.175, 0.015, -9.62);
-  hall1ProdStrip.receiveShadow = true;
-  tier1Group.add(hall1ProdStrip);
-
-  // Crisp subtle bronze architectural divider line separating Back Production Zone from Front Showroom Aisle
-  const hall1ProdDivider = new THREE.Mesh(
-    new THREE.BoxGeometry(19.25, 0.014, 0.11),
-    thinBronzeTrimMat,
+  const zoneSeamStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(h1.width, 0.01, 0.08),
+    zoneSeamMat,
   );
-  hall1ProdDivider.position.set(-1.175, 0.02, -6.56);
-  hall1ProdDivider.receiveShadow = true;
-  tier1Group.add(hall1ProdDivider);
+  zoneSeamStrip.position.set(h1.centerX, 0.012, fz.dividerZ);
+  zoneSeamStrip.receiveShadow = true;
+  tier1Group.add(zoneSeamStrip);
 
-  // Subtle manufacturing pad accent beneath Wooden Sword Factory (#1 at local x = -6.85)
-  const mfgZoneCenter = { x: -6.85, z: -9.62, w: 4.1, d: 5.25 };
-  const mfgBase = createRoundedZoneFloorMat(mfgZoneCenter.w, mfgZoneCenter.d, 0.42, warmSlateZoneMat);
-  mfgBase.position.set(mfgZoneCenter.x, 0.019, mfgZoneCenter.z);
-  tier1Group.add(mfgBase);
+  // =========================================================================
+  // CRISP IVORY WALLS + BOLD OAK/GOLD WALL TOP TRIM + SOFT CONTACT SHADOW AO
+  // =========================================================================
+  const addCleanWallSegment = (
+    parent: THREE.Group,
+    cx: number,
+    cz: number,
+    sx: number,
+    height: number,
+    sz: number,
+    addTopTrim = true,
+  ) => {
+    const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(sx, height, sz), wallIvoryMat);
+    wallMesh.position.set(cx, height * 0.5, cz);
+    wallMesh.castShadow = true;
+    wallMesh.receiveShadow = true;
+    parent.add(wallMesh);
 
-  const mfgRim = createRoundedOutlineBand(
-    mfgZoneCenter.w + 0.08,
-    mfgZoneCenter.d + 0.08,
-    0.45,
-    0.06,
-    thinBronzeTrimMat,
-  );
-  mfgRim.position.set(mfgZoneCenter.x, 0.024, mfgZoneCenter.z);
-  tier1Group.add(mfgRim);
-
-  // Soft glowing standing pad outline right at the Factory Weapon Collection Platform pickup spot
-  const factoryStandGlow = createRoundedOutlineBand(2.05, 1.05, 0.24, 0.075, softInteractionGlowMat);
-  factoryStandGlow.position.set(-6.85, 0.029, -6.92);
-  tier1Group.add(factoryStandGlow);
-
-  // 2B. Weapon Display & Browsing Zone (Front-Left around Sword Display Rack)
-  const dispZone = { x: -6.85, z: 2.25, w: 3.65, d: 4.15 };
-  const dispNavyZone = createRoundedZoneFloorMat(dispZone.w, dispZone.d, 0.45, royalNavyMat);
-  dispNavyZone.position.set(dispZone.x, 0.018, dispZone.z);
-  tier1Group.add(dispNavyZone);
-
-  const dispBronzeRim = createRoundedOutlineBand(
-    dispZone.w + 0.08,
-    dispZone.d + 0.08,
-    0.48,
-    0.065,
-    thinBronzeTrimMat,
-  );
-  dispBronzeRim.position.set(dispZone.x, 0.024, dispZone.z);
-  tier1Group.add(dispBronzeRim);
-
-  // Sleek rounded muted crimson browsing carpet in front of the Sword Display Rack
-  const dispCarpet = createRoundedZoneFloorMat(1.5, 2.85, 0.3, mutedCrimsonZoneMat);
-  dispCarpet.position.set(-5.85, 0.026, 2.25);
-  tier1Group.add(dispCarpet);
-
-  const dispCarpetTrim = createRoundedOutlineBand(1.56, 2.91, 0.32, 0.05, thinBronzeTrimMat);
-  dispCarpetTrim.position.set(-5.85, 0.031, 2.25);
-  tier1Group.add(dispCarpetTrim);
-
-  // Subtle golden interaction outline where player/workers restock the Display Rack
-  const rackStandGlow = createRoundedOutlineBand(1.3, 2.5, 0.26, 0.06, warmGoldGlowMat);
-  rackStandGlow.position.set(-5.85, 0.035, 2.25);
-  tier1Group.add(rackStandGlow);
-
-  // 2C. Cashier & Selling Zone Floor Section (Front-Right)
-  const cashZone = { x: 4.35, z: 3.45, w: 5.5, d: 4.15 };
-  const cashEmeraldBase = createRoundedZoneFloorMat(cashZone.w, cashZone.d, 0.45, emeraldZoneMat);
-  cashEmeraldBase.position.set(cashZone.x, 0.018, cashZone.z);
-  tier1Group.add(cashEmeraldBase);
-
-  const cashBronzeRim = createRoundedOutlineBand(
-    cashZone.w + 0.08,
-    cashZone.d + 0.08,
-    0.48,
-    0.065,
-    thinBronzeTrimMat,
-  );
-  cashBronzeRim.position.set(cashZone.x, 0.024, cashZone.z);
-  tier1Group.add(cashBronzeRim);
-
-  // Subtle rounded customer queue stepping markers cleanly inside the Checkout zone
-  [0, 1, 2].forEach((qIdx) => {
-    const qx = 3.79 - qIdx * 0.83;
-    const qTile = createRoundedZoneFloorMat(
-      0.58,
-      0.56,
-      0.15,
-      qIdx === 0 ? warmSandstoneZoneMat : royalNavyMat,
+    // Subtle recessed floor baseboard
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(sx + 0.04, 0.14, sz + 0.04),
+      wallBaseTrimMat,
     );
-    qTile.position.set(qx, 0.027, 3.33);
-    tier1Group.add(qTile);
+    base.position.set(cx, 0.07, cz);
+    base.receiveShadow = true;
+    parent.add(base);
 
-    const qRim = createRoundedOutlineBand(
-      0.62,
-      0.6,
-      0.17,
-      0.04,
-      qIdx === 0 ? warmGoldGlowMat : thinBronzeTrimMat,
-    );
-    qRim.position.set(qx, 0.032, 3.33);
-    tier1Group.add(qRim);
-  });
+    if (addTopTrim) {
+      // Bold, crisp Wall Top Trim (signature clean reference readability + warm medieval oak & antique gold!)
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(sx + 0.08, 0.15, sz + 0.08),
+        wallTopOakTrimMat,
+      );
+      cap.position.set(cx, height + 0.075, cz);
+      cap.castShadow = true;
+      cap.receiveShadow = true;
+      parent.add(cap);
 
-  // Soft glowing cashier standing outline behind the counter
-  const cashierStandGlow = createRoundedOutlineBand(0.95, 1.45, 0.24, 0.06, softInteractionGlowMat);
-  cashierStandGlow.position.set(6.2, 0.029, 3.25);
-  tier1Group.add(cashierStandGlow);
+      const goldLip = new THREE.Mesh(
+        new THREE.BoxGeometry(sx + 0.1, 0.04, sz + 0.1),
+        wallTopGoldTrimMat,
+      );
+      goldLip.position.set(cx, height - 0.01, cz);
+      parent.add(goldLip);
+    }
+  };
 
-  // 2D. Entrance Promenade Rounded Welcome Runner
-  const t1Runner = createRoundedZoneFloorMat(1.88, 5.45, 0.34, mutedCrimsonZoneMat);
-  t1Runner.position.set(0, 0.022, 4.1);
-  tier1Group.add(t1Runner);
-
-  const t1RunnerNavyRim = createRoundedOutlineBand(2.04, 5.61, 0.38, 0.08, royalNavyMat);
-  t1RunnerNavyRim.position.set(0, 0.025, 4.1);
-  tier1Group.add(t1RunnerNavyRim);
-
-  const t1RunnerGoldLine = createRoundedOutlineBand(1.74, 5.3, 0.28, 0.045, thinBronzeTrimMat);
-  t1RunnerGoldLine.position.set(0, 0.029, 4.1);
-  tier1Group.add(t1RunnerGoldLine);
-
-  // Removable West Dividing Wall Group (opens smoothly when Hall 2 Royal Wing is built)
+  // Removable Left Dividing Wall Group (X = +4.0 — opens cleanly when Hall 2 expands LEFT)
   const hall2DividingWallGroup = new THREE.Group();
   hall2DividingWallGroup.name = 'hall2_dividing_wall';
   hall2DividingWallGroup.userData.dynamic = true;
   tier1Group.add(hall2DividingWallGroup);
 
-  // Soft, light floor-to-wall grounding strips (Expanded Hall 1: local Z in [-13.00, +7.45])
-  addContactAoStrip(hall2DividingWallGroup, -10.6, 0.014, -2.775, 20.5, 0.44, Math.PI / 2, 0.14);
-  addContactAoStrip(tier1Group, -1.175, 0.014, -12.62, 19.65, 0.44, 0, 0.14);
-  addContactAoStrip(tier1Group, 8.28, 0.014, -7.2, 11.5, 0.4, Math.PI / 2, 0.13);
-  addContactAoStrip(tier1Group, 8.28, 0.014, 4.05, 6.85, 0.36, Math.PI / 2, 0.12);
-  addContactAoStrip(tier1Group, -6.3, 0.014, 7.08, 9.4, 0.36, 0, 0.12);
-  addContactAoStrip(tier1Group, 5.1, 0.014, 7.08, 7.1, 0.36, 0, 0.12);
+  const hr = SHOP_LAYOUT.hrRoom;
 
-  // 3. Warm Ivory/Sandstone Masonry Walls (Expanded Hall 1: local X in [-11.0, +8.65], Z in [-13.00, +7.45])
-  const t1LeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.38, 3.55, 20.8), wallMasonryLongMat);
-  t1LeftWall.position.set(-11.0, 1.775, -2.775);
-  t1LeftWall.castShadow = true;
-  t1LeftWall.receiveShadow = true;
-  hall2DividingWallGroup.add(t1LeftWall);
+  // 1. Back Wall (North, Z = -10.2, spanning Starter Wing Hall 1: X in [+4.0, +19.0])
+  addCleanWallSegment(
+    tier1Group,
+    h1.centerX,
+    wl.backZ,
+    h1.width + wl.thickness * 2,
+    wl.backHeight,
+    wl.thickness,
+  );
+  addContactAoStrip(tier1Group, h1.centerX, 0.012, h1.minZ + 0.2, h1.width, 0.42, 0, 0.13);
 
-  const t1BackWall = new THREE.Mesh(new THREE.BoxGeometry(20.1, 3.55, 0.38), wallMasonryLongMat);
-  t1BackWall.position.set(-1.175, 1.775, -13.0);
-  t1BackWall.castShadow = true;
-  t1BackWall.receiveShadow = true;
-  tier1Group.add(t1BackWall);
+  // 2. Left Dividing Wall (West of Hall 1, X = +4.0 — full height back-side framing wall; hidden once hall_2_expansion opens!)
+  addCleanWallSegment(
+    hall2DividingWallGroup,
+    wl.dividingX,
+    h1.centerZ,
+    wl.thickness,
+    wl.sideHeight,
+    h1.depth + wl.thickness * 2,
+  );
+  addContactAoStrip(
+    hall2DividingWallGroup,
+    h1.minX + 0.2,
+    0.012,
+    h1.centerZ,
+    h1.depth,
+    0.42,
+    Math.PI / 2,
+    0.13,
+  );
 
-  const t1RightBack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 2.9, 11.65), wallMasonryShortMat);
-  t1RightBack.position.set(8.65, 1.45, -7.2);
-  t1RightBack.castShadow = true;
-  t1RightBack.receiveShadow = true;
-  tier1Group.add(t1RightBack);
+  // 3. Right Outer Wall (East of Hall 1, X = +19.2 — low cutaway parapet split cleanly around HR Room doorway!)
+  const eastNorthMinZ = wl.backZ - wl.thickness * 0.5;
+  const eastNorthMaxZ = hr.doorMinZ;
+  const eastNorthLen = Math.max(0.5, eastNorthMaxZ - eastNorthMinZ);
+  addCleanWallSegment(
+    tier1Group,
+    wl.rightX,
+    (eastNorthMinZ + eastNorthMaxZ) * 0.5,
+    wl.thickness,
+    wl.frontParapetHeight,
+    eastNorthLen,
+  );
 
-  const t1RightFront = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.92, 6.9), wallMasonryLowMat);
-  t1RightFront.position.set(8.65, 0.46, 4.05);
-  t1RightFront.castShadow = true;
-  t1RightFront.receiveShadow = true;
-  tier1Group.add(t1RightFront);
+  const eastSouthMinZ = hr.doorMaxZ;
+  const eastSouthMaxZ = wl.frontZ + wl.thickness * 0.5;
+  const eastSouthLen = Math.max(0.5, eastSouthMaxZ - eastSouthMinZ);
+  addCleanWallSegment(
+    tier1Group,
+    wl.rightX,
+    (eastSouthMinZ + eastSouthMaxZ) * 0.5,
+    wl.thickness,
+    wl.frontParapetHeight,
+    eastSouthLen,
+  );
+  addContactAoStrip(
+    tier1Group,
+    h1.maxX - 0.2,
+    0.012,
+    h1.centerZ,
+    h1.depth,
+    0.42,
+    Math.PI / 2,
+    0.12,
+  );
 
-  const t1FrontLeft = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.92, 0.34), wallMasonryLowMat);
-  t1FrontLeft.position.set(-6.3, 0.46, 7.45);
-  t1FrontLeft.castShadow = true;
-  t1FrontLeft.receiveShadow = true;
-  tier1Group.add(t1FrontLeft);
+  // 4. Front Cutaway Parapet Wall (South, Z = +8.2) split cleanly around Compact Main Entrance Door (X in [4.85, 7.05])
+  // Sits directly beside the golden divider line (X = 4.0) with a clear 0.85m margin completely inside Starter Wing Hall 1.
+  const flMinX = wl.dividingX - wl.thickness * 0.5;
+  const flMaxX = ent.openingMinX;
+  const flLen = flMaxX - flMinX;
+  addCleanWallSegment(
+    tier1Group,
+    (flMinX + flMaxX) * 0.5,
+    wl.frontZ,
+    flLen,
+    wl.frontParapetHeight,
+    wl.thickness,
+  );
 
-  const t1FrontRight = new THREE.Mesh(new THREE.BoxGeometry(7.2, 0.92, 0.34), wallMasonryLowMat);
-  t1FrontRight.position.set(5.1, 0.46, 7.45);
-  t1FrontRight.castShadow = true;
-  t1FrontRight.receiveShadow = true;
-  tier1Group.add(t1FrontRight);
+  const frMinX = ent.openingMaxX;
+  const frMaxX = wl.rightX + wl.thickness * 0.5;
+  const frLen = frMaxX - frMinX;
+  addCleanWallSegment(
+    tier1Group,
+    (frMinX + frMaxX) * 0.5,
+    wl.frontZ,
+    frLen,
+    wl.frontParapetHeight,
+    wl.thickness,
+  );
+  addContactAoStrip(
+    tier1Group,
+    (frMinX + h1.maxX) * 0.5,
+    0.012,
+    h1.maxZ - 0.18,
+    h1.maxX - frMinX,
+    0.34,
+    0,
+    0.11,
+  );
 
-  // Helper for architectural wall trim bars
-  const addWallTrimBar = (
-    x: number,
-    y: number,
-    z: number,
-    sx: number,
-    sy: number,
-    sz: number,
-    mat: THREE.Material,
-    parent: THREE.Group = tier1Group,
-  ) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), mat);
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    parent.add(m);
-  };
+  // Compact Medieval Entrance Gate Piers flanking the 2.2m doorway cleanly
+  for (const gx of [ent.openingMinX - 0.16, ent.openingMaxX + 0.16]) {
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.28, 0.48), wallIvoryMat);
+    pier.position.set(gx, 0.64, wl.frontZ);
+    pier.castShadow = true;
+    pier.receiveShadow = true;
+    tier1Group.add(pier);
 
-  // Molded Warm Sandstone Skirting Baseboards with Subtle Bronze Trim
-  addWallTrimBar(-10.75, 0.09, -2.775, 0.14, 0.18, 20.5, sandstonePlinthMat, hall2DividingWallGroup);
-  addWallTrimBar(-10.67, 0.17, -2.775, 0.04, 0.035, 20.5, thinBronzeTrimMat, hall2DividingWallGroup);
-  addWallTrimBar(-1.175, 0.09, -12.76, 19.65, 0.18, 0.14, sandstonePlinthMat);
-  addWallTrimBar(-1.175, 0.17, -12.68, 19.65, 0.035, 0.04, thinBronzeTrimMat);
-  addWallTrimBar(8.44, 0.09, -7.2, 0.14, 0.18, 11.5, sandstonePlinthMat);
-  addWallTrimBar(8.44, 0.09, 4.05, 0.14, 0.18, 6.82, sandstonePlinthMat);
-  addWallTrimBar(-6.3, 0.09, 7.24, 9.45, 0.18, 0.14, sandstonePlinthMat);
-  addWallTrimBar(5.1, 0.09, 7.24, 7.1, 0.18, 0.14, sandstonePlinthMat);
-
-  // Light Warm Oak Dado Rails with Thin Bronze Inlay Strips
-  addWallTrimBar(-10.75, 1.08, -2.775, 0.08, 0.1, 20.5, lightOakTrimMat, hall2DividingWallGroup);
-  addWallTrimBar(-10.7, 1.08, -2.775, 0.03, 0.035, 20.48, thinBronzeTrimMat, hall2DividingWallGroup);
-  addWallTrimBar(-1.175, 1.08, -12.76, 19.65, 0.1, 0.08, lightOakTrimMat);
-  addWallTrimBar(-1.175, 1.08, -12.71, 19.63, 0.035, 0.03, thinBronzeTrimMat);
-  addWallTrimBar(8.44, 1.08, -7.2, 0.08, 0.1, 11.5, lightOakTrimMat);
-
-  // Bright Ivory Top Cornice Moldings & Low Parapet Caps with Bronze Trim
-  addWallTrimBar(-1.175, 3.6, -12.96, 20.2, 0.22, 0.56, ivoryStonePillarMat);
-  addWallTrimBar(-1.175, 3.47, -12.74, 20.0, 0.06, 0.12, thinBronzeTrimMat);
-  addWallTrimBar(-10.94, 3.6, -2.775, 0.56, 0.22, 20.9, ivoryStonePillarMat, hall2DividingWallGroup);
-  addWallTrimBar(-10.72, 3.47, -2.775, 0.12, 0.06, 20.7, thinBronzeTrimMat, hall2DividingWallGroup);
-  addWallTrimBar(8.62, 2.94, -7.2, 0.48, 0.18, 11.78, ivoryStonePillarMat);
-  addWallTrimBar(8.44, 2.83, -7.2, 0.1, 0.05, 11.6, thinBronzeTrimMat);
-
-  // Low Front & Right Parapet Ivory Caps + Bronze Edges
-  addWallTrimBar(8.65, 0.98, 4.05, 0.54, 0.13, 7.02, ivoryStonePillarMat);
-  addWallTrimBar(8.42, 0.91, 4.05, 0.08, 0.04, 6.88, thinBronzeTrimMat);
-  addWallTrimBar(-6.3, 0.98, 7.45, 9.7, 0.13, 0.54, ivoryStonePillarMat);
-  addWallTrimBar(-6.3, 0.91, 7.22, 9.55, 0.04, 0.08, thinBronzeTrimMat);
-  addWallTrimBar(5.1, 0.98, 7.45, 7.32, 0.13, 0.54, ivoryStonePillarMat);
-  addWallTrimBar(5.1, 0.91, 7.22, 7.14, 0.04, 0.08, thinBronzeTrimMat);
-
-  // Clean Ivory Stone Pillars (Pilasters) with Sandstone Bases, Bronze Accents & Light Oak Corbels
-  const addDecorativeStoneColumn = (
-    x: number,
-    z: number,
-    height: number,
-    wallNormal: '+x' | '+z' | '-x',
-    hasArchCorbels: boolean,
-    parent: THREE.Group = tier1Group,
-  ) => {
-    const colGroup = new THREE.Group();
-    colGroup.position.set(x, 0, z);
-    parent.add(colGroup);
-
-    const baseFoot = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.22, 0.42), sandstonePlinthMat);
-    baseFoot.position.y = 0.11;
-    baseFoot.castShadow = true;
-    baseFoot.receiveShadow = true;
-    colGroup.add(baseFoot);
-
-    const baseBrassRing = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.05, 0.38), thinBronzeTrimMat);
-    baseBrassRing.position.y = 0.245;
-    colGroup.add(baseBrassRing);
-
-    const shaftH = height - 0.42;
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.3, shaftH, 0.3), ivoryStonePillarMat);
-    shaft.position.y = 0.27 + shaftH * 0.5;
-    shaft.castShadow = true;
-    shaft.receiveShadow = true;
-    colGroup.add(shaft);
-
-    const midBand = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.06, 0.34), thinBronzeTrimMat);
-    midBand.position.y = 1.08;
-    colGroup.add(midBand);
-
-    const capCollar = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.38), thinBronzeTrimMat);
-    capCollar.position.y = height - 0.14;
-    colGroup.add(capCollar);
-
-    const capTop = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.12, 0.44), sandstonePlinthMat);
-    capTop.position.y = height - 0.04;
-    capTop.castShadow = true;
-    colGroup.add(capTop);
-
-    // Light warm oak corbel brackets flanking the column top
-    if (hasArchCorbels) {
-      for (const dir of [-1, 1]) {
-        const brace = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.52, 0.11), lightOakTrimMat);
-        const braceY = height - 0.32;
-        if (wallNormal === '+z') {
-          brace.position.set(dir * 0.28, braceY, 0.04);
-          brace.rotation.z = -dir * (Math.PI / 4);
-        } else {
-          const inward = wallNormal === '+x' ? 0.04 : -0.04;
-          brace.position.set(inward, braceY, dir * 0.28);
-          brace.rotation.x = dir * (Math.PI / 4);
-        }
-        brace.castShadow = true;
-        colGroup.add(brace);
-      }
-    }
-  };
-
-  // Left wall decorative stone columns (expanded north to -12.6)
-  addDecorativeStoneColumn(-10.7, -12.6, 3.45, '+x', false);
-  addDecorativeStoneColumn(-10.7, -7.2, 3.45, '+x', true, hall2DividingWallGroup);
-  addDecorativeStoneColumn(-10.7, 3.0, 3.45, '+x', true, hall2DividingWallGroup);
-  addDecorativeStoneColumn(-10.7, 7.1, 3.45, '+x', false);
-
-  // Back wall decorative stone columns (pushed back to -12.7)
-  addDecorativeStoneColumn(-6.2, -12.7, 3.45, '+z', true);
-  addDecorativeStoneColumn(-1.1, -12.7, 3.45, '+z', true);
-  addDecorativeStoneColumn(4.0, -12.7, 3.45, '+z', true);
-  addDecorativeStoneColumn(8.35, -12.7, 3.45, '+z', false);
-
-  // Right-back wall stone columns (expanded north)
-  addDecorativeStoneColumn(8.38, -7.6, 2.82, '-x', true);
-  addDecorativeStoneColumn(8.38, -1.75, 2.82, '-x', false);
-
-  // Front-right & Front-left parapet corner stone piers with golden finials
-  [
-    [-10.85, 7.45],
-    [8.65, 7.45],
-  ].forEach(([px, pz]) => {
-    const cornerPier = new THREE.Mesh(new THREE.BoxGeometry(0.54, 1.12, 0.54), mats.carvedStone);
-    cornerPier.position.set(px, 0.56, pz);
-    cornerPier.castShadow = true;
-    cornerPier.receiveShadow = true;
-    tier1Group.add(cornerPier);
-
-    const pierCap = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.12, 0.64), mats.whiteMarble);
-    pierCap.position.set(px, 1.16, pz);
+    const pierCap = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.12, 0.54), wallTopOakTrimMat);
+    pierCap.position.set(gx, 1.32, wl.frontZ);
+    pierCap.castShadow = true;
     tier1Group.add(pierCap);
 
-    const pierOrb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8), mats.brass);
-    pierOrb.position.set(px, 1.32, pz);
-    tier1Group.add(pierOrb);
-  });
+    const pierFinial = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), wallTopGoldTrimMat);
+    pierFinial.position.set(gx, 1.48, wl.frontZ);
+    tier1Group.add(pierFinial);
+  }
 
-  // Royal Guild Heraldic Wall Banners (Royal Navy & Crimson with Gold Trim & Crossed Swords)
-  const addGuildWallBanner = (
-    bx: number,
-    by: number,
-    bz: number,
-    rotY: number,
-    isNavy: boolean,
-    parent: THREE.Group = tier1Group,
-  ) => {
+  // Subtle Fantasy Medieval Identity Accents on Hall 1 Back Wall (high up, crisp, never cluttered)
+  const addGuildWallBanner = (bx: number, by: number, bz: number, isNavy: boolean) => {
     const bGroup = new THREE.Group();
     bGroup.position.set(bx, by, bz);
-    bGroup.rotation.y = rotY;
-    parent.add(bGroup);
+    tier1Group.add(bGroup);
 
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.18, 8), mats.brass);
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.96, 8), wallTopGoldTrimMat);
     rod.rotation.z = Math.PI / 2;
-    rod.position.set(0, 0.58, 0.04);
+    rod.position.set(0, 0.48, 0.04);
     bGroup.add(rod);
 
-    const goldBorder = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.16, 0.025), mats.brass);
-    goldBorder.position.set(0, 0, 0.03);
-    bGroup.add(goldBorder);
+    const border = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.94, 0.022), wallTopGoldTrimMat);
+    border.position.set(0, 0, 0.03);
+    bGroup.add(border);
 
     const cloth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.82, 1.06, 0.032),
+      new THREE.BoxGeometry(0.64, 0.84, 0.028),
       isNavy ? royalNavyMat : mats.crimson,
     );
-    cloth.position.set(0, 0, 0.035);
-    cloth.castShadow = true;
+    cloth.position.set(0, 0, 0.034);
     bGroup.add(cloth);
-
-    const crestMedallion = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.18, 0.04, 12),
-      mats.brass,
-    );
-    crestMedallion.rotation.x = Math.PI / 2;
-    crestMedallion.position.set(0, 0.05, 0.045);
-    bGroup.add(crestMedallion);
   };
 
-  addGuildWallBanner(-3.65, 2.28, -12.74, 0, true);
-  addGuildWallBanner(6.35, 2.28, -12.74, 0, false);
-  addGuildWallBanner(-10.72, 2.28, -9.8, Math.PI / 2, false, hall2DividingWallGroup);
-  addGuildWallBanner(-10.72, 2.28, 5.05, Math.PI / 2, true, hall2DividingWallGroup);
-
-  // Ornate Round Royal Wall Shields (2nd distinct shield style) on Hall 1 walls
-  for (const [sx, sz, rotY] of [
-    [-8.5, -12.7, 0],
-    [1.45, -12.7, 0],
-    [8.36, -4.6, -Math.PI / 2],
-  ] as const) {
+  addGuildWallBanner(9.4, 2.22, wl.backZ + 0.22, true);
+  addGuildWallBanner(13.4, 2.22, wl.backZ + 0.22, false);
+  for (const sx of [5.6, 17.4]) {
     const wallShield = createWallDecorativeShieldMesh(mats);
-    wallShield.position.set(sx, 2.25, sz);
-    wallShield.rotation.y = rotY;
-    wallShield.scale.setScalar(0.98);
+    wallShield.position.set(sx, 2.18, wl.backZ + 0.24);
+    wallShield.scale.setScalar(0.84);
     tier1Group.add(wallShield);
   }
 
-  // Banded Oak Barrels neatly tucked into Hall 1 far corners (clear of navigation lanes)
-  const addCornerOakBarrel = (bx: number, bz: number, scale = 1) => {
-    const bGroup = new THREE.Group();
-    bGroup.position.set(bx, 0, bz);
-    bGroup.scale.setScalar(scale);
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.27, 0.82, 12), mats.wood);
-    body.position.y = 0.41;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    bGroup.add(body);
-    for (const ry of [0.16, 0.41, 0.65]) {
-      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.295, 0.018, 6, 14), mats.forgedIron);
-      hoop.rotation.x = Math.PI / 2;
-      hoop.position.y = ry;
-      bGroup.add(hoop);
-    }
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.275, 0.275, 0.04, 12), mats.darkWood);
-    lid.position.y = 0.81;
-    bGroup.add(lid);
-    tier1Group.add(bGroup);
-  };
-  addCornerOakBarrel(7.75, -12.05, 0.98);
-  addCornerOakBarrel(7.05, -12.18, 0.82);
-  addCornerOakBarrel(-9.95, -12.05, 0.95);
-
-  // Ornate Royal Treasure Chest overflowing with golden coins beside Cashier #1 / reward corner
-  const chestGroup = new THREE.Group();
-  chestGroup.position.set(7.45, 0.02, 5.95);
-  chestGroup.rotation.y = -Math.PI * 0.72;
-  const chestWoodMat = new THREE.MeshStandardMaterial({
-    color: 0x5c3419,
-    roughness: 0.54,
-    metalness: 0.08,
-  });
-  const chestGoldMat = new THREE.MeshStandardMaterial({
-    color: 0xffd23f,
-    emissive: 0x7c4d04,
-    emissiveIntensity: 0.28,
-    roughness: 0.2,
-    metalness: 0.9,
-  });
-  const chestBase = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.52, 0.68), chestWoodMat);
-  chestBase.position.y = 0.26;
-  chestBase.castShadow = true;
-  chestBase.receiveShadow = true;
-  chestGroup.add(chestBase);
-  for (const bx of [-0.36, 0.36]) {
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.54, 0.72), mats.brass);
-    band.position.set(bx, 0.26, 0);
-    chestGroup.add(band);
-  }
-  // Slightly propped open arched chest lid revealing gleaming gold coins inside
-  const chestLid = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.34, 0.34, 1.06, 12, 1, false, 0, Math.PI),
-    chestWoodMat,
-  );
-  chestLid.rotation.z = Math.PI / 2;
-  chestLid.rotation.x = -0.58;
-  chestLid.position.set(0, 0.58, -0.22);
-  chestLid.castShadow = true;
-  chestGroup.add(chestLid);
-  const chestLockPlate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.2, 0.06), chestGoldMat);
-  chestLockPlate.position.set(0, 0.42, 0.35);
-  chestGroup.add(chestLockPlate);
-  // Gleaming mound of gold coins + ruby inside the treasure chest
-  const goldMound = new THREE.Mesh(new THREE.SphereGeometry(0.42, 12, 8), chestGoldMat);
-  goldMound.scale.set(1.1, 0.45, 0.65);
-  goldMound.position.set(0, 0.54, 0.02);
-  chestGroup.add(goldMound);
-  const chestGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.085, 0), mats.ruby);
-  chestGem.position.set(0.14, 0.72, 0.06);
-  chestGroup.add(chestGem);
-  tier1Group.add(chestGroup);
-
-  // Two Large, Bright, Readable Medieval Arched Windows (Back Wall & Left Wall)
-  const addArchedMedievalWindow = (
-    wx: number,
-    wy: number,
-    wz: number,
-    rotY: number,
-    parent: THREE.Group = tier1Group,
-  ) => {
-    const wGroup = new THREE.Group();
-    wGroup.position.set(wx, wy, wz);
-    wGroup.rotation.y = rotY;
-    parent.add(wGroup);
-
-    // Carved Cream Marble Window Surround + Arch Crown
-    const outerFrame = new THREE.Mesh(new THREE.BoxGeometry(2.14, 1.56, 0.22), mats.whiteMarble);
-    outerFrame.castShadow = true;
-    outerFrame.receiveShadow = true;
-    wGroup.add(outerFrame);
-
-    const innerRecess = new THREE.Mesh(new THREE.BoxGeometry(1.84, 1.32, 0.15), royalNavyMat);
-    innerRecess.position.z = 0.04;
-    wGroup.add(innerRecess);
-
-    // Warm sunlit golden window glass
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0xfff3c4,
-      emissive: 0xffb84d,
-      emissiveIntensity: 0.92,
-      roughness: 0.25,
-    });
-    const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(1.74, 1.22), glassMat);
-    glassPane.position.z = 0.12;
-    wGroup.add(glassPane);
-
-    // Carved stone mullions & bronze transom dividing window into 6 bright panes
-    [-0.32, 0.32].forEach((mx) => {
-      const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.075, 1.28, 0.09), mats.carvedStone);
-      mullion.position.set(mx, 0, 0.11);
-      wGroup.add(mullion);
-    });
-    const transom = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.075, 0.1), mats.brass);
-    transom.position.set(0, 0.06, 0.115);
-    wGroup.add(transom);
-
-    // Top arched pediment + bronze keystone
-    const archHeader = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.2, 0.28), mats.carvedStone);
-    archHeader.position.set(0, 0.84, 0.02);
-    archHeader.castShadow = true;
-    wGroup.add(archHeader);
-
-    const keystone = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.32), mats.brass);
-    keystone.position.set(0, 0.86, 0.03);
-    wGroup.add(keystone);
-
-    // Projecting stone sill + twin bronze/stone corbels
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.13, 0.32), mats.whiteMarble);
-    sill.position.set(0, -0.82, 0.04);
-    sill.castShadow = true;
-    wGroup.add(sill);
-
-    [-0.76, 0.76].forEach((cx) => {
-      const corbel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.22), mats.brass);
-      corbel.position.set(cx, -0.96, 0.02);
-      wGroup.add(corbel);
-    });
+  const setArmyDriveThruOpen = (_open: boolean) => {
+    // Army Drive-Thru window now lives cleanly on Hall 2's Left Outer Wall (X = -11.2)
   };
 
-  // Large Back-Wall & Left-Wall Windows filling the shop with warm daylight
-  addArchedMedievalWindow(1.8, 2.22, -12.76, 0);
-  addArchedMedievalWindow(-10.74, 2.22, -1.1, Math.PI / 2, hall2DividingWallGroup);
-
-  // Grand Stone, Royal Navy & Bronze Entrance Portal (Z = 7.45)
-  [-1.62, 1.62].forEach((jx) => {
-    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.52, 2.92, 0.56), mats.whiteMarble);
-    pillar.position.set(jx, 1.46, 7.45);
-    pillar.castShadow = true;
-    pillar.receiveShadow = true;
-    tier1Group.add(pillar);
-
-    const pillarBase = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.24, 0.66), mats.carvedStone);
-    pillarBase.position.set(jx, 0.12, 7.45);
-    pillarBase.castShadow = true;
-    tier1Group.add(pillarBase);
-
-    const pillarBrassCollar = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.09, 0.62), mats.brass);
-    pillarBrassCollar.position.set(jx, 2.76, 7.45);
-    tier1Group.add(pillarBrassCollar);
-    addContactAoStrip(tier1Group, jx, 0.035, 7.45, 0.82, 0.82, 0, 0.38);
-  });
-
-  const t1Lintel = new THREE.Mesh(new THREE.BoxGeometry(3.96, 0.38, 0.62), mats.whiteMarble);
-  t1Lintel.position.set(0, 2.94, 7.45);
-  t1Lintel.castShadow = true;
-  tier1Group.add(t1Lintel);
-  const t1LintelCap = new THREE.Mesh(new THREE.BoxGeometry(4.12, 0.11, 0.68), mats.brass);
-  t1LintelCap.position.set(0, 3.16, 7.45);
-  tier1Group.add(t1LintelCap);
-
-  // Royal Navy & Gold Guild Signboard above the main entrance
-  const t1SignFrame = new THREE.Mesh(new THREE.BoxGeometry(2.74, 0.78, 0.14), mats.brass);
-  t1SignFrame.position.set(0, 3.56, 7.55);
-  t1SignFrame.castShadow = true;
-  tier1Group.add(t1SignFrame);
-
-  const t1Sign = new THREE.Mesh(new THREE.BoxGeometry(2.56, 0.62, 0.16), royalNavyMat);
-  t1Sign.position.set(0, 3.56, 7.56);
-  tier1Group.add(t1Sign);
-
-  const t1SignTopMold = new THREE.Mesh(new THREE.BoxGeometry(2.88, 0.12, 0.22), mats.whiteMarble);
-  t1SignTopMold.position.set(0, 3.98, 7.57);
-  tier1Group.add(t1SignTopMold);
-
-  [-0.42, 0.42].forEach((sx, idx) => {
-    const signSword = createWeaponMeshById('woodenSword', mats, 1);
-    signSword.scale.setScalar(0.84);
-    signSword.position.set(sx * 0.32, 3.28, 7.7);
-    signSword.rotation.z = idx === 0 ? -0.64 : 0.64;
-    tier1Group.add(signSword);
-  });
-
-  // =========================================================================
-  // PART 11: PREMIUM CARTOON MEDIEVAL CHECKOUT COUNTER (Cream Stone, Royal Navy, Bronze & Warm Oak)
-  // =========================================================================
+  // Legacy t1Counter retained as hidden placeholder so ShopWorldRefs stays compatible
+  // (Replaced cleanly by Unified Counter #1 in unifiedCounterModels.ts!)
   const t1Counter = new THREE.Group();
-  t1Counter.position.set(6.05, 0, 4.0);
-  addContactAoBox(t1Counter, 0, 0.038, 0, 1.66, 3.06, 0, 0.45);
-
-  // Stepped carved stone & bronze base plinth
-  const t1CounterPlinth = new THREE.Mesh(
-    new THREE.BoxGeometry(1.16, 0.14, 2.66),
-    mats.carvedStone,
-  );
-  t1CounterPlinth.position.y = 0.07;
-  t1CounterPlinth.castShadow = true;
-  t1CounterPlinth.receiveShadow = true;
-  t1Counter.add(t1CounterPlinth);
-
-  const t1CounterBrassSkirt = new THREE.Mesh(
-    new THREE.BoxGeometry(1.12, 0.045, 2.62),
-    mats.brass,
-  );
-  t1CounterBrassSkirt.position.y = 0.155;
-  t1Counter.add(t1CounterBrassSkirt);
-
-  // Main cream sandstone counter body
-  const t1CounterBody = new THREE.Mesh(
-    new THREE.BoxGeometry(1.04, 0.78, 2.52),
-    mats.whiteMarble,
-  );
-  t1CounterBody.position.y = 0.56;
-  t1CounterBody.castShadow = true;
-  t1CounterBody.receiveShadow = true;
-  t1Counter.add(t1CounterBody);
-
-  // Royal Navy front & side decorative inset panels framed in polished bronze
-  const frontGoldFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(0.05, 0.62, 2.08),
-    mats.brass,
-  );
-  frontGoldFrame.position.set(-0.515, 0.56, 0);
-  t1Counter.add(frontGoldFrame);
-
-  const frontNavyPanel = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, 0.52, 1.96),
-    royalNavyMat,
-  );
-  frontNavyPanel.position.set(-0.52, 0.56, 0);
-  t1Counter.add(frontNavyPanel);
-
-  // Gold coin emblem on front of Checkout Counter so selling area is unmistakable
-  const frontCoinDisc = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.2, 0.2, 0.04, 14),
-    mats.brass,
-  );
-  frontCoinDisc.rotation.z = Math.PI / 2;
-  frontCoinDisc.position.set(-0.545, 0.56, 0);
-  t1Counter.add(frontCoinDisc);
-
-  // 4 Corner Bronze- & Oak-Capped Pilasters
-  [-0.49, 0.49].forEach((px) => {
-    [-1.22, 1.22].forEach((pz) => {
-      const cPost = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.84, 0.14), mats.darkWood);
-      cPost.position.set(px, 0.56, pz);
-      cPost.castShadow = true;
-      t1Counter.add(cPost);
-
-      const postRing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.16), mats.brass);
-      postRing.position.set(px, 0.92, pz);
-      t1Counter.add(postRing);
-    });
-  });
-
-  // Warm Natural Oak & Bronze-Rimmed Overhanging Countertop Slab
-  const t1CounterApron = new THREE.Mesh(
-    new THREE.BoxGeometry(1.16, 0.055, 2.66),
-    mats.brass,
-  );
-  t1CounterApron.position.y = 0.96;
-  t1Counter.add(t1CounterApron);
-
-  const t1CounterTop = new THREE.Mesh(
-    createBeveledBoxGeometry(1.24, 0.095, 2.74, 0.018),
-    mats.darkWood,
-  );
-  t1CounterTop.position.y = 1.01;
-  t1CounterTop.castShadow = true;
-  t1CounterTop.receiveShadow = true;
-  t1Counter.add(t1CounterTop);
-
-  // Dedicated Emerald & Gold Weapon Handover / Payment Mat on customer side of counter
-  const handoverMatFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(0.56, 0.016, 0.88),
-    mats.brass,
-  );
-  handoverMatFrame.position.set(-0.22, 1.062, -0.05);
-  t1Counter.add(handoverMatFrame);
-
-  const handoverMatFelt = new THREE.Mesh(
-    new THREE.BoxGeometry(0.48, 0.02, 0.8),
-    emeraldZoneMat,
-  );
-  handoverMatFelt.position.set(-0.22, 1.065, -0.05);
-  t1Counter.add(handoverMatFelt);
-
-  // Merchant Ledger & Glowing Brass Cashier Lamp
-  const t1LedgerCover = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.045, 0.46), mats.crimson);
-  t1LedgerCover.position.set(-0.14, 1.075, -0.82);
-  t1LedgerCover.rotation.y = 0.16;
-  t1Counter.add(t1LedgerCover);
-
-  const t1Ledger = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.055, 0.42), mats.plaster);
-  t1Ledger.position.set(-0.13, 1.085, -0.82);
-  t1Ledger.rotation.y = 0.16;
-  t1Counter.add(t1Ledger);
-
-  const t1LampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.09, 10), mats.brass);
-  t1LampBase.position.set(-0.24, 1.09, -1.16);
-  t1Counter.add(t1LampBase);
-  const t1LampGlow = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.08, 0.09, 0.18, 10),
-    new THREE.MeshStandardMaterial({
-      color: 0xffe8a3,
-      emissive: 0xffb338,
-      emissiveIntensity: 1.65,
-    }),
-  );
-  t1LampGlow.position.set(-0.24, 1.21, -1.16);
-  t1Counter.add(t1LampGlow);
-  const t1LampDome = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.1, 10), mats.brass);
-  t1LampDome.position.set(-0.24, 1.33, -1.16);
-  t1Counter.add(t1LampDome);
-
-  const t1Stool = createWoodenStool(mats);
-  t1Stool.position.set(0.92, 0, 0.95);
-  t1Counter.add(t1Stool);
+  t1Counter.visible = false;
   root.add(t1Counter);
 
   // =========================================================================
@@ -2787,29 +2145,30 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   // SHARED CASH REGISTER TIERS (mount height tracks both Tier 1 & Tier 2 counters)
   // =========================================================================
   const { registerGroup, registerTiers } = createCashRegisterTiers(mats);
-  registerGroup.position.set(4.81, 1.12, 4.22);
+  registerGroup.position.set(SHOP_LAYOUT.counters[1].cashierX, 1.12, SHOP_LAYOUT.counters[1].cashierZ);
+  registerGroup.visible = false;
   root.add(registerGroup);
 
   const checkoutHitbox = new THREE.Mesh(
-    new THREE.BoxGeometry(1.55, 1.8, 3.05),
+    new THREE.BoxGeometry(2.4, 1.8, 1.6),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  checkoutHitbox.position.set(4.85, 0.9, 4.0);
+  checkoutHitbox.position.set(SHOP_LAYOUT.counters[1].cashierX, 0.9, SHOP_LAYOUT.counters[1].cashierZ);
   checkoutHitbox.userData = { interactType: 'checkout' };
   root.add(checkoutHitbox);
   interactables.push(checkoutHitbox);
 
   // =========================================================================
-  // ANIMATED DOUBLE ENTRANCE DOORS (Z = 8.94 in 20% expanded store)
+  // ANIMATED DOUBLE ENTRANCE DOORS (Aligned with SHOP_LAYOUT.entrance)
   // =========================================================================
   const doorLeftPivot = new THREE.Group();
-  doorLeftPivot.position.set(-1.42 * 1.2, 0, 7.45 * 1.2);
-  doorLeftPivot.scale.set(1.2, 1, 1);
+  doorLeftPivot.position.set(ent.openingMinX, 0, wl.frontZ);
+  doorLeftPivot.scale.set(ent.openingWidth / 2.8, 0.48, 1);
   root.add(doorLeftPivot);
 
   const doorRightPivot = new THREE.Group();
-  doorRightPivot.position.set(1.42 * 1.2, 0, 7.45 * 1.2);
-  doorRightPivot.scale.set(1.2, 1, 1);
+  doorRightPivot.position.set(ent.openingMaxX, 0, wl.frontZ);
+  doorRightPivot.scale.set(ent.openingWidth / 2.8, 0.48, 1);
   root.add(doorRightPivot);
 
   const buildDoorWingVisual = (side: -1 | 1, style: 'wood' | 'stone'): THREE.Group => {
@@ -2935,153 +2294,165 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   doorRightPivot.add(doorRightStone);
 
   // =========================================================================
-  // OFFICE ANNEX & LOCKED DOORWAY (aligned with widened right wall at X = 10.38)
+  // RESTORED HR ROOM ANNEX (Cleanly integrated on East wall of Hall 1)
+  // Matches the crisp ivory walls, oak/gold top trim, and tiled floor seamlessly
   // =========================================================================
   const officeAnnexGroup = new THREE.Group();
-  officeAnnexGroup.position.set(2.73, 0, 0);
+  officeAnnexGroup.name = 'hr_room_annex';
+  officeAnnexGroup.position.set(0, 0, 0);
+  officeAnnexGroup.visible = true;
   root.add(officeAnnexGroup);
 
-  const officeJambN = new THREE.Mesh(new THREE.BoxGeometry(0.46, 2.65, 0.32), mats.whiteMarble);
-  officeJambN.position.set(7.65, 1.32, -1.45);
+  const hrDoorW = hr.doorMaxZ - hr.doorMinZ;
+  const officeJambN = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.94, 0.22), wallTopOakTrimMat);
+  officeJambN.position.set(hr.doorWallX, 0.47, hr.doorMinZ - 0.08);
+  officeJambN.castShadow = true;
   officeAnnexGroup.add(officeJambN);
-  const officeJambS = new THREE.Mesh(new THREE.BoxGeometry(0.46, 2.65, 0.32), mats.whiteMarble);
-  officeJambS.position.set(7.65, 1.32, 0.65);
+  const officeJambNCap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.26), wallTopGoldTrimMat);
+  officeJambNCap.position.set(hr.doorWallX, 0.96, hr.doorMinZ - 0.08);
+  officeAnnexGroup.add(officeJambNCap);
+  const officeJambS = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.94, 0.22), wallTopOakTrimMat);
+  officeJambS.position.set(hr.doorWallX, 0.47, hr.doorMaxZ + 0.08);
+  officeJambS.castShadow = true;
   officeAnnexGroup.add(officeJambS);
-  const officeLintel = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.32, 2.46), mats.brass);
-  officeLintel.position.set(7.65, 2.66, -0.4);
-  officeAnnexGroup.add(officeLintel);
+  const officeJambSCap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.26), wallTopGoldTrimMat);
+  officeJambSCap.position.set(hr.doorWallX, 0.96, hr.doorMaxZ + 0.08);
+  officeAnnexGroup.add(officeJambSCap);
 
   const officeDoorBarrier = new THREE.Group();
-  officeDoorBarrier.position.set(7.65, 0, -0.4);
-  const gatePanel = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.2, 1.88), mats.darkWood);
-  gatePanel.position.y = 0.42;
+  officeDoorBarrier.position.set(hr.doorWallX, 0, hr.doorCenterZ);
+  const gatePanel = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, hrDoorW - 0.14), wallTopOakTrimMat);
+  gatePanel.position.y = 0.22;
   officeDoorBarrier.add(gatePanel);
-  const gateRailTop = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 1.88), mats.brass);
-  gateRailTop.position.y = 1.65;
+  const gateRailTop = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.1, hrDoorW - 0.14), wallTopGoldTrimMat);
+  gateRailTop.position.y = 0.84;
   officeDoorBarrier.add(gateRailTop);
   for (let b = -3; b <= 3; b++) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.05, 0.08), mats.iron);
-    bar.position.set(0, 1.04, b * 0.26);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 0.07), mats.iron);
+    bar.position.set(0, 0.43, b * 0.27);
     bar.castShadow = true;
     officeDoorBarrier.add(bar);
-    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.22, 4), mats.brass);
-    spike.rotation.y = Math.PI / 4;
-    spike.position.set(0, 2.18, b * 0.26);
-    officeDoorBarrier.add(spike);
   }
-  const lockPlate = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.3), mats.brass);
-  lockPlate.position.set(0, 1.15, 0);
+  const lockPlate = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.24, 0.24), wallTopGoldTrimMat);
+  lockPlate.position.set(0, 0.52, 0);
   officeDoorBarrier.add(lockPlate);
   officeAnnexGroup.add(officeDoorBarrier);
 
   const officeDoorHitbox = new THREE.Mesh(
-    new THREE.BoxGeometry(1.0, 2.4, 2.1),
+    new THREE.BoxGeometry(1.1, 2.0, hrDoorW + 0.1),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  officeDoorHitbox.position.set(7.45, 1.2, -0.4);
+  officeDoorHitbox.position.set(hr.doorWallX - 0.25, 1.0, hr.doorCenterZ);
   officeDoorHitbox.userData = { interactType: 'office_door' };
   officeAnnexGroup.add(officeDoorHitbox);
   interactables.push(officeDoorHitbox);
 
-  // HR Room Expansion Annex Floor: Matching Clean Warm-Cream Stylized Tile Floor & Sleek Rounded Rug
-  const officeFloor = new THREE.Mesh(new THREE.BoxGeometry(3.85, 0.1, 9.0), sandstoneSubfloorMat);
-  officeFloor.position.set(9.55, -0.045, -1.85);
-  officeFloor.receiveShadow = true;
-  officeAnnexGroup.add(officeFloor);
+  // HR Room Tiled Floor matching Hall 1 Work Zone cleanly
+  const officeFloorSub = new THREE.Mesh(
+    new THREE.BoxGeometry(hr.width, 0.08, hr.depth),
+    sandstoneSubfloorMat,
+  );
+  officeFloorSub.position.set(hr.centerX, -0.04, hr.centerZ);
+  officeFloorSub.receiveShadow = true;
+  officeAnnexGroup.add(officeFloorSub);
 
   const officeTileFloorMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: createCartoonTileFloorTexture(1.3, 3.0),
-    roughness: 0.93,
+    map: createWorkZoneTileTexture(hr.width / 3.8, hr.depth / 3.8),
+    roughness: 0.94,
     metalness: 0.0,
   });
-  const officeTileFloor = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 8.7), officeTileFloorMat);
+  const officeTileFloor = new THREE.Mesh(new THREE.PlaneGeometry(hr.width, hr.depth), officeTileFloorMat);
   officeTileFloor.rotation.x = -Math.PI / 2;
-  officeTileFloor.position.set(9.52, 0.009, -1.85);
+  officeTileFloor.position.set(hr.centerX, 0.008, hr.centerZ);
   officeTileFloor.receiveShadow = true;
   officeAnnexGroup.add(officeTileFloor);
 
-  const officeRug = createRoundedZoneFloorMat(2.26, 3.55, 0.34, royalNavyMat);
-  officeRug.position.set(9.6, 0.022, -1.6);
-  officeAnnexGroup.add(officeRug);
-  const officeRugTrim = createRoundedOutlineBand(2.34, 3.63, 0.36, 0.055, thinBronzeTrimMat);
-  officeRugTrim.position.set(9.6, 0.027, -1.6);
-  officeAnnexGroup.add(officeRugTrim);
-
-  const officeBackWall = new THREE.Mesh(new THREE.BoxGeometry(3.96, 3.48, 0.34), wallMasonryShortMat);
-  officeBackWall.position.set(9.55, 1.74, -6.35);
-  officeBackWall.castShadow = true;
-  officeBackWall.receiveShadow = true;
-  officeAnnexGroup.add(officeBackWall);
-
-  const officeRightWall = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.94, 9.02), wallMasonryLowMat);
-  officeRightWall.position.set(11.45, 0.47, -1.85);
-  officeRightWall.receiveShadow = true;
-  officeAnnexGroup.add(officeRightWall);
-  const officeRightCap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.12, 9.12), ivoryStonePillarMat);
-  officeRightCap.position.set(11.45, 0.98, -1.85);
-  officeAnnexGroup.add(officeRightCap);
-
-  const officeFrontWall = new THREE.Mesh(new THREE.BoxGeometry(3.92, 0.94, 0.3), wallMasonryLowMat);
-  officeFrontWall.position.set(9.55, 0.47, 2.65);
-  officeFrontWall.receiveShadow = true;
-  officeAnnexGroup.add(officeFrontWall);
-  const officeFrontCap = new THREE.Mesh(new THREE.BoxGeometry(4.02, 0.12, 0.48), ivoryStonePillarMat);
-  officeFrontCap.position.set(9.55, 0.98, 2.65);
-  officeAnnexGroup.add(officeFrontCap);
-
-  addContactAoStrip(officeAnnexGroup, 9.55, 0.015, -6.05, 3.8, 0.32, 0, 0.16);
-  addContactAoStrip(officeAnnexGroup, 11.2, 0.015, -1.85, 8.8, 0.3, Math.PI / 2, 0.15);
-  addContactAoStrip(officeAnnexGroup, 9.55, 0.015, 2.4, 3.7, 0.3, 0, 0.15);
-
-  const officeDeskGroup = new THREE.Group();
-  officeDeskGroup.position.set(9.6, 0, -4.6);
-  const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.08, 1.02), mats.woodSubfloor);
-  deskTop.position.y = 0.77;
-  deskTop.castShadow = true;
-  officeDeskGroup.add(deskTop);
-  const deskBody = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.74, 0.84), mats.woodSubfloor);
-  deskBody.position.y = 0.37;
-  deskBody.castShadow = true;
-  officeDeskGroup.add(deskBody);
-  buildWoodPlankPanelsInstanced(
-    officeDeskGroup,
-    [
-      { cx: 0, cy: 0.808, cz: 0, rotX: -Math.PI / 2, width: 1.84, height: 1.04, grainAxis: 'horizontal', plankWidth: 0.22, plankThickness: 0.02, palette: DARK_TIMBER_PALETTE },
-      { cx: 0, cy: 0.37, cz: 0.418, rotY: 0, width: 1.62, height: 0.72, grainAxis: 'vertical', plankWidth: 0.24, plankThickness: 0.02, palette: WARM_WOOD_PALETTE },
-      { cx: 0, cy: 0.37, cz: -0.418, rotY: Math.PI, width: 1.62, height: 0.72, grainAxis: 'vertical', plankWidth: 0.24, plankThickness: 0.02, palette: WARM_WOOD_PALETTE },
-      { cx: -0.808, cy: 0.37, cz: 0, rotY: -Math.PI / 2, width: 0.84, height: 0.72, grainAxis: 'vertical', plankWidth: 0.22, plankThickness: 0.02, palette: WARM_WOOD_PALETTE },
-      { cx: 0.808, cy: 0.37, cz: 0, rotY: Math.PI / 2, width: 0.84, height: 0.72, grainAxis: 'vertical', plankWidth: 0.22, plankThickness: 0.02, palette: WARM_WOOD_PALETTE },
-    ],
-    mats.realWoodPlank,
-    { seed: 9646, castShadow: true, receiveShadow: true },
+  // Subtle brass doorway threshold strip into HR Room
+  const hrThreshold = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.014, hrDoorW),
+    wallTopGoldTrimMat,
   );
-  const deskLedger = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.05, 0.36), mats.plaster);
-  deskLedger.position.set(-0.25, 0.865, 0.05);
+  hrThreshold.position.set(hr.doorWallX, 0.012, hr.doorCenterZ);
+  officeAnnexGroup.add(hrThreshold);
+
+  const officeRug = new THREE.Mesh(
+    new THREE.BoxGeometry(2.2, 0.016, 3.6),
+    new THREE.MeshStandardMaterial({ color: 0xb78456, roughness: 0.88 }),
+  );
+  officeRug.position.set(hr.centerX - 0.15, 0.016, hr.centerZ);
+  officeRug.receiveShadow = true;
+  officeAnnexGroup.add(officeRug);
+
+  // HR Room Perimeter Walls: Tall North Back Wall + Low Cutaway East & South Walls
+  addCleanWallSegment(
+    officeAnnexGroup,
+    hr.centerX,
+    hr.minZ,
+    hr.width + wl.thickness,
+    2.65,
+    wl.thickness,
+  );
+  addCleanWallSegment(
+    officeAnnexGroup,
+    hr.maxX,
+    hr.centerZ,
+    wl.thickness,
+    wl.frontParapetHeight,
+    hr.depth + wl.thickness,
+  );
+  addCleanWallSegment(
+    officeAnnexGroup,
+    hr.centerX,
+    hr.maxZ,
+    hr.width + wl.thickness,
+    wl.frontParapetHeight,
+    wl.thickness,
+  );
+
+  addContactAoStrip(officeAnnexGroup, hr.centerX, 0.014, hr.minZ + 0.34, hr.width - 0.2, 0.32, 0, 0.13);
+  addContactAoStrip(officeAnnexGroup, hr.maxX - 0.34, 0.014, hr.centerZ, hr.depth - 0.2, 0.3, Math.PI / 2, 0.12);
+  addContactAoStrip(officeAnnexGroup, hr.centerX, 0.014, hr.maxZ - 0.34, hr.width - 0.2, 0.3, 0, 0.12);
+
+  // Compact Oak Management Desk & Ledger inside HR Room
+  const officeDeskGroup = new THREE.Group();
+  officeDeskGroup.position.set(hr.deskPos.x, 0, hr.deskPos.z);
+  const deskTop = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.08, 0.92), wallTopOakTrimMat);
+  deskTop.position.y = 0.76;
+  deskTop.castShadow = true;
+  deskTop.receiveShadow = true;
+  officeDeskGroup.add(deskTop);
+  const deskBody = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.72, 0.78), mats.wood);
+  deskBody.position.y = 0.36;
+  deskBody.castShadow = true;
+  deskBody.receiveShadow = true;
+  officeDeskGroup.add(deskBody);
+  const deskLedger = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.045, 0.32), wallIvoryMat);
+  deskLedger.position.set(-0.22, 0.825, 0.05);
   officeDeskGroup.add(deskLedger);
-  const deskLampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.24, 8), mats.brass);
-  deskLampBase.position.set(0.58, 0.95, -0.2);
+  const deskLampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.1, 0.22, 8), wallTopGoldTrimMat);
+  deskLampBase.position.set(0.45, 0.91, -0.18);
   officeDeskGroup.add(deskLampBase);
   const deskLampOrb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.11, 10, 8),
-    new THREE.MeshStandardMaterial({ color: 0xffe49c, emissive: 0xffb338, emissiveIntensity: 1.4 }),
+    new THREE.SphereGeometry(0.095, 10, 8),
+    new THREE.MeshStandardMaterial({ color: 0xffe49c, emissive: 0xffb338, emissiveIntensity: 1.25 }),
   );
-  deskLampOrb.position.set(0.58, 1.12, -0.2);
+  deskLampOrb.position.set(0.45, 1.06, -0.18);
   officeDeskGroup.add(deskLampOrb);
   officeAnnexGroup.add(officeDeskGroup);
 
-  const officeShelf = createBookshelfWithProps(mats, 1.95);
-  officeShelf.position.set(9.55, 0, -6.02);
+  const officeShelf = createBookshelfWithProps(mats, 1.65);
+  officeShelf.position.set(hr.centerX, 0, hr.minZ + 0.48);
   officeAnnexGroup.add(officeShelf);
   const officeStool = createWoodenStool(mats);
-  officeStool.position.set(8.2, 0, -4.6);
+  officeStool.position.set(hr.deskPos.x - 1.15, 0, hr.deskPos.z + 0.15);
   officeAnnexGroup.add(officeStool);
 
   const officeDeskHitbox = new THREE.Mesh(
-    new THREE.BoxGeometry(2.1, 1.6, 1.5),
+    new THREE.BoxGeometry(1.9, 1.6, 1.4),
     new THREE.MeshBasicMaterial({ visible: false }),
   );
-  officeDeskHitbox.position.set(9.6, 0.8, -4.6);
+  officeDeskHitbox.position.set(hr.deskPos.x, 0.8, hr.deskPos.z);
   officeDeskHitbox.userData = { interactType: 'office_desk' };
   officeAnnexGroup.add(officeDeskHitbox);
   interactables.push(officeDeskHitbox);
@@ -3092,25 +2463,18 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   const torchLights: THREE.PointLight[] = [];
   const torchFlames: THREE.Mesh[] = [];
   const torchSpots: Array<[number, number, number]> = [
-    [-9.25 * 1.2, 2.35, -1.6 * 1.2],
-    [-4.6 * 1.2, 2.35, -9.25 * 1.2],
-    [4.2 * 1.2, 2.35, -9.25 * 1.2],
+    [7.4, 2.05, wl.backZ + wl.thickness * 0.5 + 0.14],
+    [11.4, 2.05, wl.backZ + wl.thickness * 0.5 + 0.14],
+    [15.4, 2.05, wl.backZ + wl.thickness * 0.5 + 0.14],
   ];
   torchSpots.forEach(([tx, ty, tz], idx) => {
-    const isWestWall = tx < -8;
-    const torchParent = isWestWall ? hall2PreExpansionProps : root;
-    // Forged-iron wall backing plate & sconce collar grounding the torch onto the wall
-    const wallPlate = new THREE.Mesh(
-      new THREE.BoxGeometry(isWestWall ? 0.04 : 0.22, 0.36, isWestWall ? 0.22 : 0.04),
-      mats.obsidianIron,
-    );
-    wallPlate.position.set(isWestWall ? tx - 0.11 : tx, ty - 0.02, isWestWall ? tz : tz - 0.11);
+    const torchParent = root;
+    // Forged-iron wall backing plate & sconce collar grounding the torch onto Hall 1 back wall
+    const wallPlate = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.36, 0.04), mats.obsidianIron);
+    wallPlate.position.set(tx, ty - 0.02, tz - 0.11);
     torchParent.add(wallPlate);
-    const sconceArm = new THREE.Mesh(
-      new THREE.BoxGeometry(isWestWall ? 0.14 : 0.05, 0.05, isWestWall ? 0.05 : 0.14),
-      mats.iron,
-    );
-    sconceArm.position.set(isWestWall ? tx - 0.05 : tx, ty - 0.08, isWestWall ? tz : tz - 0.05);
+    const sconceArm = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.14), mats.iron);
+    sconceArm.position.set(tx, ty - 0.08, tz - 0.05);
     torchParent.add(sconceArm);
     const bracket = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.046, 0.28, 8), mats.iron);
     bracket.position.set(tx, ty, tz);
@@ -3118,28 +2482,25 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     const cupCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.074, 0.06, 8), mats.obsidianIron);
     cupCollar.position.set(tx, ty + 0.13, tz);
     torchParent.add(cupCollar);
-    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 8), mats.ember);
-    flame.position.set(tx, ty + 0.25, tz);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.26, 8), mats.ember);
+    flame.position.set(tx, ty + 0.23, tz);
     torchParent.add(flame);
     torchFlames.push(flame);
     if (idx < 2) {
-      const pLight = new THREE.PointLight(0xffb15c, 4.6, 9.2, 2.0);
-      pLight.position.set(tx + (isWestWall ? 0.52 : 0), ty + 0.18, tz + (tz < -8 ? 0.52 : 0));
+      const pLight = new THREE.PointLight(0xffc988, 2.2, 7.0, 2.0);
+      pLight.position.set(tx, ty + 0.14, tz + 0.45);
       torchParent.add(pLight);
       torchLights.push(pLight);
     }
   });
 
-  [-2.35 * 1.2, 2.35 * 1.2].forEach((lx) => {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 2.5, 8), mats.darkWood);
-    post.position.set(lx, 1.25, 8.25 * 1.2);
-    post.castShadow = true;
-    root.add(post);
+  // Compact medieval brass gate lanterns mounted cleanly atop the entrance wall piers
+  [ent.openingMinX - 0.16, ent.openingMaxX + 0.16].forEach((lx) => {
     const lantern = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.34, 0.28),
-      new THREE.MeshStandardMaterial({ color: 0xffdc8a, emissive: 0xffa438, emissiveIntensity: 1.4 }),
+      new THREE.BoxGeometry(0.2, 0.24, 0.2),
+      new THREE.MeshStandardMaterial({ color: 0xffe4a0, emissive: 0xffb347, emissiveIntensity: 0.9 }),
     );
-    lantern.position.set(lx, 2.54, 8.25 * 1.2);
+    lantern.position.set(lx, wl.frontParapetHeight + 0.44, wl.frontZ);
     root.add(lantern);
   });
 
@@ -3364,89 +2725,7 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     }
   });
 
-  // Back-Right Storage Crates & Barrels built from individual 3D beveled planks & staves
-  const cratePanels: WoodPlankPanelSpec[] = [];
-  const addCrate = (x: number, y: number, z: number, sz: number, isDark = false) => {
-    const coreSz = sz - 0.04;
-    const c = new THREE.Mesh(new THREE.BoxGeometry(coreSz, coreSz, coreSz), mats.woodSubfloor);
-    c.position.set(x, y + sz / 2, z);
-    c.castShadow = true;
-    c.receiveShadow = true;
-    root.add(c);
-
-    // Corner frame battens for authentic timber crate silhouette
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(sz + 0.015, 0.075, sz + 0.015), mats.darkWood);
-    trim.position.set(x, y + sz - 0.04, z);
-    root.add(trim);
-
-    const pal = isDark ? DARK_TIMBER_PALETTE : WARM_WOOD_PALETTE;
-    const cy = y + sz / 2;
-    const half = coreSz / 2;
-    const pw = Math.max(0.14, sz / 4);
-    cratePanels.push(
-      { cx: x, cy, cz: z + half, rotY: 0, width: sz, height: sz - 0.06, grainAxis: 'vertical', plankWidth: pw, plankThickness: 0.02, gap: 0.01, palette: pal },
-      { cx: x, cy, cz: z - half, rotY: Math.PI, width: sz, height: sz - 0.06, grainAxis: 'vertical', plankWidth: pw, plankThickness: 0.02, gap: 0.01, palette: pal },
-      { cx: x - half, cy, cz: z, rotY: -Math.PI / 2, width: sz, height: sz - 0.06, grainAxis: 'vertical', plankWidth: pw, plankThickness: 0.02, gap: 0.01, palette: pal },
-      { cx: x + half, cy, cz: z, rotY: Math.PI / 2, width: sz, height: sz - 0.06, grainAxis: 'vertical', plankWidth: pw, plankThickness: 0.02, gap: 0.01, palette: pal },
-      { cx: x, cy: y + sz - 0.016, cz: z, rotX: -Math.PI / 2, width: sz - 0.02, height: sz - 0.02, grainAxis: 'horizontal', plankWidth: pw, plankThickness: 0.018, gap: 0.01, palette: pal },
-    );
-  };
-  addCrate(12.1, 0, -14.25, 0.88, false);
-  addCrate(11.25, 0, -14.35, 0.76, false);
-  addCrate(12.05, 0.88, -14.2, 0.62, true);
-  // Soft floor contact shadows grounding the back-right storage crates across all tiers
-  addContactAoBox(root, 12.1, 0.041, -14.25, 1.12, 1.12, 0, 0.58);
-  addContactAoBox(root, 11.25, 0.041, -14.35, 0.98, 0.98, 0, 0.56);
-  buildWoodPlankPanelsInstanced(root, cratePanels, mats.realWoodPlank, {
-    seed: 1348,
-    castShadow: true,
-    receiveShadow: true,
-  });
-
-  const storageBarrelStaves: WoodPlankPanelSpec[] = [];
-  for (let i = 0; i < 3; i++) {
-    const bx = 12.12 - (i % 2) * 0.74;
-    const bz = -12.65 - Math.floor(i / 2) * 0.68;
-    addContactAoBox(root, bx, 0.041, bz, 0.78, 0.78, 0, 0.56);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.27, 0.82, 12), mats.woodSubfloor);
-    barrel.position.set(bx, 0.41, bz);
-    barrel.castShadow = true;
-    root.add(barrel);
-    for (let s = 0; s < 10; s++) {
-      const ang = (s / 10) * Math.PI * 2;
-      storageBarrelStaves.push({
-        cx: bx + Math.sin(ang) * 0.285,
-        cy: 0.41,
-        cz: bz + Math.cos(ang) * 0.285,
-        rotY: ang,
-        width: 0.175,
-        height: 0.8,
-        grainAxis: 'vertical',
-        plankWidth: 0.17,
-        plankThickness: 0.018,
-        gap: 0.008,
-        palette: WARM_WOOD_PALETTE,
-      });
-    }
-    [0.18, 0.64].forEach((hy) => {
-      const hoop = new THREE.Mesh(new THREE.CylinderGeometry(0.328, 0.318, 0.045, 14), mats.iron);
-      hoop.position.set(bx, hy, bz);
-      root.add(hoop);
-    });
-  }
-  buildWoodPlankPanelsInstanced(root, storageBarrelStaves, mats.realWoodPlank, {
-    seed: 1353,
-    castShadow: true,
-    receiveShadow: true,
-  });
-
-  // Tier 2 Stone blocks & decorative vase in storage corner
-  const stoneBlock1 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.46, 0.58), mats.carvedStone);
-  stoneBlock1.position.set(11.25, 0.98, -14.35);
-  tier2Group.add(stoneBlock1);
-  const storageBookshelf = createBookshelfWithProps(mats, 1.45);
-  storageBookshelf.position.set(11.75, 0, -15.05);
-  tier2Group.add(storageBookshelf);
+  // Legacy back-right exterior storage crates/barrels removed so the exterior north lawn stays clean.
 
   // =========================================================================
   // MEDIEVAL SPECIAL ORDERS BOARD (-1.8, 0, -8.95) & ORDER COLLECTION ZONE (1.85, 0, -8.45)
@@ -3682,12 +2961,18 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     rackGroup.add(rackStateStrip);
     rackGroup.userData.statusStrip = rackStateStrip;
 
-    // Crimson guild-velvet runner on lower presentation deck
+    // Dedicated crimson cloth material with polygonOffset to guarantee zero Z-fighting against dark oak
+    const rackVelvetMat = mats.crimson.clone();
+    rackVelvetMat.polygonOffset = true;
+    rackVelvetMat.polygonOffsetFactor = -1;
+    rackVelvetMat.polygonOffsetUnits = -1;
+
+    // Crimson guild-velvet runner elevated cleanly (+0.028m) above lower presentation deck
     const lowerVelvetRunner = new THREE.Mesh(
       new THREE.BoxGeometry(width - 0.26, 0.024, 0.52),
-      mats.crimson,
+      rackVelvetMat,
     );
-    lowerVelvetRunner.position.set(0, 0.3, 0.31);
+    lowerVelvetRunner.position.set(0, 0.316, 0.31);
     lowerVelvetRunner.receiveShadow = true;
     rackGroup.add(lowerVelvetRunner);
 
@@ -3721,10 +3006,10 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     rackGroup.add(shelfCore);
 
     const upperVelvetRunner = new THREE.Mesh(
-      new THREE.BoxGeometry(width - 0.28, 0.022, 0.48),
-      mats.crimson,
+      new THREE.BoxGeometry(width - 0.28, 0.024, 0.48),
+      rackVelvetMat,
     );
-    upperVelvetRunner.position.set(0, 0.682, -0.2);
+    upperVelvetRunner.position.set(0, 0.706, -0.2);
     upperVelvetRunner.receiveShadow = true;
     rackGroup.add(upperVelvetRunner);
 
@@ -3870,16 +3155,18 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
         rackGroup.add(ped);
         rackPedestalsByTier[slotTierKey][wId].push(ped);
 
-        // Dedicated Weapon Anchor resting directly inside the Hilt Cup & leaning against the Upper Blade Fork
+        // Dedicated Weapon Anchor resting directly atop the Brass Hilt Cup & leaning cleanly back
         const slotAnchor = new THREE.Group();
-        slotAnchor.position.set(px, py + 0.052, pz + 0.02);
-        // Slight backward presentation tilt (-0.18 rad) so handle, crossguard, and full blade are 100% visible without clipping
-        slotAnchor.rotation.set(-0.18, 0, 0);
-        slotAnchor.scale.setScalar(1.18);
-        slotAnchor.userData.baseScale = 1.18;
-        slotAnchor.userData.baseY = py + 0.052;
+        slotAnchor.position.set(px, py + 0.065, pz + 0.02);
+        // Slight backward presentation tilt (-0.20 rad) so handle, crossguard, and full blade stand proudly above the cup
+        slotAnchor.rotation.set(-0.2, 0.16, 0);
+        slotAnchor.scale.setScalar(1.06);
+        slotAnchor.userData.baseScale = 1.06;
+        slotAnchor.userData.baseY = py + 0.065;
         slotAnchor.visible = false;
-        slotAnchor.add(createWeaponMeshById(wId, mats, 1));
+        const wMesh = createWeaponMeshById(wId, mats, 1);
+        slotAnchor.add(wMesh);
+        alignWeaponMeshFlushOnSurface(wMesh, 0.01);
         rackGroup.add(slotAnchor);
         rackSlotsByTier[slotTierKey][wId].push(slotAnchor);
       }
@@ -3902,8 +3189,11 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     return rackGroup;
   };
 
+  // Permanently hide legacy separate Tier 1 display racks (replaced by Unified Counter #1)
   const t1SwordRackGroup = buildWoodenDisplayRack('swords', -8.6, 2.7, Math.PI / 2, ['woodenSword']);
+  t1SwordRackGroup.visible = false;
   const t1DaggerRackGroup = buildWoodenDisplayRack('daggers', -8.6, -1.7, Math.PI / 2, ['woodenDagger']);
+  t1DaggerRackGroup.visible = false;
 
   // --- Tier 2 Larger Ornate Stone Display Racks (3D Coursed Stone Base, Stepped Non-Clipping Shelf & White Reliefs!) ---
   const buildStoneDisplayRack = (
@@ -4134,7 +3424,7 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   root.add(playerRig.group);
 
   const cashierRig = createStaffCharacter('cashier', mats);
-  cashierRig.group.position.set(6.25, 0, 3.85);
+  cashierRig.group.position.set(7.42, 0, 3.92);
   cashierRig.group.rotation.y = -Math.PI / 2;
   cashierRig.group.visible = false;
   root.add(cashierRig.group);
@@ -4171,7 +3461,7 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
   root.add(treasurerRig.group);
 
   const armyCashierRig = createStaffCharacter('armyCashier', mats);
-  armyCashierRig.group.position.set(-33.35, 0, -3.0);
+  armyCashierRig.group.position.set(ad.cashierStandSpot.x, 0, ad.cashierStandSpot.z);
   armyCashierRig.group.rotation.y = -Math.PI / 2;
   armyCashierRig.group.visible = false;
   root.add(armyCashierRig.group);
@@ -4230,6 +3520,7 @@ export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): Sho
     },
     hall2DividingWallGroup,
     hall2PreExpansionProps,
+    setArmyDriveThruOpen,
     interactables,
   };
 }
@@ -5441,46 +4732,68 @@ function createPlayerCharacter(mats: ShopMaterials): StaffRig {
   // Exclusive slim & slightly taller (~1.07x) Mini Roman Centurion Shop Owner
   rig.group.scale.set(0.88, 1.23, 0.88);
 
-  // Calm Matte-Gold Ground Ring beneath the Player's feet for instant visual tracking
+  // Player ground ring permanently disabled (clean floor with zero ground circles)
   const groundRing = new THREE.Group();
   groundRing.position.y = 0.036;
-  const innerRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.44, 0.55, 36),
-    new THREE.MeshBasicMaterial({
-      color: 0xe0b354,
-      transparent: true,
-      opacity: 0.86,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  innerRing.rotation.x = -Math.PI / 2;
-  groundRing.add(innerRing);
-
-  const outerGlow = new THREE.Mesh(
-    new THREE.RingGeometry(0.55, 0.72, 36),
-    new THREE.MeshBasicMaterial({
-      color: 0xc99636,
-      transparent: true,
-      opacity: 0.34,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  outerGlow.rotation.x = -Math.PI / 2;
-  groundRing.add(outerGlow);
+  groundRing.visible = false;
   rig.group.add(groundRing);
   rig.groundRing = groundRing;
 
+  // Center carryMount neatly on the middle of the Player's back (x=0, z=-0.38)
+  rig.carryMount.position.set(0, 0.42, -0.38);
+
+  // Subtle back aura only when carried stack is full (zero floor circles)
+  const fullCapacityGlow = new THREE.Group();
+  fullCapacityGlow.visible = false;
+
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = 128;
+  glowCanvas.height = 128;
+  const gCtx = glowCanvas.getContext('2d');
+  if (gCtx) {
+    const grad = gCtx.createRadialGradient(64, 64, 6, 64, 64, 62);
+    grad.addColorStop(0, 'rgba(254, 240, 138, 0.62)');
+    grad.addColorStop(0.5, 'rgba(245, 158, 11, 0.24)');
+    grad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    gCtx.fillStyle = grad;
+    gCtx.fillRect(0, 0, 128, 128);
+  }
+  const glowTex = new THREE.CanvasTexture(glowCanvas);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  const backGlowSprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: glowTex,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  backGlowSprite.position.set(0, 1.02, -0.38);
+  backGlowSprite.scale.set(1.45, 1.65, 1);
+  fullCapacityGlow.add(backGlowSprite);
+
+  rig.group.add(fullCapacityGlow);
+  rig.fullCapacityGlow = fullCapacityGlow;
+
+  attachWorld1PlayerKnight(rig);
   return rig;
 }
 
 /**
- * Exclusive Cashiers #1 & #2: Bald Bearded Elder Merchant
- * Exclusive Delivery Employees #2..#5: Unified Green Shirt + Leather Suspenders Worker Team
- * Exclusive Treasurer #6: Sleek Black Suit & Crimson-Gold Necktie Executive Collector
+ * Unified Staff Character factory: mounts Monk.gltf (with subtle role tint & Cashier badge)
+ * on top of the procedural fallback rig for Cashiers, Transporters, Treasurer, and Army Cashier.
  */
 export function createStaffCharacter(
+  role: 'cashier' | 'producer' | 'stocker' | 'treasurer' | 'armyCashier',
+  mats: ShopMaterials,
+): StaffRig {
+  const rig = createProceduralStaffCharacter(role, mats);
+  attachWorld1StaffCharacter(rig, role);
+  return rig;
+}
+
+function createProceduralStaffCharacter(
   role: 'cashier' | 'producer' | 'stocker' | 'treasurer' | 'armyCashier',
   mats: ShopMaterials,
 ): StaffRig {

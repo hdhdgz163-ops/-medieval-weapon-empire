@@ -22,6 +22,7 @@ import {
   EmployeeUpgradeTrack,
   getEmployeeDualStats,
   getTreasurerCollectionStats,
+  TYCOON_BUILD_PADS,
   TycoonPadId,
 } from '../game/tycoon';
 import { HudSnapshot } from '../game/types';
@@ -85,6 +86,12 @@ const EMPLOYEE_META: Record<
     role: 'إمداد الجيش',
     badgeTone: 'bg-[#A12D38]/28 text-[#FDE68A] border-[#E0B354]/65',
     portraitKind: 'armyCashier',
+  },
+  8: {
+    name: 'الكاشير #2',
+    role: 'محاسب القاعة 2',
+    badgeTone: 'bg-[#E0B354]/22 text-[#F5D38E] border-[#E0B354]/60',
+    portraitKind: 'cashier',
   },
 };
 
@@ -296,7 +303,7 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
           >
             <span>فتح غرفة الموظفين</span>
             <span className="inline-flex items-center gap-1 rounded-xl bg-black/25 px-2.5 py-0.5 text-sm font-black tabular-nums text-[#F5EFE2]">
-              <span dir="ltr">150</span>
+              <span dir="ltr">{TYCOON_BUILD_PADS.hr_room.cost.toLocaleString('en-US')}</span>
               <GoldCoinSvg className="h-4 w-4" />
             </span>
           </button>
@@ -456,8 +463,15 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                     </div>
 
                     {!isHired && !isLevelUnlocked && (
-                      <span className="shrink-0 rounded-xl border border-[#E0B354]/35 bg-[#141928] px-2 py-1 text-[11px] font-black text-[#E0B354]">
-                        {!isPadUnlocked ? 'توسعة الجيش' : `لفل ${def.unlockLevel}`}
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#E0B354]/35 bg-[#141928] px-2 py-1 text-[11px] font-black text-[#E0B354]">
+                        <Lock className="h-3 w-3 shrink-0" />
+                        <span>
+                          {!isPadUnlocked
+                            ? def.requiredPad === 'hall_2_expansion'
+                              ? 'توسعة المتجر'
+                              : 'إمداد الجيش'
+                            : `لفل ${def.unlockLevel}`}
+                        </span>
                       </span>
                     )}
                   </div>
@@ -717,10 +731,12 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                   ) : (
                     <div className="mt-3 flex items-center justify-between rounded-2xl border border-[#2F374E] bg-[#131826] px-3 py-2.5 text-xs font-black text-[#95A1BC]">
                       <span className="inline-flex items-center gap-1.5">
-                        <Lock className="h-3.5 w-3.5 text-[#E0B354]" />
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-[#E0B354]" />
                         <span>
                           {!isPadUnlocked
-                            ? 'يُفتح بعد توسعة الجيش'
+                            ? def.requiredPad === 'hall_2_expansion'
+                              ? 'يُفتح بعد توسعة المتجر'
+                              : 'يُفتح بعد فتح إمداد الجيش'
                             : `يُفتح عند لفل ${def.unlockLevel}`}
                         </span>
                       </span>

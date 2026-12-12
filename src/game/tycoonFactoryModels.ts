@@ -8,21 +8,26 @@ import {
   TYCOON_PAD_ORDER,
 } from './tycoon';
 import { TYCOON_WEAPON_ORDER, TycoonWeaponId, WEAPON_CATALOG } from './weaponCatalog';
+import { SHOP_LAYOUT } from './shopLayoutConfig';
+import { createUnifiedCounterRig, UnifiedCounterRig } from './unifiedCounterModels';
+import { attachWorld1CoinToGroup } from './world1AssetRegistry';
 import {
   animateThemedFactoryExtra,
   createHall2RoyalWingRig,
   createMechanicalDualLineAssembly,
   createThemedWeaponFactoryRig,
-  createWeaponDisplayRackRig,
   ExtendedWeaponFactoryRig,
   getDualConveyorPathPoint,
   Hall2RoyalWingRig,
   MechanicalDualLineRig,
   syncWeaponDisplayRackVisual,
+  ThemedFactoryExtraAnim,
   WeaponDisplayRackRig,
 } from './tycoonHall2AndFactories';
+import { computePopInBounce, FactoryVfxManager } from './factoryVfxSystem';
 
 export { syncWeaponDisplayRackVisual };
+export type { UnifiedCounterRig };
 export type {
   ExtendedWeaponFactoryRig,
   Hall2RoyalWingRig,
@@ -90,6 +95,7 @@ export interface WoodenSwordFactoryRig {
   collectionWorldPos: { x: number; z: number };
   singleConveyorGroup?: THREE.Group;
   mechanicalUpgrade?: MechanicalDualLineRig;
+  themeExtra?: ThemedFactoryExtraAnim;
 }
 
 export interface CashPileRig {
@@ -108,6 +114,7 @@ export interface TycoonWorldRigs {
   woodenSwordFactory: WoodenSwordFactoryRig;
   factories: Record<TycoonWeaponId, WoodenSwordFactoryRig | ExtendedWeaponFactoryRig>;
   displayRacks: Partial<Record<TycoonWeaponId, WeaponDisplayRackRig>>;
+  unifiedCounters: Record<1 | 2, UnifiedCounterRig>;
   hall2Wing: Hall2RoyalWingRig;
   cashPile: CashPileRig;
   cashPile2: CashPileRig;
@@ -335,21 +342,27 @@ export function updateGroundBuildPadTexture(
   // Top Header Row: Icon + Short Item Label
   const shortTitles: Record<TycoonPadId, { ar: string; en: string }> = {
     factory_wooden_sword: { ar: 'مصنع السيوف', en: 'WOOD SWORD' },
-    rack_wooden_sword: { ar: 'رف السيوف', en: 'SWORD RACK' },
+    rack_wooden_sword: { ar: 'رف السيوف 1', en: 'SWORD RACK 1' },
     checkout_counter: { ar: 'طاولة الكاشير', en: 'CHECKOUT' },
     hr_room: { ar: 'غرفة الموظفين', en: 'HR OFFICE' },
     factory_iron_sword: { ar: 'مسبك الحديد', en: 'IRON FORGE' },
-    rack_iron_sword: { ar: 'رف الحديد', en: 'IRON RACK' },
+    rack_iron_sword: { ar: 'رف الحديد 1', en: 'IRON RACK 1' },
     factory_knight_shield: { ar: 'مكبس الدروع', en: 'SHIELD PRESS' },
-    rack_knight_shield: { ar: 'رف الدروع', en: 'SHIELD RACK' },
+    rack_knight_shield: { ar: 'رف الدروع 1', en: 'SHIELD RACK 1' },
+    rack_wooden_sword_2: { ar: 'رف السيوف 2', en: 'SWORD RACK 2' },
+    rack_iron_sword_2: { ar: 'رف الحديد 2', en: 'IRON RACK 2' },
+    rack_knight_shield_2: { ar: 'رف الدروع 2', en: 'SHIELD RACK 2' },
     hall_2_expansion: { ar: 'توسعة المتجر', en: 'EXPAND SHOP' },
     factory_battle_axe: { ar: 'مصنع الرماح', en: 'SPEAR FORGE' },
-    rack_battle_axe: { ar: 'رف الرماح', en: 'SPEAR RACK' },
+    rack_battle_axe: { ar: 'رف الرماح 1', en: 'SPEAR RACK 1' },
     checkout_counter_2: { ar: 'الكاشير الثاني', en: '2ND CASHIER' },
     factory_royal_bow: { ar: 'ورشة الأقواس', en: 'BOW WORKSHOP' },
-    rack_royal_bow: { ar: 'رف الأقواس', en: 'BOW RACK' },
+    rack_royal_bow: { ar: 'رف الأقواس 1', en: 'BOW RACK 1' },
     factory_arcane_staff: { ar: 'مفاعل العصي', en: 'ARCANE REACTOR' },
-    rack_arcane_staff: { ar: 'رف العصي', en: 'STAFF RACK' },
+    rack_arcane_staff: { ar: 'رف العصي 1', en: 'STAFF RACK 1' },
+    rack_battle_axe_2: { ar: 'رف الرماح 2', en: 'SPEAR RACK 2' },
+    rack_royal_bow_2: { ar: 'رف الأقواس 2', en: 'BOW RACK 2' },
+    rack_arcane_staff_2: { ar: 'رف العصي 2', en: 'STAFF RACK 2' },
     extra_rack_hall_1: { ar: 'رف عرض إضافي', en: 'EXTRA SHELF 1' },
     extra_rack_hall_2: { ar: 'رف ملكي إضافي', en: 'ROYAL SHELF 2' },
     army_drive_thru: { ar: 'إمداد الجيش', en: 'ARMY DRIVE-THRU' },
@@ -676,78 +689,16 @@ function createMaxBadgeSprite(): THREE.Sprite {
 
 export function updateFactoryStatusBillboard(
   rig: WoodenSwordFactoryRig,
-  level: FactoryLevel,
-  readyCount: number,
-  bufferCapacity: number,
-  progress01: number,
-  isMaxPaused: boolean,
+  _level: FactoryLevel,
+  _readyCount: number,
+  _bufferCapacity: number,
+  _progress01: number,
+  _isMaxPaused: boolean,
   _language: 'ar' | 'en',
-  mechanicalDual = false,
+  _mechanicalDual = false,
 ): void {
-  const roundedPct = Math.round(progress01 * 25);
-  const key = `${level}_${readyCount}_${bufferCapacity}_${roundedPct}_${isMaxPaused ? 1 : 0}_${mechanicalDual ? 1 : 0}`;
-  if (rig.lastStatusKey === key) return;
-  rig.lastStatusKey = key;
-
-  const canvas = rig.statusCanvas;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  const w = canvas.width;
-  const h = canvas.height;
-  ctx.clearRect(0, 0, w, h);
-
-  // Compact cartoon-tycoon status card above machine
-  drawRoundedRect(ctx, 10, 10, w - 20, h - 20, 32);
-  ctx.fillStyle = mechanicalDual ? 'rgba(26, 22, 12, 0.94)' : 'rgba(15, 23, 42, 0.92)';
-  ctx.fill();
-  ctx.lineWidth = 8;
-  ctx.strokeStyle = isMaxPaused
-    ? '#ef4444'
-    : mechanicalDual
-      ? '#f59e0b'
-      : level === 5
-        ? '#facc15'
-        : '#38bdf8';
-  ctx.stroke();
-
-  // Level badge: Lv.1 .. Lv.5 MAX / Mechanical Dual-Line
-  ctx.fillStyle = mechanicalDual ? '#fde047' : level === 5 ? '#fde047' : '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '900 32px "Cairo", "Arial Black", sans-serif';
-  const titleLabel = mechanicalDual
-    ? 'ميكانيكي مزدوج ⚙'
-    : level === 5
-      ? 'المستوى 5 ★'
-      : `المستوى ${level}`;
-  ctx.fillText(titleLabel, w / 2, 48);
-
-  // Progress bar
-  const barX = 36;
-  const barY = 82;
-  const barW = w - 72;
-  const barH = 38;
-  drawRoundedRect(ctx, barX, barY, barW, barH, 16);
-  ctx.fillStyle = '#1e293b';
-  ctx.fill();
-
-  const fillRatio = isMaxPaused ? 1 : Math.max(0.05, Math.min(1, progress01));
-  drawRoundedRect(ctx, barX + 4, barY + 4, (barW - 8) * fillRatio, barH - 8, 12);
-  ctx.fillStyle = isMaxPaused ? '#ef4444' : '#22c55e';
-  ctx.fill();
-
-  // Collection state label in Arabic
-  const stateTag =
-    readyCount <= 0
-      ? 'فارغ'
-      : isMaxPaused
-        ? 'ممتلئ'
-        : 'جاهز';
-  ctx.fillStyle = isMaxPaused ? '#fca5a5' : readyCount > 0 ? '#86efac' : '#cbd5e1';
-  ctx.font = '900 30px "Cairo", "Arial Black", sans-serif';
-  ctx.fillText(`${stateTag} • ${readyCount}/${bufferCapacity}`, w / 2, 154);
-
-  rig.statusTexture.needsUpdate = true;
+  rig.statusBillboard.visible = false;
+  rig.maxBadgeSprite.visible = false;
 }
 
 function createSpokedGearGroup(
@@ -935,178 +886,202 @@ function createWoodenSwordFactory(mats: ShopMaterials): WoodenSwordFactoryRig {
   const machineZ = cfg.machineZ;
   const collectionZ = cfg.collectionZ;
 
+  // Authentic Carpentry Workshop Material Palette (Warm Honey Oak + Cast Iron + Brushed Steel — ZERO yellow roofs!)
+  const warmOakMat = new THREE.MeshStandardMaterial({
+    color: 0xb67b44,
+    roughness: 0.62,
+    metalness: 0.04,
+  });
+  const darkOakMat = new THREE.MeshStandardMaterial({
+    color: 0x7c4d25,
+    roughness: 0.68,
+    metalness: 0.04,
+  });
+  const freshPlankMat = new THREE.MeshStandardMaterial({
+    color: 0xdcb47e,
+    roughness: 0.72,
+    metalness: 0.02,
+  });
+  const castIronMat = new THREE.MeshStandardMaterial({
+    color: 0x2a3340,
+    roughness: 0.44,
+    metalness: 0.72,
+  });
+  const brushedSteelMat = new THREE.MeshStandardMaterial({
+    color: 0xc2ccd8,
+    roughness: 0.26,
+    metalness: 0.84,
+  });
+  const sawSteelMat = new THREE.MeshStandardMaterial({
+    color: 0xe2e8f0,
+    roughness: 0.18,
+    metalness: 0.92,
+  });
+  const rivingRedMat = new THREE.MeshStandardMaterial({
+    color: 0xb91c1c,
+    roughness: 0.42,
+    metalness: 0.28,
+  });
+  const warmAmberGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xf59e0b,
+    emissive: 0xd97706,
+    emissiveIntensity: 0.85,
+    roughness: 0.28,
+  });
+
   // =========================================================================
-  // 1. UPGRADED CARTOON-TYCOON WEAPON FACTORY MACHINE (COMPACT BASE PLINTH)
+  // 1. PROFESSIONAL CARPENTRY SAWBENCH (منشار نجارة احترافي)
   // =========================================================================
   const machineGroup = new THREE.Group();
   machineGroup.position.set(factoryX, 0, machineZ);
+  const baseScale = SHOP_LAYOUT.factories.woodenSword.footprintScale;
+  machineGroup.scale.setScalar(baseScale);
+  machineGroup.userData.baseScale = baseScale;
   root.add(machineGroup);
 
-  // Reduced stone foundation plinth (2.14 x 0.22 x 1.72 instead of 2.5 x 0.28 x 2.1) for freer player/worker navigation
-  const basePlinth = new THREE.Mesh(
-    new THREE.BoxGeometry(2.14, 0.22, 1.72),
-    mats.carvedStone,
-  );
-  basePlinth.position.y = 0.11;
+  // Heavy Timber & Slate Workshop Plinth
+  const basePlinth = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.16, 1.72), mats.carvedStone);
+  basePlinth.position.y = 0.08;
   basePlinth.castShadow = true;
   basePlinth.receiveShadow = true;
   machineGroup.add(basePlinth);
 
-  const plinthTrim = new THREE.Mesh(
-    new THREE.BoxGeometry(2.04, 0.06, 1.62),
-    mats.darkStone,
-  );
-  plinthTrim.position.y = 0.24;
-  machineGroup.add(plinthTrim);
-
-  // Main cartoon-industrial forged royal-navy steel & warm-oak machine body
-  const industrialSteelMat = new THREE.MeshStandardMaterial({
-    color: 0x24344d,
-    roughness: 0.42,
-    metalness: 0.55,
-  });
-  const housing = new THREE.Mesh(
-    new THREE.BoxGeometry(1.92, 1.48, 1.46),
-    industrialSteelMat,
-  );
-  housing.position.set(0, 0.98, 0);
-  housing.castShadow = true;
-  housing.receiveShadow = true;
-  machineGroup.add(housing);
-
-  // Warm oak decorative side & front inset panels so it blends medieval craft with industrial manufacturing
-  [-0.97, 0.97].forEach((sx) => {
-    const sideOakPanel = new THREE.Mesh(
-      new THREE.BoxGeometry(0.04, 1.08, 1.12),
-      mats.wood,
-    );
-    sideOakPanel.position.set(sx, 1.0, 0);
-    machineGroup.add(sideOakPanel);
-  });
-
-  // Forged steel & polished bronze corner pillars & belt bands
-  [-0.93, 0.93].forEach((px) => {
-    [-0.7, 0.7].forEach((pz) => {
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.13, 1.52, 0.13), mats.iron);
-      pillar.position.set(px, 0.99, pz);
-      pillar.castShadow = true;
-      machineGroup.add(pillar);
-
-      const brassCap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.16), mats.brass);
-      brassCap.position.set(px, 1.68, pz);
-      machineGroup.add(brassCap);
+  // 4 Sturdy Oak Trestle Legs + Cross Braces
+  [-0.92, 0.92].forEach((lx) => {
+    [-0.66, 0.66].forEach((lz) => {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.84, 0.16), darkOakMat);
+      leg.position.set(lx, 0.56, lz);
+      leg.castShadow = true;
+      leg.receiveShadow = true;
+      machineGroup.add(leg);
     });
+    const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.14, 1.32), darkOakMat);
+    sideRail.position.set(lx, 0.36, 0);
+    machineGroup.add(sideRail);
   });
 
-  // Horizontal bronze industrial belt band around the machine body
-  const midBrassBand = new THREE.Mesh(
-    new THREE.BoxGeometry(1.98, 0.08, 1.52),
-    mats.brass,
-  );
-  midBrassBand.position.set(0, 1.32, 0);
-  machineGroup.add(midBrassBand);
+  // Under-bench Sawdust Chute & Motor Housing
+  const motorBox = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.62, 1.08), castIronMat);
+  motorBox.position.set(0, 0.56, -0.04);
+  motorBox.castShadow = true;
+  motorBox.receiveShadow = true;
+  machineGroup.add(motorBox);
 
-  const roofCap = new THREE.Mesh(
-    new THREE.BoxGeometry(2.08, 0.14, 1.6),
-    mats.carvedStone,
-  );
-  roofCap.position.set(0, 1.76, 0);
-  roofCap.castShadow = true;
-  machineGroup.add(roofCap);
+  const woodFrontCabinet = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.52, 0.12), warmOakMat);
+  woodFrontCabinet.position.set(0, 0.56, 0.52);
+  machineGroup.add(woodFrontCabinet);
 
-  const roofBrassRim = new THREE.Mesh(
-    new THREE.BoxGeometry(2.14, 0.05, 1.66),
-    mats.brass,
-  );
-  roofBrassRim.position.set(0, 1.83, 0);
-  machineGroup.add(roofBrassRim);
+  // Thick Butcher-Block Oak Workbench Tabletop
+  const benchTop = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.14, 1.56), warmOakMat);
+  benchTop.position.set(0, 1.02, 0);
+  benchTop.castShadow = true;
+  benchTop.receiveShadow = true;
+  machineGroup.add(benchTop);
 
-  // Glowing side forge inspection window showing internal heat
-  const furnaceFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(2.02, 0.44, 0.56),
-    mats.iron,
-  );
-  furnaceFrame.position.set(0, 0.72, -0.18);
-  machineGroup.add(furnaceFrame);
+  // Recessed Cast-Iron Saw Plate & Throat Insert in Center of Bench
+  const sawPlate = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.03, 0.96), castIronMat);
+  sawPlate.position.set(0.04, 1.1, 0.08);
+  machineGroup.add(sawPlate);
 
-  const furnaceGlowMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(2.05, 0.3, 0.42),
-    new THREE.MeshBasicMaterial({ color: 0xf97316 }),
+  const sawSlot = new THREE.Mesh(
+    new THREE.BoxGeometry(0.065, 0.036, 0.72),
+    new THREE.MeshBasicMaterial({ color: 0x0b0f17 }),
   );
-  furnaceGlowMesh.position.set(0, 0.72, -0.18);
-  machineGroup.add(furnaceGlowMesh);
+  sawSlot.position.set(0.04, 1.105, 0.1);
+  machineGroup.add(sawSlot);
 
-  // Reciprocating vertical mechanical stamper / press ram on top
-  const pressFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(0.86, 0.52, 0.62),
-    mats.iron,
+  // Fast-Spinning Toothed Metallic Circular Saw Blade (animated via themeExtra.sawBlade!)
+  const sawBlade = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.36, 0.36, 0.024, 24),
+    sawSteelMat,
   );
-  pressFrame.position.set(0, 1.98, 0.18);
-  pressFrame.castShadow = true;
-  machineGroup.add(pressFrame);
-
-  const pressRamMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.22, 0.26, 0.48, 10),
-    mats.brass,
+  sawBlade.rotation.z = Math.PI / 2;
+  sawBlade.position.set(0.04, 1.12, 0.12);
+  sawBlade.castShadow = true;
+  const toothGeo = new THREE.BoxGeometry(0.028, 0.08, 0.06);
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const tooth = new THREE.Mesh(toothGeo, sawSteelMat);
+    tooth.position.set(0, Math.sin(a) * 0.37, Math.cos(a) * 0.37);
+    tooth.rotation.x = -a + 0.35;
+    sawBlade.add(tooth);
+  }
+  const arborNut = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.075, 0.075, 0.05, 10),
+    castIronMat,
   );
-  pressRamMesh.position.set(0, 1.95, 0.18);
-  pressRamMesh.castShadow = true;
-  machineGroup.add(pressRamMesh);
+  sawBlade.add(arborNut);
+  machineGroup.add(sawBlade);
 
-  // Front output chute opening facing +Z (towards conveyor belt)
-  const chuteFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(1.04, 0.86, 0.34),
-    mats.iron,
-  );
-  chuteFrame.position.set(0, 0.74, 0.76);
-  chuteFrame.castShadow = true;
-  machineGroup.add(chuteFrame);
+  // Red Safety Riving Knife behind the circular blade
+  const rivingKnife = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.32, 0.14), rivingRedMat);
+  rivingKnife.position.set(0.04, 1.24, -0.24);
+  rivingKnife.rotation.x = -0.22;
+  machineGroup.add(rivingKnife);
 
-  const chuteHood = new THREE.Mesh(
-    new THREE.BoxGeometry(1.12, 0.13, 0.44),
-    mats.brass,
-  );
-  chuteHood.position.set(0, 1.16, 0.78);
-  machineGroup.add(chuteHood);
+  // Brushed-Steel Parallel Rip Fence Bar across the workbench
+  const fenceRail = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.06, 0.08), brushedSteelMat);
+  fenceRail.position.set(0, 1.09, 0.78);
+  machineGroup.add(fenceRail);
 
-  const chuteDarkOpening = new THREE.Mesh(
-    new THREE.BoxGeometry(0.76, 0.56, 0.36),
-    new THREE.MeshBasicMaterial({ color: 0x090d16 }),
-  );
-  chuteDarkOpening.position.set(0, 0.72, 0.78);
-  machineGroup.add(chuteDarkOpening);
+  const ripFence = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.18, 1.44), brushedSteelMat);
+  ripFence.position.set(0.46, 1.18, 0.02);
+  ripFence.castShadow = true;
+  machineGroup.add(ripFence);
 
-  // Bronze & royal-navy crest backing plate behind the front weapon emblem
-  const emblemShield = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.32, 0.32, 0.06, 16),
-    mats.brass,
-  );
-  emblemShield.rotation.x = Math.PI / 2;
-  emblemShield.position.set(0, 1.48, 0.74);
-  machineGroup.add(emblemShield);
+  // Stacked Freshly Cut Timber Planks on the Left Deck of the Bench
+  const plankGeo = new THREE.BoxGeometry(0.44, 0.075, 1.02);
+  for (let i = 0; i < 4; i++) {
+    const plank = new THREE.Mesh(plankGeo, i % 2 === 0 ? freshPlankMat : warmOakMat);
+    plank.position.set(-0.68 + (i % 2) * 0.03, 1.13 + i * 0.082, -0.05);
+    plank.rotation.y = (i - 1.5) * 0.05;
+    plank.castShadow = true;
+    machineGroup.add(plank);
+  }
 
-  // Wooden sword emblem mounted on the front of the machine
+  // Timber Plank currently aligned into the saw blade
+  const activePlank = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.065, 0.68), freshPlankMat);
+  activePlank.position.set(-0.08, 1.14, 0.32);
+  activePlank.castShadow = true;
+  machineGroup.add(activePlank);
+
+  // Rear Timber Backboard & Mounted Wooden Sword Craft Sign
+  const backBoard = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.88, 0.14), darkOakMat);
+  backBoard.position.set(0, 1.52, -0.7);
+  backBoard.castShadow = true;
+  machineGroup.add(backBoard);
+
+  const backBoardTrim = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 0.18), brushedSteelMat);
+  backBoardTrim.position.set(0, 1.96, -0.7);
+  machineGroup.add(backBoardTrim);
+
   const frontEmblemSword = createWeaponMeshById('woodenSword', mats, 1);
-  frontEmblemSword.scale.setScalar(1.08);
-  frontEmblemSword.position.set(0, 1.48, 0.79);
-  frontEmblemSword.rotation.z = Math.PI / 4;
+  frontEmblemSword.scale.setScalar(1.06);
+  frontEmblemSword.position.set(0, 1.62, -0.58);
+  frontEmblemSword.rotation.z = Math.PI / 2 - 0.12;
   machineGroup.add(frontEmblemSword);
 
-  // Rotating side toothed gears
-  const rotatingGears: THREE.Mesh[] = [];
-  const sideGearL = createSpokedGearGroup(0.38, 0.13, mats.iron, mats.brass);
-  sideGearL.rotation.z = Math.PI / 2;
-  sideGearL.position.set(-1.03, 1.12, 0.22);
-  machineGroup.add(sideGearL);
-  rotatingGears.push(sideGearL);
+  // Subtle dummy pressRamMesh & furnaceGlowMesh for interface compatibility (kept tucked inside bench)
+  const pressRamMesh = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.18), castIronMat);
+  pressRamMesh.position.set(0.68, 1.24, -0.35);
+  machineGroup.add(pressRamMesh);
 
-  const sideGearR = createSpokedGearGroup(0.38, 0.13, mats.iron, mats.brass);
+  const furnaceGlowMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 0.08, 0.08),
+    new THREE.MeshBasicMaterial({ color: 0xf59e0b, visible: false }),
+  );
+  furnaceGlowMesh.visible = false;
+  machineGroup.add(furnaceGlowMesh);
+
+  // Side Carpentry Handwheel Gears (spin smoothly while running)
+  const rotatingGears: THREE.Mesh[] = [];
+  const sideGearR = createSpokedGearGroup(0.28, 0.08, castIronMat, brushedSteelMat);
   sideGearR.rotation.z = Math.PI / 2;
-  sideGearR.position.set(1.03, 1.12, 0.22);
+  sideGearR.position.set(1.04, 0.72, 0.16);
   machineGroup.add(sideGearR);
   rotatingGears.push(sideGearR);
 
-  // 5 Distinct Visual Upgrade Groups (Lv.1 -> Lv.5 MAX)
+  // 5 Distinct Carpentry Visual Upgrade Groups (Lv.1 -> Lv.5 MAX — ZERO yellow roofs!)
   const levelGroups: Record<FactoryLevel, THREE.Group> = {
     1: new THREE.Group(),
     2: new THREE.Group(),
@@ -1115,171 +1090,138 @@ function createWoodenSwordFactory(mats: ShopMaterials): WoodenSwordFactoryRig {
     5: new THREE.Group(),
   };
 
-  // Level 1 visual: Forged Iron & Brass Feed Hopper on top rear
-  const lv1Hopper = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.55, 0.36, 0.52, 8),
-    mats.iron,
-  );
-  lv1Hopper.position.set(0, 2.02, -0.32);
-  lv1Hopper.castShadow = true;
-  levelGroups[1].add(lv1Hopper);
+  // Level 1: Side lumber storage rack with upright boards
+  const lv1Rack = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.56, 0.86), darkOakMat);
+  lv1Rack.position.set(-1.14, 0.44, -0.1);
+  lv1Rack.castShadow = true;
+  levelGroups[1].add(lv1Rack);
 
-  // Level 2 visual: Twin Copper Chimneys & Extra Brass Gear
-  const lv2PipeL = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.13, 0.15, 0.82, 10),
-    mats.brass,
-  );
-  lv2PipeL.position.set(-0.62, 2.1, -0.35);
-  levelGroups[2].add(lv2PipeL);
-  const lv2GearTop = createSpokedGearGroup(0.32, 0.11, mats.brass, mats.iron);
-  lv2GearTop.position.set(0.62, 1.96, -0.15);
-  levelGroups[2].add(lv2GearTop);
-  rotatingGears.push(lv2GearTop);
+  // Level 2: Curved steel dust-extraction exhaust pipe on right rear
+  const lv2Pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.05, 10), brushedSteelMat);
+  lv2Pipe.position.set(0.84, 1.56, -0.52);
+  lv2Pipe.castShadow = true;
+  levelGroups[2].add(lv2Pipe);
+  const lv2Elbow = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.42, 10), castIronMat);
+  lv2Elbow.rotation.z = Math.PI / 2;
+  lv2Elbow.position.set(0.68, 2.02, -0.52);
+  levelGroups[2].add(lv2Elbow);
 
-  // Level 3 visual: Heavy Steel Gantry Arch Frame
-  const lv3Arch = new THREE.Mesh(
-    new THREE.BoxGeometry(2.14, 0.18, 0.38),
-    mats.steel,
-  );
-  lv3Arch.position.set(0, 2.34, 0);
-  levelGroups[3].add(lv3Arch);
-  const lv3PillarL = new THREE.Mesh(
-    new THREE.BoxGeometry(0.18, 1.85, 0.3),
-    mats.steel,
-  );
-  lv3PillarL.position.set(-0.96, 1.4, 0);
-  levelGroups[3].add(lv3PillarL);
-  const lv3PillarR = lv3PillarL.clone();
-  lv3PillarR.position.x = 0.96;
-  levelGroups[3].add(lv3PillarR);
+  // Level 3: Precision Cast-Iron & Brushed-Steel Saw Guard Arm
+  const lv3Post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.18, 0.12), castIronMat);
+  lv3Post.position.set(-0.92, 1.62, -0.64);
+  levelGroups[3].add(lv3Post);
+  const lv3Arm = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.1, 0.12), brushedSteelMat);
+  lv3Arm.position.set(-0.42, 2.16, -0.64);
+  levelGroups[3].add(lv3Arm);
 
-  // Level 4 visual: Royal Red Guild Pennants
-  const bannerMat = new THREE.MeshStandardMaterial({
-    color: 0xdc2626,
-    roughness: 0.45,
+  // Level 4: Heavy Twin Timber Clamps & Precision Side Gauge
+  [-0.86, 0.86].forEach((cx) => {
+    const clamp = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.22), castIronMat);
+    clamp.position.set(cx, 1.18, 0.64);
+    levelGroups[4].add(clamp);
   });
-  const lv4BannerL = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.98, 0.05), bannerMat);
-  lv4BannerL.position.set(-0.78, 1.42, 0.77);
-  levelGroups[4].add(lv4BannerL);
-  const lv4BannerR = lv4BannerL.clone();
-  lv4BannerR.position.x = 0.78;
-  levelGroups[4].add(lv4BannerR);
 
-  // Level 5 MAX visual: Imperial Gold Crown & Beacon Core
-  const lv5Crown = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.48, 0.38, 0.34, 8),
-    mats.brass,
-  );
-  lv5Crown.position.set(0, 2.58, 0);
-  levelGroups[5].add(lv5Crown);
-  const lv5GlowCore = new THREE.Mesh(
-    new THREE.SphereGeometry(0.22, 14, 14),
-    new THREE.MeshBasicMaterial({ color: 0xfef08a }),
-  );
-  lv5GlowCore.position.set(0, 2.86, 0);
-  levelGroups[5].add(lv5GlowCore);
+  // Level 5 MAX: Master Carpenter Overhead Steel Arch & Warm Work Lamps (NO gold crown!)
+  const lv5Arch = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.12, 0.16), castIronMat);
+  lv5Arch.position.set(0, 2.28, -0.64);
+  levelGroups[5].add(lv5Arch);
+  [-0.58, 0.58].forEach((lx) => {
+    const shade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.16, 10), castIronMat);
+    shade.position.set(lx, 2.18, -0.46);
+    levelGroups[5].add(shade);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), warmAmberGlowMat);
+    bulb.position.set(lx, 2.1, -0.46);
+    levelGroups[5].add(bulb);
+  });
 
   ([1, 2, 3, 4, 5] as FactoryLevel[]).forEach((lv) => {
     machineGroup.add(levelGroups[lv]);
   });
 
   // =========================================================================
-  // 2. SINGLE-LINE CONVEYOR + ARM GROUP (hidden once Mechanical Dual-Line is active)
+  // 2. SINGLE STRAIGHT FRONT CONVEYOR BELT (Short, clean, directly into tray)
   // =========================================================================
   const singleConveyorGroup = new THREE.Group();
   root.add(singleConveyorGroup);
 
   const conveyorGroup = new THREE.Group();
-  conveyorGroup.position.set(factoryX, 0, machineZ + 1.55);
+  const beltStartZ = machineZ + 0.62;
+  const beltEndZ = collectionZ - 0.44;
+  const beltLength = Math.max(0.85, beltEndZ - beltStartZ);
+  const beltMidZ = (beltStartZ + beltEndZ) * 0.5;
+  conveyorGroup.position.set(factoryX, 0, beltMidZ);
   singleConveyorGroup.add(conveyorGroup);
 
-  const beltLength = 1.65;
-  const beltFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(1.06, 0.42, beltLength),
-    mats.iron,
-  );
-  beltFrame.position.y = 0.22;
+  const beltFrame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.34, beltLength), castIronMat);
+  beltFrame.position.y = 0.2;
   beltFrame.castShadow = true;
   beltFrame.receiveShadow = true;
   conveyorGroup.add(beltFrame);
 
-  // Raised side guide rails with forged steel & brass top trim so weapons stay visually guided on the track
-  [-0.49, 0.49].forEach((rx) => {
+  [-0.36, 0.36].forEach((rx) => {
     const rail = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.14, beltLength + 0.04),
-      industrialSteelMat,
+      new THREE.BoxGeometry(0.055, 0.11, beltLength + 0.04),
+      brushedSteelMat,
     );
-    rail.position.set(rx, 0.49, 0);
+    rail.position.set(rx, 0.41, 0);
     rail.castShadow = true;
     conveyorGroup.add(rail);
-
-    const brassStrip = new THREE.Mesh(
-      new THREE.BoxGeometry(0.09, 0.035, beltLength + 0.06),
-      mats.brass,
-    );
-    brassStrip.position.set(rx, 0.57, 0);
-    conveyorGroup.add(brassStrip);
   });
 
   const conveyorBeltTexture = createScrollingConveyorBeltTexture();
   const conveyorBeltStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(0.86, 0.06, beltLength - 0.06),
+    new THREE.BoxGeometry(0.62, 0.05, beltLength - 0.04),
     new THREE.MeshStandardMaterial({
       map: conveyorBeltTexture,
-      roughness: 0.65,
-      metalness: 0.25,
+      roughness: 0.62,
+      metalness: 0.22,
     }),
   );
-  conveyorBeltStrip.position.y = 0.455;
+  conveyorBeltStrip.position.y = 0.405;
   conveyorBeltStrip.receiveShadow = true;
   conveyorGroup.add(conveyorBeltStrip);
 
-  // Physical moving conveyor slats riding along the top of the belt
   const conveyorSlats: THREE.Mesh[] = [];
-  const slatGeo = new THREE.BoxGeometry(0.82, 0.022, 0.07);
+  const slatGeo = new THREE.BoxGeometry(0.58, 0.02, 0.055);
   const slatMat = new THREE.MeshStandardMaterial({
     color: 0x64748b,
     roughness: 0.45,
     metalness: 0.55,
   });
-  const slatCount = 7;
+  const slatCount = 5;
   for (let i = 0; i < slatCount; i++) {
     const slat = new THREE.Mesh(slatGeo, slatMat);
     const frac = i / slatCount;
-    slat.position.set(0, 0.495, -0.75 + frac * 1.5);
+    slat.position.set(0, 0.435, -beltLength * 0.44 + frac * beltLength * 0.88);
     conveyorGroup.add(slat);
     conveyorSlats.push(slat);
   }
 
-  // Rotating steel end-drums & under-rollers
   const conveyorRollers: THREE.Mesh[] = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 4; i++) {
     const roller = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.065, 0.065, 0.92, 12),
-      mats.steel,
+      new THREE.CylinderGeometry(0.05, 0.05, 0.66, 10),
+      brushedSteelMat,
     );
     roller.rotation.z = Math.PI / 2;
-    roller.position.set(0, 0.44, -0.75 + i * 0.3);
+    roller.position.set(0, 0.39, -beltLength * 0.4 + (i / 3) * beltLength * 0.8);
     conveyorGroup.add(roller);
     conveyorRollers.push(roller);
   }
 
-  // Active sword mesh riding directly on top of the conveyor slats (no floating or clipping!)
   const conveyorSword = createWeaponMeshById('woodenSword', mats, 1);
-  conveyorSword.scale.setScalar(0.96);
+  conveyorSword.scale.setScalar(0.76);
   conveyorSword.rotation.set(Math.PI / 2, 0, Math.PI / 2);
-  conveyorSword.position.set(factoryX, 0.535, machineZ + 0.9);
+  conveyorSword.position.set(factoryX, 0.5, beltStartZ + 0.08);
   conveyorSword.visible = false;
   singleConveyorGroup.add(conveyorSword);
 
-  // =========================================================================
-  // 3. ARTICULATED MECHANICAL TRANSFER ARM (Conveyor Pickup -> Collection Slot)
-  // =========================================================================
-  const mechanicalArm = createMechanicalArmRig(mats, factoryX + 0.92, collectionZ - 0.87);
-  singleConveyorGroup.add(mechanicalArm.root);
+  // Hidden mechanicalArm stub kept only for interface compatibility (clean straight-belt design)
+  const mechanicalArm = createMechanicalArmRig(mats, factoryX + 0.74, collectionZ - 0.72);
+  mechanicalArm.root.visible = false;
 
   // =========================================================================
-  // 3B. MECHANICAL DUAL-LINE UPGRADE (Unlocked after Lv.5)
+  // 3B. STRAIGHT PARALLEL DUAL-LINE UPGRADE (Unlocked after Lv.5)
   // =========================================================================
   const mechanicalUpgrade = createMechanicalDualLineAssembly({
     weaponId: 'woodenSword',
@@ -1287,67 +1229,49 @@ function createWoodenSwordFactory(mats: ShopMaterials): WoodenSwordFactoryRig {
     machineZ,
     collectionZ,
     badgeColorCss: cfg.badgeColorCss,
-    accentMat: mats.brass,
-    darkMetalMat: mats.iron,
-    glowMat: new THREE.MeshStandardMaterial({
-      color: 0xf59e0b,
-      emissive: 0xd97706,
-      emissiveIntensity: 0.9,
-      roughness: 0.25,
-    }),
+    accentMat: brushedSteelMat,
+    darkMetalMat: castIronMat,
+    glowMat: warmAmberGlowMat,
     mats,
   });
   root.add(mechanicalUpgrade.root);
 
   // =========================================================================
-  // 4. SLOTTED WEAPON COLLECTION PLATFORM (16 Dedicated Physical Slots)
+  // 4. CLEAN OAK & BRUSHED-STEEL FRONT OUTPUT PLATFORM (Widens on Dual-Line!)
   // =========================================================================
   const collectionTrayGroup = new THREE.Group();
   collectionTrayGroup.position.set(factoryX, 0, collectionZ);
+  collectionTrayGroup.scale.set(0.82, 0.82, 0.82);
   root.add(collectionTrayGroup);
 
-  // Low, wide stepped industrial stone & dark-steel platform with front & rear tiers
-  const trayBase = new THREE.Mesh(
-    new THREE.BoxGeometry(2.18, 0.24, 1.32),
-    mats.carvedStone,
-  );
+  const trayBase = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.24, 1.32), darkOakMat);
   trayBase.position.y = 0.12;
   trayBase.castShadow = true;
   trayBase.receiveShadow = true;
   collectionTrayGroup.add(trayBase);
 
-  // Upper rear tier step so slots 8..15 sit slightly higher behind slots 0..7
-  const trayUpperStep = new THREE.Mesh(
-    new THREE.BoxGeometry(2.08, 0.2, 0.58),
-    industrialSteelMat,
-  );
-  trayUpperStep.position.set(0, 0.34, -0.26);
+  const trayUpperStep = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.18, 0.56), castIronMat);
+  trayUpperStep.position.set(0, 0.32, -0.26);
   trayUpperStep.castShadow = true;
   trayUpperStep.receiveShadow = true;
   collectionTrayGroup.add(trayUpperStep);
 
-  // Brass perimeter bumper frame
-  const trayRim = new THREE.Mesh(
-    new THREE.BoxGeometry(2.26, 0.06, 1.38),
-    mats.brass,
-  );
+  const trayRim = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.055, 1.38), brushedSteelMat);
   trayRim.position.y = 0.25;
   collectionTrayGroup.add(trayRim);
 
-  // Front illuminated state indicator strip (Slate = Empty, Emerald = Partial, Red/Amber = Full)
   const collectionStateStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(1.86, 0.065, 0.06),
+    new THREE.BoxGeometry(1.86, 0.06, 0.06),
     new THREE.MeshStandardMaterial({
       color: 0x64748b,
       emissive: 0x334155,
-      emissiveIntensity: 0.4,
+      emissiveIntensity: 0.45,
       roughness: 0.3,
     }),
   );
   collectionStateStrip.position.set(0, 0.16, 0.67);
   collectionTrayGroup.add(collectionStateStrip);
 
-  // 16 physical weapon slot cradles + 16 dedicated sword meshes
   const collectionSlotCradles: THREE.Group[] = [];
   const collectionSwords: THREE.Group[] = [];
   const collectionSwordAnimScales: number[] = [];
@@ -1358,33 +1282,31 @@ function createWoodenSwordFactory(mats: ShopMaterials): WoodenSwordFactoryRig {
   for (let i = 0; i < 16; i++) {
     const pos = getCollectionSlotLocalPosition(i);
 
-    // Physical slot cradle pad with front & back rest notches
     const cradleGroup = new THREE.Group();
     cradleGroup.position.set(pos.x, pos.y - 0.1, pos.z);
 
-    const pad = new THREE.Mesh(cradleBaseGeo, mats.iron);
+    const pad = new THREE.Mesh(cradleBaseGeo, castIronMat);
     pad.receiveShadow = true;
     cradleGroup.add(pad);
 
-    const notchFront = new THREE.Mesh(cradleNotchGeo, mats.brass);
+    const notchFront = new THREE.Mesh(cradleNotchGeo, brushedSteelMat);
     notchFront.position.set(0, 0.04, 0.16);
     cradleGroup.add(notchFront);
 
-    const notchBack = new THREE.Mesh(cradleNotchGeo, mats.brass);
+    const notchBack = new THREE.Mesh(cradleNotchGeo, brushedSteelMat);
     notchBack.position.set(0, 0.06, -0.16);
     cradleGroup.add(notchBack);
 
-    cradleGroup.visible = i < 3; // Level 1 starts with 3 unlocked slots
+    cradleGroup.visible = i < 3;
     collectionTrayGroup.add(cradleGroup);
     collectionSlotCradles.push(cradleGroup);
 
-    // Dedicated sword sitting cleanly in slot i (handle forward, blade angled cleanly, no overlap)
     const swordHolder = new THREE.Group();
     swordHolder.position.set(pos.x, pos.y, pos.z);
+    swordHolder.userData.baseY = pos.y;
 
     const swordMesh = createWeaponMeshById('woodenSword', mats, 1);
     swordMesh.scale.setScalar(0.68);
-    // Oriented neatly along the slot cradle with slight presentation tilt so hilt & blade are both visible
     swordMesh.rotation.set(Math.PI / 2 - 0.18, 0, 0);
     swordHolder.add(swordMesh);
 
@@ -1409,27 +1331,24 @@ function createWoodenSwordFactory(mats: ShopMaterials): WoodenSwordFactoryRig {
   pickupZoneRing.visible = false;
   root.add(pickupZoneRing);
 
-  // 5. Floating Status Billboard & MAX Badge
   const statusCanvas = document.createElement('canvas');
-  statusCanvas.width = 512;
-  statusCanvas.height = 200;
+  statusCanvas.width = 64;
+  statusCanvas.height = 64;
   const statusTexture = new THREE.CanvasTexture(statusCanvas);
   statusTexture.colorSpace = THREE.SRGBColorSpace;
-  const statusMat = new THREE.SpriteMaterial({
-    map: statusTexture,
-    transparent: true,
-    depthTest: false,
-  });
-  const statusBillboard = new THREE.Sprite(statusMat);
-  statusBillboard.position.set(factoryX, 3.3, machineZ + 0.35);
-  statusBillboard.scale.set(2.45, 0.98, 1);
-  statusBillboard.renderOrder = 22;
-  root.add(statusBillboard);
+  const statusBillboard = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: statusTexture, transparent: true, depthTest: false }),
+  );
+  statusBillboard.visible = false;
 
   const maxBadgeSprite = createMaxBadgeSprite();
-  maxBadgeSprite.position.set(factoryX, 1.55, collectionZ);
   maxBadgeSprite.visible = false;
-  root.add(maxBadgeSprite);
+
+  const themeExtra: ThemedFactoryExtraAnim = {
+    themeKind: 'wooden_press',
+    sawBlade,
+    sawdustTimer: 0.1,
+  };
 
   const rig: WoodenSwordFactoryRig = {
     root,
@@ -1456,9 +1375,13 @@ function createWoodenSwordFactory(mats: ShopMaterials): WoodenSwordFactoryRig {
     maxBadgeSprite,
     lastStatusKey: '',
     lastReadyCount: 0,
-    collectionWorldPos: { x: factoryX, z: collectionZ + 0.65 },
+    collectionWorldPos: {
+      x: factoryX,
+      z: SHOP_LAYOUT.factories.woodenSword.pickupSpot.z,
+    },
     singleConveyorGroup,
     mechanicalUpgrade,
+    themeExtra,
   };
 
   syncFactoryVisualLevel(rig, 1, false);
@@ -1474,8 +1397,10 @@ export function syncFactoryVisualLevel(
   ([1, 2, 3, 4, 5] as FactoryLevel[]).forEach((lv) => {
     rig.levelGroups[lv].visible = lv <= level;
   });
-  // Keep factory footprint compact and well-proportioned across all levels (+5% bulk when Mechanical Dual-Line is active)
-  const scaleBoost = 1 + (level - 1) * 0.02 + (mechanicalDual ? 0.045 : 0);
+  // Preserve compact back-wall factory footprint across all levels
+  const baseScale = SHOP_LAYOUT.factories.woodenSword.footprintScale;
+  const scaleBoost = baseScale * (1 + (level - 1) * 0.02 + (mechanicalDual ? 0.03 : 0));
+  rig.machineGroup.userData.baseScale = scaleBoost;
   rig.machineGroup.scale.set(scaleBoost, scaleBoost, scaleBoost);
 
   if (rig.singleConveyorGroup) {
@@ -1484,6 +1409,13 @@ export function syncFactoryVisualLevel(
   if (rig.mechanicalUpgrade) {
     rig.mechanicalUpgrade.root.visible = mechanicalDual;
   }
+
+  // Widen the front output tray cleanly when Mechanical Dual-Line is active
+  rig.collectionTrayGroup.scale.set(
+    mechanicalDual ? 1.04 : 0.82,
+    0.82,
+    mechanicalDual ? 0.86 : 0.82,
+  );
 
   const capacitiesByLevel: Record<FactoryLevel, number> = {
     1: 3,
@@ -1499,7 +1431,8 @@ export function syncFactoryVisualLevel(
 }
 
 /**
- * Animates the complete Factory -> Moving Conveyor Belt (Single or Mechanical Dual-Line) -> Slotted Collection Platform pipeline.
+ * Animates the complete Factory -> Moving Straight Conveyor Belt (Single or Parallel Dual-Line)
+ * -> Elastic Pop-In Output Platform + Live Per-Factory Mechanical & VFX Animations.
  */
 export function updateFactoryConveyorAndArm(
   rig: WoodenSwordFactoryRig,
@@ -1514,49 +1447,47 @@ export function updateFactoryConveyorAndArm(
   mechanicalDual = false,
   lane2ConveyorActive = false,
   lane2ConveyorProgress = 0,
+  vfx?: FactoryVfxManager,
 ): void {
   const beltRunning = !isMaxPaused || conveyorActive || (mechanicalDual && lane2ConveyorActive);
 
-  // 1. Machine gears, reciprocating press ram, and theme animations
+  // 1. Machine gears & theme-specific mechanical/VFX animations for ALL 6 factories
   const extRig = rig as ExtendedWeaponFactoryRig;
   if (beltRunning) {
     const gearSpeed = (2.6 + level * 0.65 + (mechanicalDual ? 1.2 : 0)) * dt;
     for (let i = 0; i < rig.rotatingGears.length; i++) {
       rig.rotatingGears[i].rotation.x += (i % 2 === 0 ? 1 : -1) * gearSpeed;
     }
-    if (extRig.themeExtra) {
-      rig.pressRamMesh.position.y = 1.35 + Math.sin(elapsed * (5.0 + level * 0.7)) * 0.08;
-    } else {
-      rig.pressRamMesh.position.y = 1.94 + Math.sin(elapsed * (5.5 + level * 0.8)) * 0.1;
-      const glowMat = rig.furnaceGlowMesh.material as THREE.MeshBasicMaterial;
-      glowMat.color.setHex(Math.sin(elapsed * 8) > 0 ? 0xf97316 : 0xfacc15);
-    }
   }
   if (extRig.themeExtra) {
-    animateThemedFactoryExtra(extRig, dt, elapsed, beltRunning);
+    animateThemedFactoryExtra(extRig, dt, elapsed, beltRunning, vfx);
   }
 
-  // 1B. Mechanical Dual-Line Mode: continuously rotating interlocking gears + two independent curved side conveyors
+  // 1B. Straight Parallel Dual-Line Mode (Two clean front belts — ZERO U-wrap!)
   if (mechanicalDual && rig.mechanicalUpgrade) {
     const mech = rig.mechanicalUpgrade;
     if (beltRunning) {
       const mechGearSpeed = 4.2 * dt;
       for (let i = 0; i < mech.mechanicalGears.length; i++) {
         const g = mech.mechanicalGears[i];
-        // Even indices = vertical side fly-gears (rotate X), odd indices = horizontal roof drive gears (rotate Y)
         if (i % 2 === 0) {
           g.rotation.x += (i < 2 ? 1 : -1) * mechGearSpeed;
         } else {
           g.rotation.y += (i < 2 ? 1 : -1) * mechGearSpeed * 1.15;
         }
       }
-      const dualBeltSpeed = 1.95 * dt;
+      const dualBeltSpeed = 2.05 * dt;
       for (let i = 0; i < mech.dualBeltTextures.length; i++) {
         mech.dualBeltTextures[i].offset.y -= dualBeltSpeed;
       }
+      if (mech.dualRollers) {
+        for (let i = 0; i < mech.dualRollers.length; i++) {
+          mech.dualRollers[i].rotation.x += dualBeltSpeed * 4.5;
+        }
+      }
     }
 
-    // Left curved side conveyor (Lane 1)
+    // Left straight parallel belt (Lane 1) with elastic pop-in bounce
     if (conveyorActive) {
       const pt1 = getDualConveyorPathPoint(
         -1,
@@ -1565,16 +1496,16 @@ export function updateFactoryConveyorAndArm(
         mech.machineZ,
         mech.collectionZ,
       );
+      const pop1 = computePopInBounce(Math.min(1, conveyorProgress / 0.24));
       mech.lane1WeaponMesh.visible = true;
-      mech.lane1WeaponMesh.position.set(pt1.x, pt1.y, pt1.z);
+      mech.lane1WeaponMesh.position.set(pt1.x, pt1.y + pop1.yLift, pt1.z);
       mech.lane1WeaponMesh.rotation.set(Math.PI / 2, pt1.yaw, Math.PI / 2);
-      const emerge1 = THREE.MathUtils.lerp(0.68, 0.86, Math.min(1, conveyorProgress * 4.5));
-      mech.lane1WeaponMesh.scale.setScalar(emerge1);
+      mech.lane1WeaponMesh.scale.setScalar(0.84 * pop1.scale);
     } else {
       mech.lane1WeaponMesh.visible = false;
     }
 
-    // Right curved side conveyor (Lane 2 — 28% faster!)
+    // Right straight parallel belt (Lane 2) with elastic pop-in bounce
     if (lane2ConveyorActive) {
       const pt2 = getDualConveyorPathPoint(
         1,
@@ -1583,11 +1514,11 @@ export function updateFactoryConveyorAndArm(
         mech.machineZ,
         mech.collectionZ,
       );
+      const pop2 = computePopInBounce(Math.min(1, lane2ConveyorProgress / 0.24));
       mech.lane2WeaponMesh.visible = true;
-      mech.lane2WeaponMesh.position.set(pt2.x, pt2.y, pt2.z);
+      mech.lane2WeaponMesh.position.set(pt2.x, pt2.y + pop2.yLift, pt2.z);
       mech.lane2WeaponMesh.rotation.set(Math.PI / 2, pt2.yaw, Math.PI / 2);
-      const emerge2 = THREE.MathUtils.lerp(0.68, 0.86, Math.min(1, lane2ConveyorProgress * 4.5));
-      mech.lane2WeaponMesh.scale.setScalar(emerge2);
+      mech.lane2WeaponMesh.scale.setScalar(0.84 * pop2.scale);
     } else {
       mech.lane2WeaponMesh.visible = false;
     }
@@ -1600,145 +1531,75 @@ export function updateFactoryConveyorAndArm(
       rig.mechanicalUpgrade.lane2WeaponMesh.visible = false;
     }
 
-    // 2. Continuous Single Conveyor Belt Movement (Scrolling Texture + Moving Slats + Rotating Rollers)
+    // 2. Continuous Single Straight Front Conveyor Belt Movement
     if (beltRunning) {
       const beltLinearSpeed = 1.45 + level * 0.15;
       rig.conveyorBeltTexture.offset.y -= beltLinearSpeed * dt * 0.85;
       for (let i = 0; i < rig.conveyorRollers.length; i++) {
         rig.conveyorRollers[i].rotation.x += beltLinearSpeed * dt * 4.5;
       }
-      const slatSpan = 1.5;
+      const slatSpan = 0.86;
       for (let i = 0; i < rig.conveyorSlats.length; i++) {
         const slat = rig.conveyorSlats[i];
-        let relZ = slat.position.z + 0.75 + beltLinearSpeed * dt;
+        let relZ = slat.position.z + slatSpan * 0.5 + beltLinearSpeed * dt;
         relZ = ((relZ % slatSpan) + slatSpan) % slatSpan;
-        slat.position.z = -0.75 + relZ;
+        slat.position.z = -slatSpan * 0.5 + relZ;
       }
     }
 
-    // 3. Synchronized Conveyor Weapon & 7-Step Mechanical Transfer Arm Sequence
-    const arm = rig.mechanicalArm;
-    const standbyTurretY = -1.25; // Facing conveyor pickup zone
-  const standbyShoulderX = 0.22;
-  const standbyElbowX = 0.34;
-  const standbyWristX = -0.22;
-  const standbyClawOpen = 0.095;
+    // 3. Direct Straight Conveyor Glide + Elastic Pop-In Bounce straight into Output Tray
+    const factoryWorldX = rig.machineGroup.position.x;
+    const trayWorldZ = rig.collectionTrayGroup.position.z;
+    rig.mechanicalArm.heldSword.visible = false;
 
-  const pickupHandoverPoint = 0.58;
-  const factoryWorldX = rig.machineGroup.position.x;
-  const trayWorldZ = rig.collectionTrayGroup.position.z;
-
-  if (conveyorActive) {
-    if (conveyorProgress < pickupHandoverPoint) {
-      const tBelt = Math.max(0, Math.min(1, conveyorProgress / pickupHandoverPoint));
+    if (conveyorActive) {
+      const tBelt = Math.max(0, Math.min(1, conveyorProgress));
+      const pop = computePopInBounce(Math.min(1, tBelt / 0.24));
+      const startZ = rig.machineGroup.position.z + 0.72;
+      const endZ = trayWorldZ - 0.34;
+      // Gentle drop arc over the final 12% as weapon settles into the output tray
+      const dropArc = tBelt > 0.88 ? Math.sin(((tBelt - 0.88) / 0.12) * Math.PI) * 0.12 : 0;
       rig.conveyorSword.visible = true;
-      arm.heldSword.visible = false;
-
-      const startZ = rig.machineGroup.position.z + 0.87;
-      const pickupZ = trayWorldZ - 1.1;
       rig.conveyorSword.position.set(
         factoryWorldX,
-        0.535,
-        THREE.MathUtils.lerp(startZ, pickupZ, tBelt),
+        0.5 + pop.yLift + dropArc,
+        THREE.MathUtils.lerp(startZ, endZ, tBelt),
       );
-      const emergeScale = THREE.MathUtils.lerp(0.75, 0.96, Math.min(1, tBelt * 3.0));
-      rig.conveyorSword.scale.setScalar(emergeScale);
-
-      const reachFactor = Math.max(0, (tBelt - 0.45) / 0.55);
-      const targetTurretY = -1.32;
-      const targetShoulderX = THREE.MathUtils.lerp(standbyShoulderX, 0.52, reachFactor);
-      const targetElbowX = THREE.MathUtils.lerp(standbyElbowX, 0.62, reachFactor);
-      const targetWristX = THREE.MathUtils.lerp(standbyWristX, -0.42, reachFactor);
-
-      const alpha = Math.min(1, dt * 16);
-      arm.currentTurretY = THREE.MathUtils.lerp(arm.currentTurretY, targetTurretY, alpha);
-      arm.currentShoulderX = THREE.MathUtils.lerp(arm.currentShoulderX, targetShoulderX, alpha);
-      arm.currentElbowX = THREE.MathUtils.lerp(arm.currentElbowX, targetElbowX, alpha);
-      arm.currentWristX = THREE.MathUtils.lerp(arm.currentWristX, targetWristX, alpha);
-      arm.currentClawOpen = THREE.MathUtils.lerp(arm.currentClawOpen, standbyClawOpen, alpha);
+      rig.conveyorSword.scale.setScalar(0.8 * pop.scale);
     } else {
-      const tArm = Math.max(
-        0,
-        Math.min(1, (conveyorProgress - pickupHandoverPoint) / (1 - pickupHandoverPoint)),
-      );
       rig.conveyorSword.visible = false;
-      arm.heldSword.visible = true;
-
-      const targetSlotIdx = Math.min(15, readyCount);
-      const slotLocal = getCollectionSlotLocalPosition(targetSlotIdx);
-      const slotWorldX = factoryWorldX + slotLocal.x;
-      const slotWorldZ = trayWorldZ + slotLocal.z;
-      const armDx = slotWorldX - arm.root.position.x;
-      const armDz = slotWorldZ - arm.root.position.z;
-      const dropTurretY = Math.atan2(armDx, armDz);
-
-      if (tArm < 0.25) {
-        // Grasp & gradual lift
-        const u = tArm / 0.25;
-        arm.currentClawOpen = THREE.MathUtils.lerp(standbyClawOpen, 0.042, u);
-        arm.currentTurretY = -1.32;
-        arm.currentShoulderX = THREE.MathUtils.lerp(0.52, 0.08, u);
-        arm.currentElbowX = THREE.MathUtils.lerp(0.62, 0.22, u);
-        arm.currentWristX = THREE.MathUtils.lerp(-0.42, -0.15, u);
-      } else if (tArm < 0.75) {
-        // Rotate turret smoothly from conveyor to target collection slot
-        const u = (tArm - 0.25) / 0.5;
-        const smoothU = u * u * (3 - 2 * u);
-        arm.currentClawOpen = 0.042;
-        arm.currentTurretY = THREE.MathUtils.lerp(-1.32, dropTurretY, smoothU);
-        arm.currentShoulderX = 0.08 - Math.sin(u * Math.PI) * 0.12;
-        arm.currentElbowX = 0.22;
-        arm.currentWristX = -0.15;
-      } else {
-        // Lower gently into dedicated collection slot & release claws
-        const u = (tArm - 0.75) / 0.25;
-        arm.currentTurretY = dropTurretY;
-        arm.currentShoulderX = THREE.MathUtils.lerp(0.08, 0.46, u);
-        arm.currentElbowX = THREE.MathUtils.lerp(0.22, 0.55, u);
-        arm.currentWristX = THREE.MathUtils.lerp(-0.15, -0.38, u);
-        arm.currentClawOpen = u > 0.75 ? THREE.MathUtils.lerp(0.042, standbyClawOpen, (u - 0.75) / 0.25) : 0.042;
-      }
     }
-  } else {
-    // Standby / Return to Wait Pose (Arm never moves randomly when no sword is present or when full)
-    rig.conveyorSword.visible = false;
-    arm.heldSword.visible = false;
-    const alpha = Math.min(1, dt * 10);
-    arm.currentTurretY = THREE.MathUtils.lerp(arm.currentTurretY, standbyTurretY, alpha);
-    arm.currentShoulderX = THREE.MathUtils.lerp(arm.currentShoulderX, standbyShoulderX, alpha);
-    arm.currentElbowX = THREE.MathUtils.lerp(arm.currentElbowX, standbyElbowX, alpha);
-    arm.currentWristX = THREE.MathUtils.lerp(arm.currentWristX, standbyWristX, alpha);
-    arm.currentClawOpen = THREE.MathUtils.lerp(arm.currentClawOpen, standbyClawOpen, alpha);
   }
 
-    arm.turretPivot.rotation.y = arm.currentTurretY;
-    arm.shoulderPivot.rotation.x = arm.currentShoulderX;
-    arm.elbowPivot.rotation.x = arm.currentElbowX;
-    arm.wristPivot.rotation.x = arm.currentWristX;
-    arm.clawLeft.position.x = -arm.currentClawOpen;
-    arm.clawRight.position.x = arm.currentClawOpen;
-  }
-
-  // 4. Collection Platform Slots & Empty / Partially Filled / Full visual state
+  // 4. Collection Platform Slots with Elastic Pop-In Bounce on newly landed weapons
   if (readyCount > rig.lastReadyCount) {
     for (let i = rig.lastReadyCount; i < Math.min(16, readyCount); i++) {
-      rig.collectionSwordAnimScales[i] = 0.25;
+      rig.collectionSwordAnimScales[i] = 0.001;
     }
   }
   rig.lastReadyCount = readyCount;
 
   for (let i = 0; i < rig.collectionSwords.length; i++) {
+    const slotMesh = rig.collectionSwords[i];
+    if (slotMesh.userData.baseY === undefined) {
+      slotMesh.userData.baseY = slotMesh.position.y;
+    }
+    const baseY = slotMesh.userData.baseY as number;
     const visible = i < readyCount;
-    rig.collectionSwords[i].visible = visible;
+    slotMesh.visible = visible;
     if (visible) {
       if (rig.collectionSwordAnimScales[i] < 1) {
         rig.collectionSwordAnimScales[i] = Math.min(
           1,
-          rig.collectionSwordAnimScales[i] + dt * 6.5,
+          rig.collectionSwordAnimScales[i] + dt * 3.4,
         );
+        const pop = computePopInBounce(rig.collectionSwordAnimScales[i]);
+        slotMesh.scale.setScalar(pop.scale);
+        slotMesh.position.y = baseY + pop.yLift;
+      } else {
+        slotMesh.scale.setScalar(1);
+        slotMesh.position.y = baseY;
       }
-      const s = rig.collectionSwordAnimScales[i];
-      rig.collectionSwords[i].scale.setScalar(s);
     }
     rig.collectionSlotCradles[i].visible = i < bufferCapacity;
   }
@@ -1785,23 +1646,29 @@ function getGoldCoinMaterials(): {
 
 export function createSingleGoldCoinMesh(): THREE.Group {
   const g = new THREE.Group();
+  g.userData.dynamic = true;
+  const fallback = new THREE.Group();
   const { face, rim } = getGoldCoinMaterials();
   const body = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.115, 0.036, 16), face);
   body.castShadow = true;
-  g.add(body);
+  fallback.add(body);
   const edge = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.015, 6, 16), rim);
   edge.rotation.x = Math.PI / 2;
-  g.add(edge);
+  fallback.add(edge);
   const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.036, 0), rim);
   crest.scale.set(1, 0.35, 1);
   crest.position.y = 0.018;
-  g.add(crest);
+  fallback.add(crest);
+  g.add(fallback);
+  attachWorld1CoinToGroup(g, fallback, { stackCount: 1, scale: 1.08 });
   return g;
 }
 
 function createCashBundleMesh(): THREE.Group {
-  // Gleaming 3D stack of 4 medieval embossed golden coins
+  // Gleaming 3D stack of 4 medieval embossed Coin.fbx coins (with procedural fallback)
   const g = new THREE.Group();
+  g.userData.dynamic = true;
+  const fallback = new THREE.Group();
   const { face, rim } = getGoldCoinMaterials();
   const coinGeo = new THREE.CylinderGeometry(0.118, 0.118, 0.034, 14);
   const innerGeo = new THREE.CylinderGeometry(0.076, 0.076, 0.038, 12);
@@ -1812,14 +1679,16 @@ function createCashBundleMesh(): THREE.Group {
     const coin = new THREE.Mesh(coinGeo, face);
     coin.position.set(jitterX, c * 0.036, jitterZ);
     coin.castShadow = true;
-    g.add(coin);
+    fallback.add(coin);
 
     if (c === 3) {
       const emboss = new THREE.Mesh(innerGeo, rim);
       emboss.position.set(jitterX, c * 0.036 + 0.002, jitterZ);
-      g.add(emboss);
+      fallback.add(emboss);
     }
   }
+  g.add(fallback);
+  attachWorld1CoinToGroup(g, fallback, { stackCount: 4, scale: 1.05 });
   return g;
 }
 
@@ -1967,6 +1836,7 @@ export function createTycoonWorldRigs(
     woodenSword: woodenSwordFactory,
   } as Record<TycoonWeaponId, WoodenSwordFactoryRig | ExtendedWeaponFactoryRig>;
 
+  // Legacy scattered display racks are permanently removed — replaced by Unified Counters #1 & #2
   const displayRacks: Partial<Record<TycoonWeaponId, WeaponDisplayRackRig>> = {};
 
   for (const wid of TYCOON_WEAPON_ORDER) {
@@ -1975,16 +1845,27 @@ export function createTycoonWorldRigs(
     const fRig = createThemedWeaponFactoryRig(cfg, mats);
     sceneRoot.add(fRig.root);
     factories[wid] = fRig;
-
-    const rRig = createWeaponDisplayRackRig(cfg, mats);
-    sceneRoot.add(rRig.root);
-    displayRacks[wid] = rRig;
   }
+
+  const unifiedCounter1 = createUnifiedCounterRig(1, mats);
+  sceneRoot.add(unifiedCounter1.root);
+
+  const unifiedCounter2 = createUnifiedCounterRig(2, mats);
+  unifiedCounter2.root.visible = false;
+  sceneRoot.add(unifiedCounter2.root);
+
+  const unifiedCounters: Record<1 | 2, UnifiedCounterRig> = {
+    1: unifiedCounter1,
+    2: unifiedCounter2,
+  };
 
   const hall2Wing = createHall2RoyalWingRig(mats, (x, z) => createCashPileRig(x, z));
   sceneRoot.add(hall2Wing.root);
 
-  const cashPile = createCashPileRig(4.35, 2.25);
+  const cashPile = createCashPileRig(
+    SHOP_LAYOUT.counters[1].cashPilePos.x,
+    SHOP_LAYOUT.counters[1].cashPilePos.z,
+  );
   sceneRoot.add(cashPile.group);
 
   return {
@@ -1992,6 +1873,7 @@ export function createTycoonWorldRigs(
     woodenSwordFactory,
     factories,
     displayRacks,
+    unifiedCounters,
     hall2Wing,
     cashPile,
     cashPile2: hall2Wing.cashPile2,

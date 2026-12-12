@@ -12,25 +12,22 @@ import { STRINGS } from '../game/i18n';
 import { GameSettings } from '../game/settings';
 import {
   formatLocalDateKey,
-  getEffectiveFactoryBufferCapacity,
-  getRackCapacityForWeapon,
   getXpProgressForLevel,
   isFactoryAtMaxBuffer,
+  TYCOON_FIRST_FACTORY_COST,
 } from '../game/tycoon';
 import { HudSnapshot, RackCategoryId } from '../game/types';
 import { VirtualJoystick } from './VirtualJoystick';
-import { CoinSvg, ShopDoorIcon, SwordSvg, WeaponIcon } from './WeaponIcons';
+import { CoinSvg, ShopDoorIcon } from './WeaponIcons';
 import type { ManagementTab } from './ShopManagementSheet';
 import type { TycoonModalType } from './TycoonModals';
 
 interface GameHudProps {
   hud: HudSnapshot;
   settings: GameSettings;
-  hudHidden: boolean;
   activeTycoonModal?: TycoonModalType;
   upgradedBannerTier: 2 | 3 | null;
   goldFlyTrigger?: { id: number; amount: number; x: number; y: number } | null;
-  onToggleHudHidden: () => void;
   onToggleCameraMode?: () => void;
   onToggleShopOpen: () => void;
   onUpgradeShopTier?: () => void;
@@ -38,7 +35,6 @@ interface GameHudProps {
   onOpenOrders: (initialTab?: 'active' | 'board') => void;
   onOpenGoldenOffer: () => void;
   onOpenTycoonModal?: (modal: Exclude<TycoonModalType, null>) => void;
-  onCollectCashPile?: () => void;
   onJoystickChange: (dx: number, dy: number) => void;
   onPrimaryInteract: () => void;
   onPause: () => void;
@@ -47,16 +43,13 @@ interface GameHudProps {
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
   settings,
-  hudHidden,
   activeTycoonModal = null,
   goldFlyTrigger = null,
-  onToggleHudHidden,
   onToggleShopOpen,
   onOpenManageShop,
   onOpenOrders,
   onOpenGoldenOffer,
   onOpenTycoonModal,
-  onCollectCashPile,
   onJoystickChange,
   onPrimaryInteract,
   onPause,
@@ -64,11 +57,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   const t = STRINGS[settings.language];
   const tycoon = hud.tycoon;
   const woodFactory = tycoon?.factories?.woodenSword ?? tycoon?.factory;
-  const factoryBufferCap = woodFactory ? getEffectiveFactoryBufferCapacity(woodFactory) : 3;
   const factoryIsMaxPaused = woodFactory ? isFactoryAtMaxBuffer(woodFactory) : false;
-  const woodRackCap = tycoon ? getRackCapacityForWeapon(tycoon, 'woodenSword') : hud.maxPerWeapon;
   const carryStackCount = hud.playerCarryStack?.length ?? (hud.playerCarrying ? 1 : 0);
-  const carryCap = hud.playerCarryCapacity ?? 2;
   const xpProgress = getXpProgressForLevel(tycoon?.playerXp ?? 0);
   const xpPercent = Math.round(xpProgress.progress01 * 100);
 
@@ -290,33 +280,6 @@ export const GameHud: React.FC<GameHudProps> = ({
     return 'normal';
   };
 
-  if (hudHidden) {
-    return (
-      <div
-        dir={t.dir}
-        className="fixed inset-0 z-20 pointer-events-none safe-hud-padding flex justify-end items-start gap-1.5 p-2.5 sm:p-4"
-      >
-        <button
-          type="button"
-          tabIndex={-1}
-          data-testid="toggle-hud-btn"
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onToggleHudHidden();
-          }}
-          aria-label={t.showHudBtn}
-          className="pointer-events-auto btn-medieval-bronze min-h-[38px] px-3 py-1.5 rounded-xl flex items-center gap-1.5 text-xs font-bold cursor-pointer opacity-85 hover:opacity-100"
-        >
-          <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#f3c45d]" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-            <circle cx="12" cy="12" r="3" />
-          </svg>
-          <span>{t.showHudBtn}</span>
-        </button>
-      </div>
-    );
-  }
-
   const factoryState = getNavButtonState('factory', !factoryBuilt);
   const upgradeState = getNavButtonState('carry_build', false);
   const hrState = getNavButtonState('hr', !hrUnlocked);
@@ -354,34 +317,34 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* SECTION 3: TOP BAR (LTR so Top-Left HUD is always anchored in the Top-Left corner) */}
       <div className="flex flex-col gap-1.5 w-full">
-        <div dir="ltr" className="flex items-start justify-between gap-2 w-full">
-          {/* Top-Left Compact Modern Cartoon Tycoon HUD (Calm Slate-Navy & Matte Gold) */}
+        <div dir="ltr" className="flex items-start justify-between gap-1.5 sm:gap-2 w-full">
+          {/* Top-Left Compact Modern Cartoon Tycoon HUD (Level + Gold only, tight auto-height) */}
           <div
             data-testid="hud-top-bar"
-            className="pointer-events-auto flex flex-wrap items-center gap-2 sm:gap-2.5 rounded-2xl bg-[#1E2538]/95 px-2.5 py-1.5 sm:px-3 sm:py-2 border-2 border-[#E0B354]/70 shadow-[0_8px_22px_rgba(10,13,22,0.5)]"
+            className="pointer-events-auto inline-flex items-center gap-1.5 sm:gap-2.5 rounded-2xl bg-[#1E2538]/95 px-2 py-1 sm:px-3 sm:py-2 border-2 border-[#E0B354]/70 shadow-[0_8px_22px_rgba(10,13,22,0.5)] min-w-0 shrink"
           >
             {/* 1. Player Avatar + LEVEL X + Animated XP Progress Bar */}
             <div
               data-testid="hud-player-level-card"
-              className="flex items-center gap-2 pr-2 border-r border-[#333E5A]"
+              className="flex items-center gap-1.5 sm:gap-2 pr-1.5 sm:pr-2 border-r border-[#333E5A] min-w-0"
             >
-              <div className="relative flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl border-2 border-[#E0B354]/80 bg-gradient-to-b from-[#3A5A8C] to-[#263C63] text-[#F5EFE2] shadow-md shrink-0">
-                <Shield className="h-5 w-5 text-[#E8C87A] drop-shadow" />
-                <span className="absolute -bottom-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-md bg-[#E0B354] px-1 text-[9px] font-black text-[#1A1F2E] border border-[#1E2538]">
+              <div className="relative flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-xl border-2 border-[#E0B354]/80 bg-gradient-to-b from-[#3A5A8C] to-[#263C63] text-[#F5EFE2] shadow-md shrink-0">
+                <Shield className="h-4 w-4 sm:h-5 sm:w-5 text-[#E8C87A] drop-shadow" />
+                <span className="absolute -bottom-1 -right-1 flex h-3.5 sm:h-4 min-w-[14px] sm:min-w-[16px] items-center justify-center rounded-md bg-[#E0B354] px-0.5 sm:px-1 text-[8px] sm:text-[9px] font-black text-[#1A1F2E] border border-[#1E2538]">
                   {xpProgress.level}
                 </span>
               </div>
-              <div className="flex flex-col min-w-[98px] sm:min-w-[120px]">
-                <div className="flex items-center justify-between gap-1.5">
+              <div className="flex flex-col min-w-[74px] sm:min-w-[116px]">
+                <div className="flex items-center justify-between gap-1 sm:gap-1.5">
                   <span
                     data-testid="hud-player-level"
-                    className="text-xs sm:text-sm font-black tracking-wide text-[#F5EFE2] leading-none"
+                    className="text-[11px] sm:text-sm font-black tracking-wide text-[#F5EFE2] leading-none whitespace-nowrap"
                   >
                     المستوى {xpProgress.level}
                   </span>
                   <span
                     data-testid="hud-player-xp"
-                    className="text-[10px] sm:text-[11px] font-extrabold text-[#E0B354] font-mono-num leading-none"
+                    className="text-[9px] sm:text-[11px] font-extrabold text-[#E0B354] font-mono-num leading-none whitespace-nowrap"
                   >
                     {xpProgress.isMaxLevel
                       ? 'أقصى'
@@ -389,7 +352,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   </span>
                 </div>
                 <div
-                  className={`mt-1.5 h-2.5 w-full rounded-full bg-[#131826] overflow-hidden border transition-all duration-200 ${
+                  className={`mt-1 sm:mt-1.5 h-2 sm:h-2.5 w-full rounded-full bg-[#131826] overflow-hidden border transition-all duration-200 ${
                     xpGainPulse
                       ? 'border-[#2EB872] shadow-[0_0_8px_rgba(46,184,114,0.65)] scale-[1.02]'
                       : 'border-[#333E5A]'
@@ -408,60 +371,17 @@ export const GameHud: React.FC<GameHudProps> = ({
             <div
               ref={goldPillRef}
               key={goldPopKey > 0 ? `gold-pop-${goldPopKey}` : 'gold-static'}
-              className={`flex items-center gap-1.5 rounded-xl bg-[#141928] border border-[#E0B354]/45 px-2.5 py-1 ${
+              className={`flex items-center gap-1 sm:gap-1.5 rounded-xl bg-[#141928] border border-[#E0B354]/45 px-1.5 py-0.5 sm:px-2.5 sm:py-1 shrink-0 ${
                 goldPopKey > 0 ? 'animate-hud-gold-pop' : ''
               }`}
             >
-              <CoinSvg className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
+              <CoinSvg className="w-3.5 h-3.5 sm:w-5 sm:h-5 shrink-0" />
               <div
                 data-testid="hud-gold"
-                className="text-sm sm:text-base font-black text-[#E8C87A] font-mono-num leading-tight"
+                className="text-xs sm:text-base font-black text-[#E8C87A] font-mono-num leading-tight whitespace-nowrap"
               >
                 {Math.round(hud.gold).toLocaleString('en-US')}
               </div>
-            </div>
-
-            {/* 3. Live Carry Counter (e.g. 2/5) */}
-            <div
-              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1 transition-colors ${
-                carryStackCount >= carryCap
-                  ? 'bg-[#E0B354]/18 border-[#E0B354]/70'
-                  : carryStackCount > 0
-                    ? 'bg-[#3D689E]/25 border-[#6E9ED6]/65'
-                    : 'bg-[#141928] border-[#333E5A]'
-              }`}
-            >
-              <SwordSvg className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span
-                data-testid="hud-carry-stack"
-                className={`text-xs sm:text-sm font-black font-mono-num leading-tight ${
-                  carryStackCount >= carryCap
-                    ? 'text-[#E8C87A]'
-                    : carryStackCount > 0
-                      ? 'text-[#9CC3ED]'
-                      : 'text-[#DCD4C6]'
-                }`}
-              >
-                {carryStackCount}/{carryCap}
-              </span>
-            </div>
-
-            {/* 4. Compact Factory & Rack Status */}
-            <div className="hidden md:flex items-center gap-2 pl-1 border-l border-[#333E5A] text-xs font-black font-mono-num">
-              <span
-                data-testid="hud-factory-status"
-                className={factoryIsMaxPaused ? 'text-[#E07A7A]' : 'text-[#6AD19B]'}
-              >
-                {tycoon?.builtPads.factory_wooden_sword && woodFactory
-                  ? factoryIsMaxPaused
-                    ? 'ممتلئ'
-                    : `م${woodFactory.level}${woodFactory.mechanicalDual ? '⚙' : ''} (${woodFactory.readyCount}/${factoryBufferCap})`
-                  : '0/0'}
-              </span>
-              <span className="text-[#4B5878]">•</span>
-              <span data-testid="hud-rack-stock" className="text-[#DCD4C6]">
-                {hud.inventory.woodenSword ?? 0}/{woodRackCap}
-              </span>
             </div>
           </div>
 
@@ -514,31 +434,6 @@ export const GameHud: React.FC<GameHudProps> = ({
             <button
               type="button"
               tabIndex={-1}
-              data-testid="toggle-hud-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onToggleHudHidden();
-              }}
-              aria-label={t.hideHudBtn}
-              className="btn-medieval-bronze min-w-[38px] min-h-[38px] sm:min-w-[42px] sm:min-h-[42px] px-2 rounded-xl flex items-center justify-center cursor-pointer active:scale-95"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="w-4 h-4 text-[#e6d7be]"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-              >
-                <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
-                <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
-                <line x1="1" y1="1" x2="23" y2="23" />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              tabIndex={-1}
               data-testid="pause-btn"
               onClick={(e) => {
                 e.currentTarget.blur();
@@ -555,40 +450,22 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        {/* QUICK ACTION PILLS (Zero Text Toasts & Zero Center Reward Bubbles) */}
+        {/* QUICK ACTION PILLS (Zero Text Toasts, Zero Floating Earnings Pill, Zero Carry Counter) */}
         <div className="flex flex-col items-center gap-1.5 pointer-events-none">
-          {tycoon &&
-            (!tycoon.starterBonusClaimed ||
-              (tycoon.cashPileGold ?? 0) + (tycoon.cashPile2Gold ?? 0) > 0) && (
-              <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
-                {!tycoon.starterBonusClaimed && onOpenTycoonModal && (
-                  <button
-                    type="button"
-                    data-testid="hud-claim-starter-pill"
-                    onClick={() => onOpenTycoonModal('starter_daily')}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-xl bg-gradient-to-b from-[#3AC47D] to-[#2EB872] text-[#141A29] text-xs font-black border-2 border-[#96E2BA]/70 shadow-md cursor-pointer transition active:scale-95"
-                  >
-                    <span>مكافأة</span>
-                    <span dir="ltr" className="font-mono-num">+50</span>
-                    <CoinSvg className="w-3.5 h-3.5 shrink-0" />
-                  </button>
-                )}
-                {(tycoon.cashPileGold ?? 0) + (tycoon.cashPile2Gold ?? 0) > 0 &&
-                  onCollectCashPile && (
-                    <button
-                      type="button"
-                      data-testid="hud-cash-pile-btn"
-                      onClick={onCollectCashPile}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-xl bg-gradient-to-b from-[#E8C06A] to-[#D4A443] text-[#1A1F2E] text-xs font-black border-2 border-[#F5EFE2]/70 shadow-md cursor-pointer active:scale-95"
-                    >
-                      <CoinSvg className="w-4 h-4 shrink-0" />
-                      <span dir="ltr" className="font-mono-num">
-                        +{((tycoon.cashPileGold ?? 0) + (tycoon.cashPile2Gold ?? 0)).toLocaleString('en-US')}
-                      </span>
-                    </button>
-                  )}
-              </div>
-            )}
+          {tycoon && !tycoon.starterBonusClaimed && onOpenTycoonModal && (
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                data-testid="hud-claim-starter-pill"
+                onClick={() => onOpenTycoonModal('starter_daily')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-xl bg-gradient-to-b from-[#3AC47D] to-[#2EB872] text-[#141A29] text-xs font-black border-2 border-[#96E2BA]/70 shadow-md cursor-pointer transition active:scale-95"
+              >
+                <span>مكافأة</span>
+                <span dir="ltr" className="font-mono-num">+50</span>
+                <CoinSvg className="w-3.5 h-3.5 shrink-0" />
+              </button>
+            </div>
+          )}
 
           {hud.goldenOffer && (
             <button
@@ -604,28 +481,6 @@ export const GameHud: React.FC<GameHudProps> = ({
               <CoinSvg className="w-4 h-4 shrink-0 text-[#1A1F2E]" />
               <span>{t.goldenBannerWaiting}</span>
             </button>
-          )}
-
-          {carryStackCount > 0 && (
-            <div
-              data-testid="carrying-banner"
-              className="px-3.5 py-1 rounded-xl border-2 border-[#6E9ED6]/75 bg-[#1E2538]/95 flex items-center gap-1.5 text-xs font-black text-[#E5ECF7] shadow-lg"
-            >
-              {Array.from(
-                new Set(
-                  hud.playerCarryStack && hud.playerCarryStack.length > 0
-                    ? hud.playerCarryStack
-                    : [hud.playerCarrying ?? 'woodenSword'],
-                ),
-              )
-                .slice(0, 4)
-                .map((wId) => (
-                  <WeaponIcon key={wId} weaponId={wId} className="w-4 h-4 shrink-0" />
-                ))}
-              <span className="font-mono-num">
-                {carryStackCount}/{carryCap}
-              </span>
-            </div>
           )}
         </div>
       </div>
@@ -694,7 +549,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   >
                     {!factoryBuilt ? (
                       <>
-                        <span>100</span>
+                        <span>{TYCOON_FIRST_FACTORY_COST}</span>
                         <CoinSvg className="w-3 h-3 shrink-0" />
                       </>
                     ) : factoryIsMaxPaused ? (
@@ -729,15 +584,6 @@ export const GameHud: React.FC<GameHudProps> = ({
                   }`}
                 />
                 <span>التطوير</span>
-                <span
-                  className={`font-mono-num text-[10px] font-black px-1.5 py-0.5 rounded-md ${
-                    upgradeState === 'active'
-                      ? 'bg-slate-950/25 text-slate-950'
-                      : 'bg-sky-500/20 text-sky-300'
-                  }`}
-                >
-                  {carryStackCount}/{carryCap}
-                </span>
               </button>
 
               {/* 3. الموظفين */}

@@ -20,14 +20,20 @@ import {
 import {
   ARMY_COUNTER_POS,
   ARMY_SUPPLY_RACK_POS,
-  EXTRA_RACK_HALL1_POS,
-  EXTRA_RACK_HALL2_POS,
 } from './armyDriveThru';
+import {
+  SHOP_LAYOUT,
+  getAllStandaloneRackLayouts,
+  getUnifiedCounterBayLayout,
+} from './shopLayoutConfig';
 
 export interface Point2D {
   x: number;
   z: number;
 }
+
+/** Unified calm walking speed for ALL customers, matching base delivery staff speed. */
+export const CUSTOMER_WALK_SPEED = 2.45;
 
 export interface ObstacleBox {
   id: string;
@@ -83,33 +89,33 @@ export const SMITH_BAY_POSITIONS: ReadonlyArray<{
 // Main Armory Hall: X in [-11.28, +9.12], Z in [-11.28, +8.88]
 // Office Annex:     X in [9.13, +12.93], Z in [-6.2, +2.6]
 export const BASE_SHOP_OBSTACLES: ObstacleBox[] = [
-  // Outer walls of Expanded Main Armory Hall: X in [-12.90, +10.14], Z in [-15.30, +8.64]
+  // Outer walls covering both legacy west wing and v3 right wing: X in [-12.90, +19.0], Z in [-15.30, +8.64]
   { id: 'wall_left', minX: -13.56, maxX: -12.90, minZ: -15.95, maxZ: 9.3 },
-  { id: 'wall_back', minX: -13.56, maxX: 10.68, minZ: -15.95, maxZ: -15.30 },
-  // Right wall split around Office Doorway (Z in [-1.4, +0.6])
-  { id: 'wall_right_back', minX: 10.14, maxX: 10.62, minZ: -15.95, maxZ: -1.4 },
-  { id: 'wall_right_front', minX: 10.14, maxX: 10.62, minZ: 0.6, maxZ: 9.3 },
-  // Front cutaway wall split around grand entrance doorway (X in [-1.8, +1.8])
-  { id: 'wall_front_left', minX: -13.56, maxX: -1.8, minZ: 8.64, maxZ: 9.3 },
-  { id: 'wall_front_right', minX: 1.8, maxX: 10.62, minZ: 8.64, maxZ: 9.3 },
-  // Office Annex walls & desk (shifted +2.73 in X to meet widened right wall at X = 10.38)
-  { id: 'office_wall_back', minX: 10.33, maxX: 14.48, minZ: -6.55, maxZ: -6.15 },
-  { id: 'office_wall_right', minX: 14.03, maxX: 14.48, minZ: -6.55, maxZ: 2.85 },
-  { id: 'office_wall_front', minX: 10.18, maxX: 14.48, minZ: 2.45, maxZ: 2.85 },
-  { id: 'office_desk', minX: 11.33, maxX: 13.33, minZ: -5.3, maxZ: -3.9 },
+  { id: 'wall_back', minX: -13.56, maxX: 19.62, minZ: -15.95, maxZ: -15.30 },
+  // Right wall split around HR Room Doorway (Z in [-4.4, -2.2])
+  { id: 'wall_right_back', minX: 19.0, maxX: 19.62, minZ: -15.95, maxZ: -4.4 },
+  { id: 'wall_right_front', minX: 19.0, maxX: 19.62, minZ: -2.2, maxZ: 9.3 },
+  // Front cutaway wall split around compact v3 entrance doorway (X in [4.85, 7.05])
+  { id: 'wall_front_left', minX: -13.56, maxX: 4.65, minZ: 8.64, maxZ: 9.3 },
+  { id: 'wall_front_right', minX: 7.25, maxX: 19.62, minZ: 8.64, maxZ: 9.3 },
+  // HR Room Annex walls & desk
+  { id: 'office_wall_back', minX: 19.2, maxX: 23.6, minZ: -7.1, maxZ: -6.6 },
+  { id: 'office_wall_right', minX: 23.2, maxX: 23.6, minZ: -7.1, maxZ: 0.5 },
+  { id: 'office_wall_front', minX: 19.2, maxX: 23.6, minZ: 0.0, maxZ: 0.5 },
+  { id: 'office_desk', minX: 21.3, maxX: 22.9, minZ: -5.4, maxZ: -4.2 },
   // Blacksmith Bay #0 along Back Forge Wing
   { id: 'smith_bay_0', minX: -8.5, maxX: -5.1, minZ: -10.8, maxZ: -8.15 },
   // Central Forge Output Bench & Back-Right Storage Wing
   { id: 'forge_output_bench', minX: 4.2, maxX: 5.9, minZ: -10.5, maxZ: -8.65 },
   { id: 'storage_zone', minX: 7.45, maxX: 9.65, minZ: -15.15, maxZ: -13.6 },
-  // Weapons Display Racks
+  // Legacy Weapons Display Racks
   { id: 'rack_swords', minX: -9.45, maxX: -7.65, minZ: 1.15, maxZ: 4.25 },
   { id: 'rack_daggers', minX: -9.45, maxX: -7.65, minZ: -3.25, maxZ: -0.15 },
   // Medieval Order Board & Order Collection Zone
   { id: 'order_board', minX: -2.6, maxX: -1.0, minZ: -11.15, maxZ: -10.35 },
   { id: 'order_collection', minX: 0.95, maxX: 2.75, minZ: -10.95, maxZ: -9.55 },
-  // Checkout counter (front-right)
-  { id: 'checkout_counter', minX: 5.35, maxX: 6.75, minZ: 2.5, maxZ: 5.5 },
+  // Standalone Checkout counter #1
+  { id: 'checkout_counter', ...SHOP_LAYOUT.counters[1].bounds },
 ];
 
 export const TIER2_HEAVY_RACK_OBSTACLE: ObstacleBox = {
@@ -122,10 +128,10 @@ export const TIER2_HEAVY_RACK_OBSTACLE: ObstacleBox = {
 
 export const TIER2_THRONE_OBSTACLE: ObstacleBox = {
   id: 'checkout_throne',
-  minX: 5.95,
-  maxX: 6.85,
-  minZ: 4.9,
-  maxZ: 5.7,
+  minX: 15.8,
+  maxX: 16.6,
+  minZ: -1.65,
+  maxZ: -0.95,
 };
 
 export const TIER2_WOOD_CLEARANCE_OBSTACLE: ObstacleBox = {
@@ -153,10 +159,7 @@ export const SHOP_OBSTACLES: ObstacleBox[] = [...BASE_SHOP_OBSTACLES, LOCKED_OFF
 
 export const TYCOON_FACTORY_OBSTACLE: ObstacleBox = {
   id: 'tycoon_factory',
-  minX: -9.35,
-  maxX: -7.05,
-  minZ: -13.55,
-  maxZ: -9.15,
+  ...SHOP_LAYOUT.factories.woodenSword.obstacle,
 };
 
 export interface TycoonBuiltObstacleFlags {
@@ -168,6 +171,9 @@ export interface TycoonBuiltObstacleFlags {
   rack_iron_sword?: boolean;
   factory_knight_shield?: boolean;
   rack_knight_shield?: boolean;
+  rack_wooden_sword_2?: boolean;
+  rack_iron_sword_2?: boolean;
+  rack_knight_shield_2?: boolean;
   hall_2_expansion?: boolean;
   factory_battle_axe?: boolean;
   rack_battle_axe?: boolean;
@@ -176,23 +182,44 @@ export interface TycoonBuiltObstacleFlags {
   rack_royal_bow?: boolean;
   factory_arcane_staff?: boolean;
   rack_arcane_staff?: boolean;
+  rack_battle_axe_2?: boolean;
+  rack_royal_bow_2?: boolean;
+  rack_arcane_staff_2?: boolean;
   extra_rack_hall_1?: boolean;
   extra_rack_hall_2?: boolean;
   army_drive_thru?: boolean;
 }
 
 export const HALL_2_OUTER_WALL_OBSTACLES: ObstacleBox[] = [
-  { id: 'hall2_wall_west', minX: -35.65, maxX: -35.0, minZ: -15.95, maxZ: 9.3 },
-  { id: 'hall2_wall_back', minX: -35.65, maxX: -12.9, minZ: -15.95, maxZ: -15.30 },
-  { id: 'hall2_wall_front', minX: -35.65, maxX: -12.9, minZ: 8.64, maxZ: 9.3 },
+  {
+    id: 'hall2_wall_west',
+    minX: SHOP_LAYOUT.walls.leftX - 0.35,
+    maxX: SHOP_LAYOUT.hall2.minX,
+    minZ: SHOP_LAYOUT.walls.backZ - 0.25,
+    maxZ: SHOP_LAYOUT.walls.frontZ + 0.25,
+  },
+  {
+    id: 'hall2_wall_back',
+    minX: SHOP_LAYOUT.walls.leftX - 0.35,
+    maxX: SHOP_LAYOUT.hall2.maxX,
+    minZ: SHOP_LAYOUT.walls.backZ - 0.25,
+    maxZ: SHOP_LAYOUT.hall2.minZ,
+  },
+  {
+    id: 'hall2_wall_front',
+    minX: SHOP_LAYOUT.walls.leftX - 0.35,
+    maxX: SHOP_LAYOUT.hall2.maxX,
+    minZ: SHOP_LAYOUT.hall2.maxZ,
+    maxZ: SHOP_LAYOUT.walls.frontZ + 0.25,
+  },
 ];
 
 export const CASHIER_2_OBSTACLE: ObstacleBox = {
   id: 'checkout_counter_2',
-  minX: CASHIER_2_PAD_POS.x - 0.72,
-  maxX: CASHIER_2_PAD_POS.x + 0.72,
-  minZ: CASHIER_2_PAD_POS.z - 1.38,
-  maxZ: CASHIER_2_PAD_POS.z + 1.38,
+  minX: SHOP_LAYOUT.counters[2].bounds.minX,
+  maxX: SHOP_LAYOUT.counters[2].bounds.maxX,
+  minZ: SHOP_LAYOUT.counters[2].bounds.minZ,
+  maxZ: SHOP_LAYOUT.counters[2].bounds.maxZ,
 };
 
 export function getShopObstacles(
@@ -203,83 +230,97 @@ export function getShopObstacles(
 ): ObstacleBox[] {
   if (tycoonBuiltPads) {
     const hall2Open = Boolean(tycoonBuiltPads.hall_2_expansion);
-    // In unified Tycoon Mode, include ONLY outer/office walls and actually built 3D structures (zero invisible colliders!)
-    const tycoonList: ObstacleBox[] = BASE_SHOP_OBSTACLES.filter(
-      (b) =>
-        (b.id.startsWith('wall_') && !(hall2Open && b.id === 'wall_left')) ||
-        b.id.startsWith('office_') ||
-        b.id === 'storage_zone' ||
-        (b.id === 'rack_swords' && Boolean(tycoonBuiltPads.rack_wooden_sword)) ||
-        (b.id === 'checkout_counter' && Boolean(tycoonBuiltPads.checkout_counter)),
-    );
-    if (hall2Open) {
+    const hrOpen = Boolean(tycoonBuiltPads.hr_room);
+    const w = SHOP_LAYOUT.walls;
+    const h1 = SHOP_LAYOUT.hall1;
+    const hr = SHOP_LAYOUT.hrRoom;
+    const ent = SHOP_LAYOUT.entrance;
+
+    // Unified single-source Tycoon Mode walls, HR Room Annex, standalone cashiers & 6 standalone racks
+    const tycoonList: ObstacleBox[] = [
+      { id: 'wall_back', minX: w.dividingX - 0.25, maxX: w.rightX + 0.35, minZ: w.backZ - 0.25, maxZ: h1.minZ },
+      { id: 'wall_right_north', minX: h1.maxX, maxX: w.rightX + 0.35, minZ: w.backZ - 0.25, maxZ: hr.doorMinZ },
+      { id: 'wall_right_south', minX: h1.maxX, maxX: w.rightX + 0.35, minZ: hr.doorMaxZ, maxZ: w.frontZ + 0.25 },
+      { id: 'wall_front_left', minX: w.dividingX - 0.25, maxX: ent.openingMinX, minZ: h1.maxZ, maxZ: w.frontZ + 0.25 },
+      { id: 'wall_front_right', minX: ent.openingMaxX, maxX: w.rightX + 0.35, minZ: h1.maxZ, maxZ: w.frontZ + 0.25 },
+      // Restored HR Room Annex walls & management desk
+      { id: 'hr_wall_back', minX: hr.minX, maxX: hr.maxX + 0.35, minZ: hr.minZ - 0.35, maxZ: hr.minZ + 0.22 },
+      { id: 'hr_wall_east', minX: hr.maxX - 0.22, maxX: hr.maxX + 0.35, minZ: hr.minZ - 0.35, maxZ: hr.maxZ + 0.35 },
+      { id: 'hr_wall_south', minX: hr.minX, maxX: hr.maxX + 0.35, minZ: hr.maxZ - 0.22, maxZ: hr.maxZ + 0.35 },
+      {
+        id: 'hr_desk',
+        minX: hr.deskPos.x - 0.82,
+        maxX: hr.deskPos.x + 0.82,
+        minZ: hr.deskPos.z - 0.54,
+        maxZ: hr.deskPos.z + 0.54,
+      },
+    ];
+
+    if (!hrOpen) {
+      tycoonList.push({
+        id: 'hr_door_locked',
+        minX: h1.maxX,
+        maxX: w.rightX + 0.35,
+        minZ: hr.doorMinZ,
+        maxZ: hr.doorMaxZ,
+      });
+    }
+
+    if (tycoonBuiltPads.checkout_counter) {
+      tycoonList.push({ id: 'unified_counter_1', ...SHOP_LAYOUT.counters[1].bounds });
+    }
+
+    if (!hall2Open) {
+      tycoonList.push({
+        id: 'wall_dividing_left',
+        minX: w.dividingX - 0.35,
+        maxX: h1.minX,
+        minZ: w.backZ - 0.25,
+        maxZ: w.frontZ + 0.25,
+      });
+    } else {
       tycoonList.push(...HALL_2_OUTER_WALL_OBSTACLES);
+      if (tycoonBuiltPads.checkout_counter_2) {
+        tycoonList.push({ id: 'unified_counter_2', ...SHOP_LAYOUT.counters[2].bounds });
+      }
     }
-    if (tycoonBuiltPads.factory_wooden_sword) {
-      tycoonList.push(TYCOON_FACTORY_OBSTACLE);
-    }
-    // Add obstacles for built Factories #2..#6 and Display Racks #2..#6
+
+    // Add built compact back-wall factory footprints (#1..#6)
     for (const wid of TYCOON_WEAPON_ORDER) {
-      if (wid === 'woodenSword') continue;
       const cfg = WEAPON_CATALOG[wid];
       if (tycoonBuiltPads[cfg.factoryPadId]) {
         tycoonList.push({
           id: cfg.factoryPadId,
-          minX: cfg.factoryX - 1.15,
-          maxX: cfg.factoryX + 1.15,
-          minZ: cfg.machineZ - 0.9,
-          maxZ: cfg.collectionZ + 0.05,
+          ...SHOP_LAYOUT.factories[wid].obstacle,
         });
       }
-      if (tycoonBuiltPads[cfg.rackPadId]) {
+    }
+
+    // Add all built standalone display racks (up to 6 in Hall 1 + 6 in Hall 2 = 12 total)
+    for (const rack of getAllStandaloneRackLayouts()) {
+      if (tycoonBuiltPads[rack.padId] && (rack.counterId === 1 || hall2Open)) {
         tycoonList.push({
-          id: cfg.rackPadId,
-          minX: cfg.rackX - 1.25,
-          maxX: cfg.rackX + 1.25,
-          minZ: cfg.rackZ - 0.55,
-          maxZ: cfg.rackZ + 0.55,
+          id: rack.padId,
+          ...rack.obstacle,
         });
       }
     }
-    if (tycoonBuiltPads.checkout_counter_2) {
-      tycoonList.push(CASHIER_2_OBSTACLE);
-    }
-    if (tycoonBuiltPads.extra_rack_hall_1) {
-      tycoonList.push({
-        id: 'extra_rack_hall_1',
-        minX: EXTRA_RACK_HALL1_POS.x - 1.32,
-        maxX: EXTRA_RACK_HALL1_POS.x + 1.32,
-        minZ: EXTRA_RACK_HALL1_POS.z - 0.56,
-        maxZ: EXTRA_RACK_HALL1_POS.z + 0.56,
-      });
-    }
-    if (tycoonBuiltPads.extra_rack_hall_2) {
-      tycoonList.push({
-        id: 'extra_rack_hall_2',
-        minX: EXTRA_RACK_HALL2_POS.x - 1.32,
-        maxX: EXTRA_RACK_HALL2_POS.x + 1.32,
-        minZ: EXTRA_RACK_HALL2_POS.z - 0.56,
-        maxZ: EXTRA_RACK_HALL2_POS.z + 0.56,
-      });
-    }
+
     if (tycoonBuiltPads.army_drive_thru) {
       tycoonList.push({
         id: 'army_drive_thru_counter',
-        minX: ARMY_COUNTER_POS.x - 0.58,
-        maxX: ARMY_COUNTER_POS.x + 0.58,
-        minZ: ARMY_COUNTER_POS.z - 1.65,
-        maxZ: ARMY_COUNTER_POS.z + 1.65,
+        minX: ARMY_COUNTER_POS.x - 0.55,
+        maxX: ARMY_COUNTER_POS.x + 0.55,
+        minZ: ARMY_COUNTER_POS.z - 1.55,
+        maxZ: ARMY_COUNTER_POS.z + 1.55,
       });
       tycoonList.push({
         id: 'army_supply_rack',
-        minX: ARMY_SUPPLY_RACK_POS.x - 0.65,
-        maxX: ARMY_SUPPLY_RACK_POS.x + 0.65,
-        minZ: ARMY_SUPPLY_RACK_POS.z - 1.15,
-        maxZ: ARMY_SUPPLY_RACK_POS.z + 1.15,
+        minX: ARMY_SUPPLY_RACK_POS.x - 0.6,
+        maxX: ARMY_SUPPLY_RACK_POS.x + 0.6,
+        minZ: ARMY_SUPPLY_RACK_POS.z - 1.05,
+        maxZ: ARMY_SUPPLY_RACK_POS.z + 1.05,
       });
-    }
-    if (!officeUnlocked && !tycoonBuiltPads.hr_room) {
-      tycoonList.push(LOCKED_OFFICE_DOOR_BOX);
     }
     return tycoonList;
   }
@@ -305,43 +346,40 @@ export function getShopObstacles(
   return list;
 }
 
-export const CHECKOUT_QUEUE_SLOTS: Point2D[] = [
-  { x: 4.55, z: 4.0 },
-  { x: 3.55, z: 4.0 },
-  { x: 2.55, z: 4.0 },
-  { x: 1.65, z: 4.3 },
-  { x: 0.75, z: 4.6 },
-];
+export const CHECKOUT_QUEUE_SLOTS: Point2D[] = SHOP_LAYOUT.counters[1].queueSlots.map((p) => ({
+  x: p.x,
+  z: p.z,
+}));
 
 export const WAYPOINTS = {
-  spawnLeft: { x: -13.5, z: 12.6 },
-  spawnRight: { x: 14.5, z: 12.6 },
-  spawnSouth: { x: 0.0, z: 16.5 },
-  streetWest: { x: -2.4, z: 12.2 },
-  streetEast: { x: 2.4, z: 12.2 },
-  porch: { x: 0.0, z: 10.4 },
-  doorway: { x: 0.0, z: 8.88 },
-  foyer: { x: 0.0, z: 6.4 },
-  hubCenter: { x: -2.0, z: 2.2 },
-  westAisle: { x: -5.2, z: 0.4 },
-  eastAisle: { x: 3.0, z: 0.6 },
-  northAisle: { x: 2.6, z: -4.2 },
-  rackSwordsSpot: { x: -6.55, z: 2.7 },
-  rackDaggersSpot: { x: -6.55, z: -1.7 },
-  rackHeavySpot: { x: -1.0, z: 0.35 },
-  rackWoodClearanceSpot: { x: -5.55, z: 5.6 },
-  checkoutQueueSpot: { x: 3.0, z: 2.6 },
-  checkoutCounterSpot: { x: 4.55, z: 4.0 },
+  spawnLeft: { ...SHOP_LAYOUT.entrance.exitLeft },
+  spawnRight: { ...SHOP_LAYOUT.entrance.exitRight },
+  spawnSouth: { ...SHOP_LAYOUT.entrance.outsideSpawn },
+  streetWest: { x: SHOP_LAYOUT.entrance.centerX - 2.2, z: 10.9 },
+  streetEast: { x: SHOP_LAYOUT.entrance.centerX + 2.2, z: 10.9 },
+  porch: { x: SHOP_LAYOUT.entrance.centerX, z: 9.8 },
+  doorway: { x: SHOP_LAYOUT.entrance.centerX, z: SHOP_LAYOUT.entrance.doorZ },
+  foyer: { ...SHOP_LAYOUT.entrance.foyerInside },
+  hubCenter: { x: SHOP_LAYOUT.entrance.centerX, z: 4.4 },
+  westAisle: { x: 6.2, z: 4.4 },
+  eastAisle: { x: 14.4, z: 4.4 },
+  northAisle: { x: 11.4, z: -2.8 },
+  rackSwordsSpot: { ...SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot },
+  rackDaggersSpot: { ...SHOP_LAYOUT.counters[1].bays[1].customerFrontSpot },
+  rackHeavySpot: { ...SHOP_LAYOUT.counters[1].bays[2].customerFrontSpot },
+  rackWoodClearanceSpot: { ...SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot },
+  checkoutQueueSpot: { x: SHOP_LAYOUT.counters[1].cashierX, z: 4.5 },
+  checkoutCounterSpot: { ...SHOP_LAYOUT.counters[1].queueSlots[0] },
   // Player & Staff spots
-  playerSpawn: { x: -0.5, z: 3.0 },
-  cashierPost: { x: 7.45, z: 3.85 },
-  forgeOutputPickupSpot: { x: 5.05, z: -5.95 },
-  stockerIdleSpot: { x: 3.2, z: -3.6 },
+  playerSpawn: { ...SHOP_LAYOUT.playerSpawn },
+  cashierPost: { ...SHOP_LAYOUT.counters[1].cashierStandSpot },
+  forgeOutputPickupSpot: { ...SHOP_LAYOUT.factories.woodenSword.pickupSpot },
+  stockerIdleSpot: { ...SHOP_LAYOUT.staffSlots.workerIdle[1] },
   orderBoardSpot: { x: -1.8, z: -7.55 },
   orderCollectionSpot: { x: 1.85, z: -6.65 },
-  specialCustomerWaitSpot: { x: 1.85, z: -4.6 },
-  officeDoorSpot: { x: 9.35, z: -0.4 },
-  officeDeskSpot: { x: 12.3, z: -2.9 },
+  specialCustomerWaitSpot: { x: 14.0, z: 4.4 },
+  officeDoorSpot: { ...SHOP_LAYOUT.pads.hrRoom },
+  officeDeskSpot: { ...SHOP_LAYOUT.hrRoom.insideStandSpot },
 } as const;
 
 export function getRackCategoryForWeapon(weaponId: WeaponId): RackCategoryId {
@@ -374,24 +412,24 @@ export type RackBrowseZoneKey = RackCategoryId | 'wood_clearance';
 
 export const RACK_BROWSE_SLOTS: Record<RackBrowseZoneKey, ReadonlyArray<Point2D>> = {
   swords: [
-    { x: -6.55, z: 2.7 },
-    { x: -6.5, z: 1.85 },
-    { x: -6.5, z: 3.55 },
+    { ...SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot },
+    { x: SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot.x - 0.55, z: SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot.z + 0.12 },
+    { x: SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot.x + 0.55, z: SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot.z + 0.12 },
   ],
   daggers: [
-    { x: -6.55, z: -1.7 },
-    { x: -6.5, z: -2.55 },
-    { x: -6.5, z: -0.85 },
+    { ...SHOP_LAYOUT.counters[1].bays[1].customerFrontSpot },
+    { x: SHOP_LAYOUT.counters[1].bays[1].customerFrontSpot.x - 0.55, z: SHOP_LAYOUT.counters[1].bays[1].customerFrontSpot.z + 0.12 },
+    { x: SHOP_LAYOUT.counters[1].bays[1].customerFrontSpot.x + 0.55, z: SHOP_LAYOUT.counters[1].bays[1].customerFrontSpot.z + 0.12 },
   ],
   heavy: [
-    { x: -1.0, z: 0.35 },
-    { x: -1.85, z: 0.35 },
-    { x: -0.15, z: 0.35 },
+    { ...SHOP_LAYOUT.counters[1].bays[2].customerFrontSpot },
+    { x: SHOP_LAYOUT.counters[1].bays[2].customerFrontSpot.x - 0.55, z: SHOP_LAYOUT.counters[1].bays[2].customerFrontSpot.z + 0.12 },
+    { x: SHOP_LAYOUT.counters[1].bays[2].customerFrontSpot.x + 0.55, z: SHOP_LAYOUT.counters[1].bays[2].customerFrontSpot.z + 0.12 },
   ],
   wood_clearance: [
-    { x: -5.55, z: 5.6 },
-    { x: -5.45, z: 5.05 },
-    { x: -5.45, z: 6.05 },
+    { ...SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot },
+    { x: SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot.x - 0.45, z: SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot.z + 0.3 },
+    { x: SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot.x + 0.45, z: SHOP_LAYOUT.counters[1].bays[0].customerFrontSpot.z + 0.3 },
   ],
 };
 
@@ -400,76 +438,68 @@ export const RACK_BROWSE_SLOTS: Record<RackBrowseZoneKey, ReadonlyArray<Point2D>
  * around the Factory Collection Platform, Sword Display Rack, and Idle Line
  * so workers never overlap each other or collide with browsing customers.
  */
-export const FACTORY_WORKER_PICKUP_SLOTS: ReadonlyArray<Point2D> = [
-  { x: -9.4, z: -8.15 },
-  { x: -8.6, z: -8.18 },
-  { x: -7.8, z: -8.18 },
-  { x: -7.0, z: -8.15 },
-];
+export const FACTORY_WORKER_PICKUP_SLOTS: ReadonlyArray<Point2D> =
+  SHOP_LAYOUT.staffSlots.factoryPickupOffsets.map((off) => ({
+    x: SHOP_LAYOUT.factories.woodenSword.pickupSpot.x + off.x,
+    z: SHOP_LAYOUT.factories.woodenSword.pickupSpot.z + off.z,
+  }));
 
-export const RACK_WORKER_DROP_SLOTS: ReadonlyArray<Point2D> = [
-  { x: -7.12, z: 1.25 },
-  { x: -7.12, z: 4.15 },
-  { x: -5.55, z: 2.15 },
-  { x: -5.55, z: 3.25 },
-];
+export const RACK_WORKER_DROP_SLOTS: ReadonlyArray<Point2D> =
+  SHOP_LAYOUT.staffSlots.rackDropOffsets.map((off) => ({
+    x: SHOP_LAYOUT.counters[1].bays[0].standSpot.x + off.x,
+    z: SHOP_LAYOUT.counters[1].bays[0].standSpot.z + off.z,
+  }));
 
-export const WORKER_IDLE_SLOTS: ReadonlyArray<Point2D> = [
-  { x: 3.4, z: -3.6 },
-  { x: 1.8, z: -3.6 },
-  { x: 0.2, z: -3.6 },
-  { x: -1.4, z: -3.6 },
-];
+export const WORKER_IDLE_SLOTS: ReadonlyArray<Point2D> = SHOP_LAYOUT.staffSlots.workerIdle.map((p) => ({
+  x: p.x,
+  z: p.z,
+}));
 
 export function getTycoonFactoryWorkerPickupSlot(
   weaponId: TycoonWeaponId,
   slotIdx: number,
 ): Point2D {
-  if (weaponId === 'woodenSword') {
-    const s = FACTORY_WORKER_PICKUP_SLOTS[slotIdx % FACTORY_WORKER_PICKUP_SLOTS.length];
-    return { ...s };
-  }
-  const cfg = WEAPON_CATALOG[weaponId];
-  const offsets = [-0.95, -0.32, 0.32, 0.95];
-  const dx = offsets[slotIdx % offsets.length];
-  return { x: cfg.factoryX + dx, z: cfg.collectionZ + 0.95 };
+  const f = SHOP_LAYOUT.factories[weaponId];
+  const offsets = SHOP_LAYOUT.staffSlots.factoryPickupOffsets;
+  const off = offsets[Math.abs(slotIdx) % offsets.length];
+  return { x: f.pickupSpot.x + off.x, z: f.pickupSpot.z + off.z };
 }
 
 export function getTycoonRackWorkerDropSlot(
   weaponId: TycoonWeaponId,
   slotIdx: number,
+  rackSlot: 1 | 2 = 1,
 ): Point2D {
-  if (weaponId === 'woodenSword') {
-    const s = RACK_WORKER_DROP_SLOTS[slotIdx % RACK_WORKER_DROP_SLOTS.length];
-    return { ...s };
+  const bay = getUnifiedCounterBayLayout(weaponId, rackSlot);
+  const lateralOffsets = [0, -0.45, 0.45, -0.25];
+  const off = lateralOffsets[Math.abs(slotIdx) % lateralOffsets.length];
+  if (bay.orientation === 'wall_east' || bay.orientation === 'wall_west') {
+    return { x: bay.standSpot.x, z: bay.standSpot.z + off };
   }
-  const cfg = WEAPON_CATALOG[weaponId];
-  const offsets = [-0.85, -0.28, 0.28, 0.85];
-  const dx = offsets[slotIdx % offsets.length];
-  return { x: cfg.rackX + dx, z: cfg.rackZ + 1.15 };
+  return { x: bay.standSpot.x + off, z: bay.standSpot.z };
 }
 
 export function getTycoonRackBrowseSlot(
   weaponId: WeaponId,
   slotIndex = 0,
+  rackSlot: 1 | 2 = 1,
 ): Point2D {
-  if (weaponId === 'woodenSword') {
-    const slots = RACK_BROWSE_SLOTS.swords;
-    return { ...slots[Math.max(0, Math.min(slots.length - 1, slotIndex))] };
-  }
   if (isTycoonWeaponId(weaponId)) {
-    const cfg = WEAPON_CATALOG[weaponId];
-    const offsets = [0, -0.82, 0.82];
-    const dx = offsets[Math.max(0, Math.min(offsets.length - 1, slotIndex))];
-    return { x: cfg.rackX + dx, z: cfg.rackZ + 1.22 };
+    const bay = getUnifiedCounterBayLayout(weaponId, rackSlot);
+    const offsets = [0, -0.52, 0.52];
+    const d = offsets[Math.max(0, Math.min(offsets.length - 1, slotIndex))];
+    if (bay.orientation === 'wall_east' || bay.orientation === 'wall_west') {
+      return { x: bay.customerFrontSpot.x, z: bay.customerFrontSpot.z + d };
+    }
+    return { x: bay.customerFrontSpot.x + d, z: bay.customerFrontSpot.z };
   }
   return getRackBrowseSlotWaypoint(weaponId, 1, slotIndex);
 }
 
-export function getTycoonRackLookTarget(weaponId: WeaponId): Point2D {
+export function getTycoonRackLookTarget(weaponId: WeaponId, rackSlot: 1 | 2 = 1): Point2D {
   if (isTycoonWeaponId(weaponId)) {
-    const cfg = WEAPON_CATALOG[weaponId];
-    return { x: cfg.rackX, z: cfg.rackZ };
+    const bay = getUnifiedCounterBayLayout(weaponId, rackSlot);
+    return { x: bay.x, z: bay.z };
   }
   return getRackLookTarget(weaponId, 1);
 }
@@ -478,16 +508,22 @@ export function buildTycoonEnterAndBrowsePath(
   spawnSide: 'left' | 'right' | 'south',
   weaponId: WeaponId,
   rackSlotIndex = 0,
+  rackSlot: 1 | 2 = 1,
 ): Point2D[] {
-  if (!isTycoonWeaponId(weaponId) || weaponId === 'woodenSword') {
-    return buildEnterAndBrowsePath(spawnSide, weaponId, 1, rackSlotIndex);
-  }
-  const cfg = WEAPON_CATALOG[weaponId];
-  const targetSlot = getTycoonRackBrowseSlot(weaponId, rackSlotIndex);
-  const hallTransition: Point2D[] =
-    cfg.hall === 2
-      ? [{ x: -4.2, z: 4.5 }, { x: -13.2, z: 3.4 }, { x: cfg.rackX, z: 3.4 }, targetSlot]
-      : [{ ...WAYPOINTS.hubCenter }, targetSlot];
+  const targetSlot = getTycoonRackBrowseSlot(weaponId, rackSlotIndex, rackSlot);
+  const inHall2 = isTycoonWeaponId(weaponId) && WEAPON_CATALOG[weaponId].hall === 2;
+  const hallTransition: Point2D[] = inHall2
+    ? [
+        { x: SHOP_LAYOUT.entrance.centerX, z: 6.2 },
+        { x: 3.2, z: 6.2 },
+        { x: targetSlot.x, z: targetSlot.z > 5.4 ? 6.2 : 3.8 },
+        targetSlot,
+      ]
+    : [
+        { x: SHOP_LAYOUT.entrance.centerX, z: targetSlot.z > 5.4 ? 6.2 : 3.8 },
+        { x: targetSlot.x, z: targetSlot.z > 5.4 ? 6.2 : 3.8 },
+        targetSlot,
+      ];
 
   const entryTail: Point2D[] = [
     { ...WAYPOINTS.porch },
@@ -531,18 +567,8 @@ export function buildTycoonBrowseToCheckoutPath(
   queueSlotIndex = 0,
 ): Point2D[] {
   const slot = getCheckoutQueueSlot(checkoutId, queueSlotIndex);
-  const fromHall2 = fromX < -12.8;
-  if (checkoutId === 2) {
-    if (fromHall2) {
-      return [{ x: fromX, z: Math.max(fromZ, 3.2) }, { x: slot.x, z: 3.4 }, slot];
-    }
-    return [{ x: -4.2, z: 4.5 }, { x: -13.2, z: 3.6 }, { x: slot.x, z: 3.6 }, slot];
-  }
-  // Routing to Cashier #1
-  if (fromHall2) {
-    return [{ x: -13.2, z: 4.5 }, { x: -4.2, z: 4.5 }, { ...WAYPOINTS.checkoutQueueSpot }, slot];
-  }
-  return [{ ...WAYPOINTS.checkoutQueueSpot }, slot];
+  const laneZ = fromZ > 5.8 ? 7.05 : 4.4;
+  return [{ x: fromX, z: laneZ }, { x: slot.x, z: laneZ }, slot];
 }
 
 export function buildTycoonLeaveShopPath(
@@ -550,8 +576,11 @@ export function buildTycoonLeaveShopPath(
   exitSide: 'left' | 'right' | 'south',
 ): Point2D[] {
   const base = buildLeaveShopPath(exitSide);
-  if (fromX < -12.8) {
-    return [{ x: -13.2, z: 6.0 }, { x: -4.2, z: 6.2 }, ...base];
+  if (fromX < SHOP_LAYOUT.hall1.minX) {
+    return [{ x: fromX, z: 7.05 }, { x: 4.2, z: 7.05 }, ...base];
+  }
+  if (fromX > 13.0) {
+    return [{ x: 14.2, z: 7.05 }, ...base];
   }
   return base;
 }
@@ -559,7 +588,9 @@ export function buildTycoonLeaveShopPath(
 export function isPointNearCheckout2Counter(px: number, pz: number): boolean {
   const dStand = Math.hypot(px - CASHIER_2_STAND_SPOT.x, pz - CASHIER_2_STAND_SPOT.z);
   const dPad = Math.hypot(px - CASHIER_2_PAD_POS.x, pz - CASHIER_2_PAD_POS.z);
-  return dStand <= 1.85 || dPad <= 2.15;
+  const q0 = CASHIER_2_QUEUE_SLOTS[0];
+  const dQueue = Math.hypot(px - q0.x, pz - q0.z);
+  return dStand <= 1.85 || dPad <= 2.15 || dQueue <= 2.15;
 }
 
 export function getRackBrowseZoneKey(weaponId: WeaponId, shopTier: ShopTier = 1): RackBrowseZoneKey {
@@ -824,13 +855,32 @@ export function resolveCircleObstacles(
   let px = x;
   let pz = z;
 
-  const minAllowedX = tycoonBuiltPads?.hall_2_expansion ? -34.55 : -12.42;
-  const maxAllowedX = officeUnlocked ? 13.63 : 9.66;
-  px = Math.max(minAllowedX, Math.min(maxAllowedX, px));
-  pz = Math.max(-14.82, Math.min(11.88, pz));
+  if (tycoonBuiltPads) {
+    const hall2Open = Boolean(tycoonBuiltPads.hall_2_expansion);
+    const hrOpen = Boolean(tycoonBuiltPads.hr_room);
+    const hr = SHOP_LAYOUT.hrRoom;
+    const minAllowedX = hall2Open
+      ? SHOP_LAYOUT.hall2.minX + 0.45
+      : SHOP_LAYOUT.hall1.minX + 0.45;
+    const inHrZ = pz >= hr.minZ + 0.35 && pz <= hr.maxZ - 0.35;
+    const maxAllowedX = hrOpen && inHrZ
+      ? hr.maxX - 0.55
+      : SHOP_LAYOUT.hall1.maxX - 0.45;
+    px = Math.max(minAllowedX, Math.min(maxAllowedX, px));
+    pz = Math.max(SHOP_LAYOUT.hall1.minZ + 0.45, Math.min(11.8, pz));
 
-  if (pz > 8.94) {
-    px = Math.max(-10.8, Math.min(9.2, px));
+    if (pz > SHOP_LAYOUT.walls.frontZ + 0.15) {
+      px = Math.max(hall2Open ? -10.2 : 4.4, Math.min(18.2, px));
+    }
+  } else {
+    const minAllowedX = -12.42;
+    const maxAllowedX = officeUnlocked ? 13.63 : 9.66;
+    px = Math.max(minAllowedX, Math.min(maxAllowedX, px));
+    pz = Math.max(-14.82, Math.min(11.88, pz));
+
+    if (pz > 8.94) {
+      px = Math.max(-10.8, Math.min(9.2, px));
+    }
   }
 
   const obstacles = getShopObstacles(
@@ -1216,6 +1266,326 @@ export function isPathCollisionFree(
   return true;
 }
 
+/**
+ * Lightweight 2D Circle-vs-AABB sliding collision push-out against an explicit obstacle list.
+ * Used to keep walking customers and staff cleanly clear of racks, counters, tables, and factories.
+ */
+export function clampAgentCircleAgainstObstacles(
+  x: number,
+  z: number,
+  radius: number,
+  obstacles: ReadonlyArray<ObstacleBox>,
+): Point2D {
+  let px = x;
+  let pz = z;
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < obstacles.length; i++) {
+      const box = obstacles[i];
+      const closestX = Math.max(box.minX, Math.min(px, box.maxX));
+      const closestZ = Math.max(box.minZ, Math.min(pz, box.maxZ));
+      const dx = px - closestX;
+      const dz = pz - closestZ;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < radius * radius) {
+        if (distSq > 1e-8) {
+          const dist = Math.sqrt(distSq);
+          const push = radius - dist;
+          px += (dx / dist) * push;
+          pz += (dz / dist) * push;
+        } else {
+          const penLeft = Math.abs(px - box.minX);
+          const penRight = Math.abs(box.maxX - px);
+          const penTop = Math.abs(pz - box.minZ);
+          const penBottom = Math.abs(box.maxZ - pz);
+          const minPen = Math.min(penLeft, penRight, penTop, penBottom);
+          if (minPen === penLeft) px = box.minX - radius;
+          else if (minPen === penRight) px = box.maxX + radius;
+          else if (minPen === penTop) pz = box.minZ - radius;
+          else pz = box.maxZ + radius;
+        }
+      }
+    }
+  }
+  return { x: px, z: pz };
+}
+
+function isSegmentClearOfObstacles(
+  a: Point2D,
+  b: Point2D,
+  obstacles: ReadonlyArray<ObstacleBox>,
+  padding: number,
+): boolean {
+  for (let i = 0; i < obstacles.length; i++) {
+    if (segmentIntersectsBox(a, b, obstacles[i], padding)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Lightweight 2D grid A* pathfinder with 8-directional movement, no diagonal corner-cutting,
+ * and greedy line-of-sight string pulling. Keeps customers and staff routing smoothly around
+ * display racks, counters, tables, and factories along open aisles.
+ */
+export function buildObstacleAwarePath(
+  from: Point2D,
+  to: Point2D,
+  obstacles: ReadonlyArray<ObstacleBox>,
+  options?: {
+    agentRadius?: number;
+    cellSize?: number;
+    hall2Open?: boolean;
+    officeUnlocked?: boolean;
+  },
+): Point2D[] {
+  const distDirect = Math.hypot(to.x - from.x, to.z - from.z);
+  if (distDirect < 0.08) {
+    return [{ x: to.x, z: to.z }];
+  }
+
+  const radius = options?.agentRadius ?? 0.34;
+  // Fast-path: straight line is already completely clear of obstacles
+  if (isSegmentClearOfObstacles(from, to, obstacles, radius)) {
+    return [{ x: to.x, z: to.z }];
+  }
+
+  const cellSize = options?.cellSize ?? 0.55;
+  const minX = Math.min(
+    options?.hall2Open ? SHOP_LAYOUT.hall2.minX - 0.8 : SHOP_LAYOUT.hall1.minX - 0.8,
+    from.x - 1.2,
+    to.x - 1.2,
+  );
+  const maxX = Math.max(
+    SHOP_LAYOUT.hrRoom.maxX + 0.8,
+    from.x + 1.2,
+    to.x + 1.2,
+  );
+  const minZ = Math.min(SHOP_LAYOUT.hall1.minZ - 0.8, from.z - 1.2, to.z - 1.2);
+  const maxZ = Math.max(12.2, from.z + 1.2, to.z + 1.2);
+
+  const cols = Math.max(4, Math.ceil((maxX - minX) / cellSize));
+  const rows = Math.max(4, Math.ceil((maxZ - minZ) / cellSize));
+  const totalCells = cols * rows;
+  if (totalCells > 16000) {
+    return [{ x: to.x, z: to.z }];
+  }
+
+  const blocked = new Uint8Array(totalCells);
+  const cellCenterX = (cx: number) => minX + (cx + 0.5) * cellSize;
+  const cellCenterZ = (cz: number) => minZ + (cz + 0.5) * cellSize;
+
+  for (let i = 0; i < obstacles.length; i++) {
+    const b = obstacles[i];
+    const cMinX = Math.max(0, Math.floor((b.minX - radius - minX) / cellSize));
+    const cMaxX = Math.min(cols - 1, Math.floor((b.maxX + radius - minX) / cellSize));
+    const cMinZ = Math.max(0, Math.floor((b.minZ - radius - minZ) / cellSize));
+    const cMaxZ = Math.min(rows - 1, Math.floor((b.maxZ + radius - minZ) / cellSize));
+    for (let cz = cMinZ; cz <= cMaxZ; cz++) {
+      const pz = cellCenterZ(cz);
+      if (pz < b.minZ - radius || pz > b.maxZ + radius) continue;
+      const rowOff = cz * cols;
+      for (let cx = cMinX; cx <= cMaxX; cx++) {
+        const px = cellCenterX(cx);
+        if (px >= b.minX - radius && px <= b.maxX + radius) {
+          blocked[rowOff + cx] = 1;
+        }
+      }
+    }
+  }
+
+  const clampCol = (x: number) => Math.max(0, Math.min(cols - 1, Math.floor((x - minX) / cellSize)));
+  const clampRow = (z: number) => Math.max(0, Math.min(rows - 1, Math.floor((z - minZ) / cellSize)));
+
+  const snapWalkable = (sx: number, sz: number): number => {
+    const baseIdx = sz * cols + sx;
+    if (!blocked[baseIdx]) return baseIdx;
+    let bestIdx = baseIdx;
+    let bestDistSq = Infinity;
+    for (let r = 1; r <= 4; r++) {
+      for (let dz = -r; dz <= r; dz++) {
+        const nz = sz + dz;
+        if (nz < 0 || nz >= rows) continue;
+        for (let dx = -r; dx <= r; dx++) {
+          const nx = sx + dx;
+          if (nx < 0 || nx >= cols) continue;
+          const idx = nz * cols + nx;
+          if (!blocked[idx]) {
+            const dSq = dx * dx + dz * dz;
+            if (dSq < bestDistSq) {
+              bestDistSq = dSq;
+              bestIdx = idx;
+            }
+          }
+        }
+      }
+      if (bestDistSq < Infinity) return bestIdx;
+    }
+    blocked[baseIdx] = 0;
+    return baseIdx;
+  };
+
+  const startIdx = snapWalkable(clampCol(from.x), clampRow(from.z));
+  const goalIdx = snapWalkable(clampCol(to.x), clampRow(to.z));
+  if (startIdx === goalIdx) {
+    return [{ x: to.x, z: to.z }];
+  }
+
+  const goalX = goalIdx % cols;
+  const goalZ = Math.floor(goalIdx / cols);
+
+  const gScore = new Float32Array(totalCells);
+  gScore.fill(Infinity);
+  const fScore = new Float32Array(totalCells);
+  fScore.fill(Infinity);
+  const cameFrom = new Int32Array(totalCells);
+  cameFrom.fill(-1);
+  const closed = new Uint8Array(totalCells);
+  const inOpen = new Uint8Array(totalCells);
+
+  // Compact binary min-heap on open set
+  const heap: number[] = [];
+  const heapPush = (node: number) => {
+    heap.push(node);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (fScore[heap[parent]] <= fScore[heap[i]]) break;
+      const tmp = heap[parent];
+      heap[parent] = heap[i];
+      heap[i] = tmp;
+      i = parent;
+    }
+  };
+  const heapPop = (): number => {
+    const top = heap[0];
+    const last = heap.pop()!;
+    if (heap.length > 0) {
+      heap[0] = last;
+      let i = 0;
+      const len = heap.length;
+      while (true) {
+        const l = i * 2 + 1;
+        const r = l + 1;
+        let smallest = i;
+        if (l < len && fScore[heap[l]] < fScore[heap[smallest]]) smallest = l;
+        if (r < len && fScore[heap[r]] < fScore[heap[smallest]]) smallest = r;
+        if (smallest === i) break;
+        const tmp = heap[i];
+        heap[i] = heap[smallest];
+        heap[smallest] = tmp;
+        i = smallest;
+      }
+    }
+    return top;
+  };
+
+  const startX = startIdx % cols;
+  const startZ = Math.floor(startIdx / cols);
+  const octile = (x: number, z: number) => {
+    const dx = Math.abs(x - goalX);
+    const dz = Math.abs(z - goalZ);
+    return Math.max(dx, dz) + (Math.SQRT2 - 1) * Math.min(dx, dz);
+  };
+
+  gScore[startIdx] = 0;
+  fScore[startIdx] = octile(startX, startZ);
+  inOpen[startIdx] = 1;
+  heapPush(startIdx);
+
+  const dirs: ReadonlyArray<readonly [number, number, number]> = [
+    [1, 0, 1],
+    [-1, 0, 1],
+    [0, 1, 1],
+    [0, -1, 1],
+    [1, 1, Math.SQRT2],
+    [1, -1, Math.SQRT2],
+    [-1, 1, Math.SQRT2],
+    [-1, -1, Math.SQRT2],
+  ];
+
+  let found = false;
+  let iterations = 0;
+  const maxIterations = totalCells * 2;
+
+  while (heap.length > 0 && iterations < maxIterations) {
+    iterations++;
+    const cur = heapPop();
+    if (closed[cur]) continue;
+    if (cur === goalIdx) {
+      found = true;
+      break;
+    }
+    closed[cur] = 1;
+
+    const cx = cur % cols;
+    const cz = Math.floor(cur / cols);
+    const curG = gScore[cur];
+
+    for (let d = 0; d < dirs.length; d++) {
+      const [dx, dz, stepCost] = dirs[d];
+      const nx = cx + dx;
+      const nz = cz + dz;
+      if (nx < 0 || nx >= cols || nz < 0 || nz >= rows) continue;
+      const nIdx = nz * cols + nx;
+      if (closed[nIdx] || blocked[nIdx]) continue;
+      // Forbid diagonal corner-cutting across obstacle corners
+      if (dx !== 0 && dz !== 0) {
+        if (blocked[cz * cols + nx] || blocked[nz * cols + cx]) continue;
+      }
+      const tentativeG = curG + stepCost;
+      if (tentativeG < gScore[nIdx]) {
+        cameFrom[nIdx] = cur;
+        gScore[nIdx] = tentativeG;
+        fScore[nIdx] = tentativeG + octile(nx, nz);
+        if (!inOpen[nIdx]) {
+          inOpen[nIdx] = 1;
+        }
+        heapPush(nIdx);
+      }
+    }
+  }
+
+  if (!found) {
+    return [{ x: to.x, z: to.z }];
+  }
+
+  // Reconstruct path from start -> goal
+  const rawPts: Point2D[] = [];
+  let trace = goalIdx;
+  while (trace !== -1) {
+    const tx = trace % cols;
+    const tz = Math.floor(trace / cols);
+    rawPts.push({ x: cellCenterX(tx), z: cellCenterZ(tz) });
+    trace = cameFrom[trace];
+  }
+  rawPts.reverse();
+  rawPts[0] = { x: from.x, z: from.z };
+  rawPts[rawPts.length - 1] = { x: to.x, z: to.z };
+
+  // Greedy line-of-sight string pulling for crisp, natural aisle turns
+  const smoothed: Point2D[] = [];
+  const smoothPad = Math.max(0.28, radius * 0.96);
+  let anchorIdx = 0;
+  while (anchorIdx < rawPts.length - 1) {
+    let farthest = anchorIdx + 1;
+    for (let probe = rawPts.length - 1; probe > anchorIdx + 1; probe--) {
+      if (isSegmentClearOfObstacles(rawPts[anchorIdx], rawPts[probe], obstacles, smoothPad)) {
+        farthest = probe;
+        break;
+      }
+    }
+    smoothed.push(rawPts[farthest]);
+    anchorIdx = farthest;
+  }
+
+  if (smoothed.length === 0) {
+    return [{ x: to.x, z: to.z }];
+  }
+  smoothed[smoothed.length - 1] = { x: to.x, z: to.z };
+  return smoothed;
+}
+
 export function advanceAgentAlongPath(
   agent: { x: number; z: number; rotY: number; walkCycle: number; waypoints: Point2D[] },
   speed: number,
@@ -1272,15 +1642,21 @@ export function applyCustomerPersonalSpace(
   const hasWoodClearance = options.hasWoodClearance ?? false;
 
   const hall2Open = Boolean(options.tycoonBuiltPads?.hall_2_expansion);
-  const minCustX = hall2Open ? -34.2 : -10.5;
+  const minCustX = options.tycoonBuiltPads ? SHOP_LAYOUT.hall1.minX + 0.55 : -10.5;
+  const maxCustX = options.tycoonBuiltPads
+    ? hall2Open
+      ? SHOP_LAYOUT.hall2.maxX - 0.55
+      : SHOP_LAYOUT.hall1.maxX - 0.55
+    : 8.0;
+  const minCustZ = options.tycoonBuiltPads ? SHOP_LAYOUT.counters[1].bounds.maxZ + 0.45 : -6.2;
 
   const active = agents.filter(
     (a) =>
       !a.despawned &&
-      a.z <= 7.2 &&
-      a.z >= -6.2 &&
+      a.z <= 7.4 &&
+      a.z >= minCustZ &&
       a.x >= minCustX &&
-      a.x <= 8.0 &&
+      a.x <= maxCustX &&
       a.phase !== 'paying' &&
       a.phase !== 'waiting_golden_decision',
   );
@@ -1341,15 +1717,15 @@ export function applyCustomerPersonalSpace(
       const resolved = resolveCircleObstacles(
         a.x + stepX,
         a.z + stepZ,
-        0.34,
+        0.38,
         officeUnlocked,
         shopTier,
         hasWoodClearance,
         options.tycoonBuiltPads,
       );
-      // Keep customers strictly out of back work zone (Z < -6.0) and office annex (X > 8.0)
-      a.x = Math.max(hall2Open ? -34.0 : -10.4, Math.min(7.9, resolved.x));
-      a.z = Math.max(-6.0, Math.min(7.2, resolved.z));
+      // Keep customers strictly in the clean Customer Hall front zone (never crossing behind counters)
+      a.x = Math.max(minCustX, Math.min(maxCustX, resolved.x));
+      a.z = Math.max(minCustZ, Math.min(7.4, resolved.z));
     }
   }
 }

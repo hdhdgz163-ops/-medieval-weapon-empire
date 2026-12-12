@@ -206,7 +206,8 @@ export interface ShopSaveState {
   boardOrders: SpecialOrder[];
   claimedGoldenTxIds: string[];
   regularSinceGolden: number;
-  playerPos: { x: number; z: number };
+  playerPos: { x: number; z: number; rotY?: number };
+  layoutVersion?: number;
   language: LanguageCode;
   muted: boolean;
   tycoon?: TycoonSaveExtension;

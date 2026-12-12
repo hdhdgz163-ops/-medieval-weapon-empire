@@ -1,12 +1,13 @@
 import { completeCustomerCartSale, getEffectiveCheckoutDuration } from './economy';
 import { CHECKOUT_QUEUE_SLOTS } from './pathfinding';
+import { SHOP_LAYOUT } from './shopLayoutConfig';
 import { CustomerAgent, ShopSaveState, WeaponId } from './types';
 
 export const CHECKOUT_COUNTER_BOUNDS = {
-  minX: 5.35,
-  maxX: 6.75,
-  minZ: 2.5,
-  maxZ: 5.5,
+  minX: SHOP_LAYOUT.counters[1].cashierX - 1.25,
+  maxX: SHOP_LAYOUT.counters[1].cashierX + 1.25,
+  minZ: SHOP_LAYOUT.counters[1].bounds.minZ,
+  maxZ: SHOP_LAYOUT.counters[1].bounds.maxZ,
 } as const;
 
 export const CHECKOUT_PROXIMITY_RADIUS = 1.95;

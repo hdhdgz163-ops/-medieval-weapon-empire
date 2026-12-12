@@ -2,6 +2,8 @@ import { ShopSaveState, WeaponId } from './types';
 import {
   CASHIER_2_COST,
   CASHIER_2_PAD_POS,
+  HALL_1_EXPANSION_REQUIRED_FACTORY_LEVEL,
+  HALL_1_EXPANSION_REQUIRED_RACK_LEVEL,
   HALL_1_WEAPONS,
   HALL_2_EXPANSION_COST,
   HALL_2_EXPANSION_PAD_POS,
@@ -31,6 +33,11 @@ import {
   EXTRA_RACK_HALL2_STAND_SPOT,
   ExtraDisplayShelvesState,
 } from './armyDriveThru';
+import {
+  SHOP_LAYOUT,
+  SHOP_LAYOUT_VERSION,
+  migrateSaveToUnifiedLayout,
+} from './shopLayoutConfig';
 
 export type TycoonPadId =
   | TycoonFactoryPadId
@@ -47,7 +54,7 @@ export type CarryLevel = 1 | 2 | 3 | 4;
 export type FactoryLevel = 1 | 2 | 3 | 4 | 5;
 export type RackLevel = 1 | 2 | 3;
 export type PlayerSpeedUpgradeLevel = 0 | 1 | 2 | 3;
-export type EmployeeId = 1 | 2 | 3 | 4 | 5 | 6 | 7;
+export type EmployeeId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export type EmployeeUpgradeLevel = 0 | 1 | 2;
 
 export const MAX_PLAYER_SPEED_UPGRADE_LEVEL = 3 as const;
@@ -180,9 +187,9 @@ export interface TycoonSaveExtension {
 }
 
 // ============================================================================
-// SECTION 2: GAME START & INITIAL BUILD PRICES (EXACT SPECIFICATION)
+// SECTION 2: GAME START & INITIAL BUILD PRICES (100 BASE + 50 BONUS = 150)
 // ============================================================================
-export const TYCOON_INITIAL_GOLD = 150;
+export const TYCOON_INITIAL_GOLD = 100;
 export const TYCOON_FIRST_LOGIN_BONUS = 50;
 export const TYCOON_DAILY_LOGIN_REWARD = 75;
 export const TYCOON_FIRST_FACTORY_COST = WEAPON_CATALOG.woodenSword.factoryPadCost;
@@ -192,11 +199,11 @@ export const TYCOON_STORE_EXPANSION_FACTOR = 1.2; // +20% physical 3D store expa
 export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
   factory_wooden_sword: {
     id: 'factory_wooden_sword',
-    cost: WEAPON_CATALOG.woodenSword.factoryPadCost,
+    cost: WEAPON_CATALOG.woodenSword.factoryPadCost, // 50 gold
     x: WEAPON_CATALOG.woodenSword.factoryPadPos.x,
     z: WEAPON_CATALOG.woodenSword.factoryPadPos.z,
-    width: 2.7,
-    depth: 2.1,
+    width: 2.35,
+    depth: 1.85,
     titleAr: 'مصنع السيوف الخشبية',
     titleEn: 'Wooden Sword Factory',
     weaponId: 'woodenSword',
@@ -204,37 +211,37 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
   },
   rack_wooden_sword: {
     id: 'rack_wooden_sword',
-    cost: 40,
+    cost: WEAPON_CATALOG.woodenSword.rackPadCost, // 75 gold
     x: WEAPON_CATALOG.woodenSword.rackPadPos.x,
     z: WEAPON_CATALOG.woodenSword.rackPadPos.z,
-    width: 2.3,
-    depth: 1.9,
-    titleAr: 'رف عرض السيوف',
-    titleEn: 'Sword Display Rack',
+    width: 1.45,
+    depth: 2.2,
+    titleAr: 'رف السيوف الخشبية (1)',
+    titleEn: 'Wooden Sword Rack #1',
     prerequisitePad: 'factory_wooden_sword',
     weaponId: 'woodenSword',
     hall: 1,
   },
   checkout_counter: {
     id: 'checkout_counter',
-    cost: 60,
-    x: 4.55,
-    z: 4.0,
-    width: 2.3,
-    depth: 1.9,
-    titleAr: 'طاولة الكاشير',
-    titleEn: 'Checkout Counter',
+    cost: 25, // 150 - 50 - 75 = 25 gold left -> zero soft-lock!
+    x: SHOP_LAYOUT.counters[1].cashierPadPos.x,
+    z: SHOP_LAYOUT.counters[1].cashierPadPos.z,
+    width: 2.05,
+    depth: 1.5,
+    titleAr: 'طاولة الكاشير #1',
+    titleEn: 'Checkout Counter #1',
     prerequisitePad: 'rack_wooden_sword',
     hall: 1,
   },
   hr_room: {
     id: 'hr_room',
     cost: 150,
-    x: 8.95,
-    z: -0.4,
-    width: 2.2,
-    depth: 1.9,
-    titleAr: 'مكتب الموظفين',
+    x: SHOP_LAYOUT.pads.hrRoom.x,
+    z: SHOP_LAYOUT.pads.hrRoom.z,
+    width: 2.1,
+    depth: 1.75,
+    titleAr: 'غرفة الموظفين',
     titleEn: 'HR Room',
     prerequisitePad: 'checkout_counter',
     hall: 1,
@@ -244,11 +251,11 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.ironSword.factoryPadCost,
     x: WEAPON_CATALOG.ironSword.factoryPadPos.x,
     z: WEAPON_CATALOG.ironSword.factoryPadPos.z,
-    width: 2.6,
-    depth: 2.0,
-    titleAr: 'مصنع السيف الحديدي',
+    width: 2.35,
+    depth: 1.85,
+    titleAr: 'مصنع السيوف الحديدية',
     titleEn: 'Iron Sword Forge',
-    prerequisitePads: ['factory_wooden_sword', 'rack_wooden_sword'],
+    prerequisitePads: ['factory_wooden_sword', 'rack_wooden_sword', 'checkout_counter'],
     requiredPlayerLevel: WEAPON_CATALOG.ironSword.unlockLevel,
     weaponId: 'ironSword',
     hall: 1,
@@ -258,10 +265,10 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.ironSword.rackPadCost,
     x: WEAPON_CATALOG.ironSword.rackPadPos.x,
     z: WEAPON_CATALOG.ironSword.rackPadPos.z,
-    width: 2.3,
-    depth: 1.85,
-    titleAr: 'رف السيوف الحديدية',
-    titleEn: 'Iron Sword Rack',
+    width: 2.15,
+    depth: 1.35,
+    titleAr: 'رف السيوف الحديدية (1)',
+    titleEn: 'Iron Sword Rack #1',
     prerequisitePad: 'factory_iron_sword',
     requiredPlayerLevel: WEAPON_CATALOG.ironSword.unlockLevel,
     weaponId: 'ironSword',
@@ -272,9 +279,9 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.knightShield.factoryPadCost,
     x: WEAPON_CATALOG.knightShield.factoryPadPos.x,
     z: WEAPON_CATALOG.knightShield.factoryPadPos.z,
-    width: 2.6,
-    depth: 2.0,
-    titleAr: 'مكبس درع الفارس',
+    width: 2.35,
+    depth: 1.85,
+    titleAr: 'مكبس دروع الفرسان',
     titleEn: 'Knight Shield Press',
     prerequisitePads: ['factory_iron_sword', 'rack_iron_sword'],
     requiredPlayerLevel: WEAPON_CATALOG.knightShield.unlockLevel,
@@ -286,12 +293,55 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.knightShield.rackPadCost,
     x: WEAPON_CATALOG.knightShield.rackPadPos.x,
     z: WEAPON_CATALOG.knightShield.rackPadPos.z,
-    width: 2.3,
-    depth: 1.85,
-    titleAr: 'رف دروع الفرسان',
-    titleEn: 'Knight Shield Rack',
+    width: 2.15,
+    depth: 1.35,
+    titleAr: 'رف دروع الفرسان (1)',
+    titleEn: 'Knight Shield Rack #1',
     prerequisitePad: 'factory_knight_shield',
     requiredPlayerLevel: WEAPON_CATALOG.knightShield.unlockLevel,
+    weaponId: 'knightShield',
+    hall: 1,
+  },
+  // Hall 1 Secondary Plaza Racks (Racks 4, 5, 6 — sequential after Racks 1–3)
+  rack_wooden_sword_2: {
+    id: 'rack_wooden_sword_2',
+    cost: WEAPON_CATALOG.woodenSword.secondaryRackPadCost,
+    x: WEAPON_CATALOG.woodenSword.secondaryRackPadPos.x,
+    z: WEAPON_CATALOG.woodenSword.secondaryRackPadPos.z,
+    width: 2.15,
+    depth: 1.35,
+    titleAr: 'رف السيوف الخشبية (2)',
+    titleEn: 'Wooden Sword Rack #2',
+    prerequisitePads: ['rack_wooden_sword', 'rack_iron_sword', 'rack_knight_shield'],
+    requiredPlayerLevel: WEAPON_CATALOG.woodenSword.secondaryRackUnlockLevel,
+    weaponId: 'woodenSword',
+    hall: 1,
+  },
+  rack_iron_sword_2: {
+    id: 'rack_iron_sword_2',
+    cost: WEAPON_CATALOG.ironSword.secondaryRackPadCost,
+    x: WEAPON_CATALOG.ironSword.secondaryRackPadPos.x,
+    z: WEAPON_CATALOG.ironSword.secondaryRackPadPos.z,
+    width: 2.15,
+    depth: 1.35,
+    titleAr: 'رف السيوف الحديدية (2)',
+    titleEn: 'Iron Sword Rack #2',
+    prerequisitePads: ['rack_wooden_sword_2', 'rack_iron_sword'],
+    requiredPlayerLevel: WEAPON_CATALOG.ironSword.secondaryRackUnlockLevel,
+    weaponId: 'ironSword',
+    hall: 1,
+  },
+  rack_knight_shield_2: {
+    id: 'rack_knight_shield_2',
+    cost: WEAPON_CATALOG.knightShield.secondaryRackPadCost,
+    x: WEAPON_CATALOG.knightShield.secondaryRackPadPos.x,
+    z: WEAPON_CATALOG.knightShield.secondaryRackPadPos.z,
+    width: 2.15,
+    depth: 1.35,
+    titleAr: 'رف دروع الفرسان (2)',
+    titleEn: 'Knight Shield Rack #2',
+    prerequisitePads: ['rack_iron_sword_2', 'rack_knight_shield'],
+    requiredPlayerLevel: WEAPON_CATALOG.knightShield.secondaryRackUnlockLevel,
     weaponId: 'knightShield',
     hall: 1,
   },
@@ -300,17 +350,22 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: HALL_2_EXPANSION_COST,
     x: HALL_2_EXPANSION_PAD_POS.x,
     z: HALL_2_EXPANSION_PAD_POS.z,
-    width: 2.6,
-    depth: 2.4,
+    width: 2.4,
+    depth: 2.2,
     titleAr: 'توسعة المتجر',
     titleEn: 'Expand Shop (Royal Wing)',
     prerequisitePads: [
       'factory_wooden_sword',
       'rack_wooden_sword',
+      'checkout_counter',
+      'hr_room',
       'factory_iron_sword',
       'rack_iron_sword',
       'factory_knight_shield',
       'rack_knight_shield',
+      'rack_wooden_sword_2',
+      'rack_iron_sword_2',
+      'rack_knight_shield_2',
     ],
     requiredPlayerLevel: HALL_2_UNLOCK_LEVEL,
     hall: 1,
@@ -321,8 +376,8 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.battleAxe.factoryPadCost,
     x: WEAPON_CATALOG.battleAxe.factoryPadPos.x,
     z: WEAPON_CATALOG.battleAxe.factoryPadPos.z,
-    width: 2.6,
-    depth: 2.0,
+    width: 2.35,
+    depth: 1.85,
     titleAr: 'ورشة الرماح الملكية',
     titleEn: 'Royal Spear Workshop',
     prerequisitePad: 'hall_2_expansion',
@@ -335,10 +390,10 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.battleAxe.rackPadCost,
     x: WEAPON_CATALOG.battleAxe.rackPadPos.x,
     z: WEAPON_CATALOG.battleAxe.rackPadPos.z,
-    width: 2.3,
-    depth: 1.85,
-    titleAr: 'رف الرماح الملكية',
-    titleEn: 'Royal Spear Rack',
+    width: 1.45,
+    depth: 2.2,
+    titleAr: 'رف الرماح الملكية (1)',
+    titleEn: 'Royal Spear Rack #1',
     prerequisitePad: 'factory_battle_axe',
     requiredPlayerLevel: WEAPON_CATALOG.battleAxe.unlockLevel,
     weaponId: 'battleAxe',
@@ -349,10 +404,10 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: CASHIER_2_COST,
     x: CASHIER_2_PAD_POS.x,
     z: CASHIER_2_PAD_POS.z,
-    width: 2.4,
-    depth: 1.95,
-    titleAr: 'الكاشير الثاني',
-    titleEn: '2nd Checkout Counter',
+    width: 2.05,
+    depth: 1.5,
+    titleAr: 'طاولة الكاشير #2',
+    titleEn: 'Checkout Counter #2',
     prerequisitePads: ['hall_2_expansion', 'factory_battle_axe'],
     requiredPlayerLevel: HALL_2_UNLOCK_LEVEL,
     hall: 2,
@@ -362,9 +417,9 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.royalBow.factoryPadCost,
     x: WEAPON_CATALOG.royalBow.factoryPadPos.x,
     z: WEAPON_CATALOG.royalBow.factoryPadPos.z,
-    width: 2.6,
-    depth: 2.0,
-    titleAr: 'ورشة القوس الملكي',
+    width: 2.35,
+    depth: 1.85,
+    titleAr: 'ورشة الأقواس الملكية',
     titleEn: 'Royal Bow Workshop',
     prerequisitePads: ['hall_2_expansion', 'factory_battle_axe', 'rack_battle_axe'],
     requiredPlayerLevel: WEAPON_CATALOG.royalBow.unlockLevel,
@@ -376,10 +431,10 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.royalBow.rackPadCost,
     x: WEAPON_CATALOG.royalBow.rackPadPos.x,
     z: WEAPON_CATALOG.royalBow.rackPadPos.z,
-    width: 2.3,
-    depth: 1.85,
-    titleAr: 'رف الأقواس الملكية',
-    titleEn: 'Royal Bow Rack',
+    width: 2.15,
+    depth: 1.35,
+    titleAr: 'رف الأقواس الملكية (1)',
+    titleEn: 'Royal Bow Rack #1',
     prerequisitePad: 'factory_royal_bow',
     requiredPlayerLevel: WEAPON_CATALOG.royalBow.unlockLevel,
     weaponId: 'royalBow',
@@ -390,9 +445,9 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.arcaneStaff.factoryPadCost,
     x: WEAPON_CATALOG.arcaneStaff.factoryPadPos.x,
     z: WEAPON_CATALOG.arcaneStaff.factoryPadPos.z,
-    width: 2.6,
-    depth: 2.0,
-    titleAr: 'مفاعل العصا السحرية',
+    width: 2.35,
+    depth: 1.85,
+    titleAr: 'مفاعل العصي السحرية',
     titleEn: 'Arcane Staff Reactor',
     prerequisitePads: ['hall_2_expansion', 'factory_royal_bow', 'rack_royal_bow'],
     requiredPlayerLevel: WEAPON_CATALOG.arcaneStaff.unlockLevel,
@@ -404,24 +459,68 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.arcaneStaff.rackPadCost,
     x: WEAPON_CATALOG.arcaneStaff.rackPadPos.x,
     z: WEAPON_CATALOG.arcaneStaff.rackPadPos.z,
-    width: 2.3,
-    depth: 1.85,
-    titleAr: 'رف العصي السحرية',
-    titleEn: 'Arcane Staff Rack',
+    width: 2.15,
+    depth: 1.35,
+    titleAr: 'رف العصي السحرية (1)',
+    titleEn: 'Arcane Staff Rack #1',
     prerequisitePad: 'factory_arcane_staff',
     requiredPlayerLevel: WEAPON_CATALOG.arcaneStaff.unlockLevel,
     weaponId: 'arcaneStaff',
     hall: 2,
   },
+  // Hall 2 Secondary Royal Plaza Racks (Racks 4, 5, 6 — sequential after primary Royal Racks 1–3)
+  rack_battle_axe_2: {
+    id: 'rack_battle_axe_2',
+    cost: WEAPON_CATALOG.battleAxe.secondaryRackPadCost,
+    x: WEAPON_CATALOG.battleAxe.secondaryRackPadPos.x,
+    z: WEAPON_CATALOG.battleAxe.secondaryRackPadPos.z,
+    width: 2.15,
+    depth: 1.35,
+    titleAr: 'رف الرماح الملكية (2)',
+    titleEn: 'Royal Spear Rack #2',
+    prerequisitePads: ['hall_2_expansion', 'rack_battle_axe', 'rack_royal_bow', 'rack_arcane_staff'],
+    requiredPlayerLevel: WEAPON_CATALOG.battleAxe.secondaryRackUnlockLevel,
+    weaponId: 'battleAxe',
+    hall: 2,
+  },
+  rack_royal_bow_2: {
+    id: 'rack_royal_bow_2',
+    cost: WEAPON_CATALOG.royalBow.secondaryRackPadCost,
+    x: WEAPON_CATALOG.royalBow.secondaryRackPadPos.x,
+    z: WEAPON_CATALOG.royalBow.secondaryRackPadPos.z,
+    width: 2.15,
+    depth: 1.35,
+    titleAr: 'رف الأقواس الملكية (2)',
+    titleEn: 'Royal Bow Rack #2',
+    prerequisitePads: ['rack_battle_axe_2', 'rack_royal_bow'],
+    requiredPlayerLevel: WEAPON_CATALOG.royalBow.secondaryRackUnlockLevel,
+    weaponId: 'royalBow',
+    hall: 2,
+  },
+  rack_arcane_staff_2: {
+    id: 'rack_arcane_staff_2',
+    cost: WEAPON_CATALOG.arcaneStaff.secondaryRackPadCost,
+    x: WEAPON_CATALOG.arcaneStaff.secondaryRackPadPos.x,
+    z: WEAPON_CATALOG.arcaneStaff.secondaryRackPadPos.z,
+    width: 2.15,
+    depth: 1.35,
+    titleAr: 'رف العصي السحرية (2)',
+    titleEn: 'Arcane Staff Rack #2',
+    prerequisitePads: ['rack_royal_bow_2', 'rack_arcane_staff'],
+    requiredPlayerLevel: WEAPON_CATALOG.arcaneStaff.secondaryRackUnlockLevel,
+    weaponId: 'arcaneStaff',
+    hall: 2,
+  },
+  // Legacy keys retained strictly for v1..v3 save-schema compatibility (retired from active pad order)
   extra_rack_hall_1: {
     id: 'extra_rack_hall_1',
     cost: EXTRA_RACK_HALL1_COST,
     x: EXTRA_RACK_HALL1_STAND_SPOT.x,
     z: EXTRA_RACK_HALL1_STAND_SPOT.z,
-    width: 2.35,
-    depth: 1.85,
-    titleAr: 'رف عرض إضافي (القاعة 1)',
-    titleEn: 'Hall 1 Extra Display Shelf',
+    width: 2.0,
+    depth: 1.5,
+    titleAr: 'رف عرض إضافي (قديم)',
+    titleEn: 'Legacy Extra Shelf 1',
     prerequisitePad: 'rack_iron_sword',
     hall: 1,
   },
@@ -430,10 +529,10 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: EXTRA_RACK_HALL2_COST,
     x: EXTRA_RACK_HALL2_STAND_SPOT.x,
     z: EXTRA_RACK_HALL2_STAND_SPOT.z,
-    width: 2.35,
-    depth: 1.85,
-    titleAr: 'رف العرض الملكي الإضافي',
-    titleEn: 'Hall 2 Royal Extra Shelf',
+    width: 2.0,
+    depth: 1.5,
+    titleAr: 'رف ملكي إضافي (قديم)',
+    titleEn: 'Legacy Royal Shelf 2',
     prerequisitePads: ['hall_2_expansion', 'rack_battle_axe'],
     requiredPlayerLevel: HALL_2_UNLOCK_LEVEL,
     hall: 2,
@@ -443,8 +542,8 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: ARMY_DRIVE_THRU_COST,
     x: ARMY_DRIVE_THRU_PAD_POS.x,
     z: ARMY_DRIVE_THRU_PAD_POS.z,
-    width: 2.6,
-    depth: 2.5,
+    width: 2.35,
+    depth: 2.25,
     titleAr: 'إمداد الجيش (درايف ثرو)',
     titleEn: 'Army Supply Drive-Thru',
     prerequisitePad: 'hall_2_expansion',
@@ -461,19 +560,23 @@ export const TYCOON_PAD_ORDER: TycoonPadId[] = [
   'hr_room',
   'factory_iron_sword',
   'rack_iron_sword',
-  'extra_rack_hall_1',
   'factory_knight_shield',
   'rack_knight_shield',
+  'rack_wooden_sword_2',
+  'rack_iron_sword_2',
+  'rack_knight_shield_2',
   'hall_2_expansion',
   'factory_battle_axe',
   'rack_battle_axe',
   'checkout_counter_2',
-  'extra_rack_hall_2',
   'army_drive_thru',
   'factory_royal_bow',
   'rack_royal_bow',
   'factory_arcane_staff',
   'rack_arcane_staff',
+  'rack_battle_axe_2',
+  'rack_royal_bow_2',
+  'rack_arcane_staff_2',
 ];
 
 // ============================================================================
@@ -618,17 +721,48 @@ export function awardTycoonXp(
 }
 
 // ============================================================================
-// SECTION 4 & 5: EMPLOYEES (7 EMPLOYEES INCL. TREASURER & ARMY WINDOW CASHIER)
+// SECTION 4 & 5: EMPLOYEES (8 EMPLOYEES — HALL 1 HAS ONLY CASHIER #1 + DELIVERY #1)
 // ============================================================================
-export const EMPLOYEE_IDS: EmployeeId[] = [1, 2, 3, 4, 5, 6, 7];
+export const EMPLOYEE_IDS: EmployeeId[] = [1, 2, 3, 8, 4, 5, 6, 7];
 
 export const EMPLOYEE_HIRE_TABLE: Record<EmployeeId, EmployeeHireDef> = {
-  1: { id: 1, name: 'Employee 1', unlockLevel: 1, hireCost: 200 },
-  2: { id: 2, name: 'Employee 2', unlockLevel: 5, hireCost: 500 },
-  3: { id: 3, name: 'Employee 3', unlockLevel: 10, hireCost: 1100 },
-  4: { id: 4, name: 'Employee 4', unlockLevel: 18, hireCost: 3500 },
-  5: { id: 5, name: 'Employee 5', unlockLevel: 32, hireCost: 20000 },
-  6: { id: 6, name: 'Treasurer', unlockLevel: 36, hireCost: 35000 },
+  1: { id: 1, name: 'Cashier #1', unlockLevel: 1, hireCost: 180 },
+  2: { id: 2, name: 'Delivery #1', unlockLevel: 3, hireCost: 320 },
+  3: {
+    id: 3,
+    name: 'Delivery #2',
+    unlockLevel: HALL_2_UNLOCK_LEVEL,
+    hireCost: 2500,
+    requiredPad: 'hall_2_expansion',
+  },
+  8: {
+    id: 8,
+    name: 'Cashier #2',
+    unlockLevel: 16,
+    hireCost: 4500,
+    requiredPad: 'hall_2_expansion',
+  },
+  4: {
+    id: 4,
+    name: 'Delivery #3',
+    unlockLevel: 20,
+    hireCost: 8000,
+    requiredPad: 'hall_2_expansion',
+  },
+  5: {
+    id: 5,
+    name: 'Delivery #4',
+    unlockLevel: 26,
+    hireCost: 18000,
+    requiredPad: 'hall_2_expansion',
+  },
+  6: {
+    id: 6,
+    name: 'Treasurer',
+    unlockLevel: 32,
+    hireCost: 32000,
+    requiredPad: 'hall_2_expansion',
+  },
   7: {
     id: 7,
     name: 'Army Cashier',
@@ -685,12 +819,13 @@ export const EMPLOYEE_UPGRADE_STATS_TABLE: Record<EmployeeUpgradeLevel, Employee
 
 // Compact 2 escalating upgrade costs per employee (indices 0..1 correspond to Upgrade 1..2 per track)
 export const EMPLOYEE_UPGRADE_COSTS_TABLE: Record<EmployeeId, readonly number[]> = {
-  1: [120, 450],
-  2: [650, 1800],
-  3: [2200, 5500],
-  4: [6500, 15000],
-  5: [18000, 42000],
-  6: [28000, 65000],
+  1: [140, 480],
+  2: [320, 1100],
+  3: [2200, 5800],
+  8: [3600, 9200],
+  4: [6500, 16000],
+  5: [16000, 38000],
+  6: [26000, 62000],
   7: [45000, 95000],
 };
 
@@ -1011,7 +1146,7 @@ export function syncLegacyStaffFromEmployees(
 }
 
 // ============================================================================
-// SECTION 6: FIRST FACTORY (WOODEN SWORD FACTORY — 5 LEVELS, EXACT TABLE)
+// SECTION 6: FIRST FACTORY (WOODEN SWORD FACTORY — 5 LEVELS, SYNCED WITH CATALOG)
 // ============================================================================
 export const FACTORY_LEVEL_TABLE: Record<FactoryLevel, FactoryLevelStats> = {
   1: {
@@ -1031,7 +1166,7 @@ export const FACTORY_LEVEL_TABLE: Record<FactoryLevel, FactoryLevelStats> = {
     buildOrUpgradeCost: 120,
     productionSeconds: 7.0,
     bufferCapacity: 4,
-    upgradeCost: 300,
+    upgradeCost: 320,
     nextRequiredPlayerLevel: 5,
     labelAr: 'Lv.2',
     labelEn: 'Lv.2',
@@ -1039,10 +1174,10 @@ export const FACTORY_LEVEL_TABLE: Record<FactoryLevel, FactoryLevelStats> = {
   3: {
     level: 3,
     requiredPlayerLevel: 5,
-    buildOrUpgradeCost: 300,
+    buildOrUpgradeCost: 320,
     productionSeconds: 5.0,
     bufferCapacity: 5,
-    upgradeCost: 650,
+    upgradeCost: 700,
     nextRequiredPlayerLevel: 9,
     labelAr: 'Lv.3',
     labelEn: 'Lv.3',
@@ -1050,10 +1185,10 @@ export const FACTORY_LEVEL_TABLE: Record<FactoryLevel, FactoryLevelStats> = {
   4: {
     level: 4,
     requiredPlayerLevel: 9,
-    buildOrUpgradeCost: 650,
+    buildOrUpgradeCost: 700,
     productionSeconds: 4.0,
     bufferCapacity: 5,
-    upgradeCost: 1400,
+    upgradeCost: 1500,
     nextRequiredPlayerLevel: 14,
     labelAr: 'Lv.4',
     labelEn: 'Lv.4',
@@ -1061,7 +1196,7 @@ export const FACTORY_LEVEL_TABLE: Record<FactoryLevel, FactoryLevelStats> = {
   5: {
     level: 5,
     requiredPlayerLevel: 14,
-    buildOrUpgradeCost: 1400,
+    buildOrUpgradeCost: 1500,
     productionSeconds: 3.0,
     bufferCapacity: 6,
     upgradeCost: 0,
@@ -1077,7 +1212,7 @@ export const FACTORY_LEVEL_TABLE: Record<FactoryLevel, FactoryLevelStats> = {
 export const PLAYER_SPEED_UPGRADE_TABLE: Record<PlayerSpeedUpgradeLevel, PlayerSpeedUpgradeDef> = {
   0: { upgradeLevel: 0, speed: 1.0, cost: 0, requiredPlayerLevel: 1 },
   1: { upgradeLevel: 1, speed: 1.1, cost: 150, requiredPlayerLevel: 2 },
-  2: { upgradeLevel: 2, speed: 1.2, cost: 600, requiredPlayerLevel: 10 },
+  2: { upgradeLevel: 2, speed: 1.2, cost: 650, requiredPlayerLevel: 10 },
   3: {
     upgradeLevel: 3,
     speed: 1.32,
@@ -1158,13 +1293,13 @@ export function upgradePlayerSpeed(
 }
 
 // ============================================================================
-// SECTION 8: PLAYER CARRY CAPACITY UPGRADES (START + 3 UPGRADES — EXACT TABLE)
+// SECTION 8: PLAYER CARRY CAPACITY UPGRADES (START + 3 UPGRADES — BALANCED)
 // ============================================================================
 export const PLAYER_CARRY_TIER_TABLE: Record<CarryLevel, PlayerCarryTierDef> = {
   1: { level: 1, upgradeNumber: 0, capacity: 2, requiredPlayerLevel: 1, cost: 0 },
-  2: { level: 2, upgradeNumber: 1, capacity: 5, requiredPlayerLevel: 3, cost: 100 },
-  3: { level: 3, upgradeNumber: 2, capacity: 8, requiredPlayerLevel: 8, cost: 300 },
-  4: { level: 4, upgradeNumber: 3, capacity: 12, requiredPlayerLevel: 15, cost: 750 },
+  2: { level: 2, upgradeNumber: 1, capacity: 5, requiredPlayerLevel: 3, cost: 120 },
+  3: { level: 3, upgradeNumber: 2, capacity: 8, requiredPlayerLevel: 8, cost: 380 },
+  4: { level: 4, upgradeNumber: 3, capacity: 12, requiredPlayerLevel: 15, cost: 950 },
 };
 
 export const PLAYER_CARRY_CAPACITIES: Record<CarryLevel, number> = {
@@ -1175,14 +1310,15 @@ export const PLAYER_CARRY_CAPACITIES: Record<CarryLevel, number> = {
 };
 
 export const PLAYER_CARRY_UPGRADE_COSTS: Record<CarryLevel, number> = {
-  1: 100, // 2 -> 5 (requires Level 3)
-  2: 300, // 5 -> 8 (requires Level 8)
-  3: 750, // 8 -> 12 (requires Level 15)
+  1: 120, // 2 -> 5 (requires Level 3)
+  2: 380, // 5 -> 8 (requires Level 8)
+  3: 950, // 8 -> 12 (requires Level 15)
   4: 0,   // MAX
 };
 
 function createEmptyBuiltPadsMap(): Record<TycoonPadId, boolean> {
   return {
+    // New Game starts from zero: ALL factories, ALL 12 racks, cashiers & HR room are LOCKED
     factory_wooden_sword: false,
     rack_wooden_sword: false,
     checkout_counter: false,
@@ -1191,6 +1327,9 @@ function createEmptyBuiltPadsMap(): Record<TycoonPadId, boolean> {
     rack_iron_sword: false,
     factory_knight_shield: false,
     rack_knight_shield: false,
+    rack_wooden_sword_2: false,
+    rack_iron_sword_2: false,
+    rack_knight_shield_2: false,
     hall_2_expansion: false,
     factory_battle_axe: false,
     rack_battle_axe: false,
@@ -1199,6 +1338,9 @@ function createEmptyBuiltPadsMap(): Record<TycoonPadId, boolean> {
     rack_royal_bow: false,
     factory_arcane_staff: false,
     rack_arcane_staff: false,
+    rack_battle_axe_2: false,
+    rack_royal_bow_2: false,
+    rack_arcane_staff_2: false,
     extra_rack_hall_1: false,
     extra_rack_hall_2: false,
     army_drive_thru: false,
@@ -1270,6 +1412,7 @@ export function createInitialTycoonExtension(nowMs = Date.now()): TycoonSaveExte
       5: { id: 5, hired: false, speedLevel: 0, carryLevel: 0, upgrades: 0 },
       6: { id: 6, hired: false, speedLevel: 0, carryLevel: 0, upgrades: 0 },
       7: { id: 7, hired: false, speedLevel: 0, carryLevel: 0, upgrades: 0 },
+      8: { id: 8, hired: false, speedLevel: 0, carryLevel: 0, upgrades: 0 },
     },
     cashPileGold: 0,
     cashPile2Gold: 0,
@@ -1377,6 +1520,7 @@ export function ensureTycoonFactoriesMap(
       ext.factories[wid] = createFactoryInstance(wid);
     }
     const inst = ext.factories[wid];
+    inst.weaponId = wid;
     const padId = WEAPON_CATALOG[wid].factoryPadId;
     if (ext.builtPads?.[padId] && !inst.built) {
       inst.built = true;
@@ -1421,13 +1565,35 @@ export function getWeaponRackLevel(
   return ensureTycoonRackLevelsMap(ext)[weaponId] ?? 1;
 }
 
-export function getRackCapacityForWeapon(
+export function getPerRackCapacityForWeapon(
   ext: TycoonSaveExtension | undefined,
   weaponId: TycoonWeaponId,
 ): number {
   if (!ext) return RACK_CAPACITY_BY_LEVEL[1];
   const lv = getWeaponRackLevel(ext, weaponId);
   return RACK_CAPACITY_BY_LEVEL[lv] ?? 2;
+}
+
+export function getBuiltRackCountForWeapon(
+  ext: TycoonSaveExtension | undefined,
+  weaponId: TycoonWeaponId,
+): 0 | 1 | 2 {
+  if (!ext?.builtPads) return 0;
+  const cfg = WEAPON_CATALOG[weaponId];
+  const count =
+    (ext.builtPads[cfg.rackPadId] ? 1 : 0) +
+    (ext.builtPads[cfg.secondaryRackPadId] ? 1 : 0);
+  return count as 0 | 1 | 2;
+}
+
+export function getRackCapacityForWeapon(
+  ext: TycoonSaveExtension | undefined,
+  weaponId: TycoonWeaponId,
+): number {
+  const perRack = getPerRackCapacityForWeapon(ext, weaponId);
+  if (!ext) return perRack;
+  const builtCount = getBuiltRackCountForWeapon(ext, weaponId);
+  return Math.max(1, builtCount) * perRack;
 }
 
 export function canUpgradeWeaponRack(
@@ -1447,7 +1613,7 @@ export function canUpgradeWeaponRack(
   const currentLevel = getWeaponRackLevel(ext, weaponId);
   const currentCapacity = RACK_CAPACITY_BY_LEVEL[currentLevel];
 
-  if (!ext.builtPads?.[cfg.rackPadId]) {
+  if (!ext.builtPads?.[cfg.rackPadId] && !ext.builtPads?.[cfg.secondaryRackPadId]) {
     return {
       ok: false,
       cost: 0,
@@ -1618,11 +1784,88 @@ export function getHighestTierBuiltWeapon(ext: TycoonSaveExtension): TycoonWeapo
 export function areAllHall1LinesBuilt(ext: TycoonSaveExtension): boolean {
   return HALL_1_WEAPONS.every((wid) => {
     const cfg = WEAPON_CATALOG[wid];
-    return Boolean(ext.builtPads?.[cfg.factoryPadId] && ext.builtPads?.[cfg.rackPadId]);
+    return Boolean(
+      ext.builtPads?.[cfg.factoryPadId] &&
+        ext.builtPads?.[cfg.rackPadId] &&
+        ext.builtPads?.[cfg.secondaryRackPadId],
+    );
   });
 }
 
+export interface Hall1ExpansionReadiness {
+  ready: boolean;
+  factoriesBuilt: number;
+  factoriesTotal: number;
+  racksBuilt: number;
+  racksTotal: number;
+  cashierBuilt: boolean;
+  hrRoomBuilt: boolean;
+  factoriesUpgraded: number;
+  racksUpgraded: number;
+  playerLevel: number;
+  requiredPlayerLevel: number;
+}
+
+export function getHall1ExpansionReadiness(ext: TycoonSaveExtension): Hall1ExpansionReadiness {
+  const factories = ensureTycoonFactoriesMap(ext);
+  const rackLevels = ensureTycoonRackLevelsMap(ext);
+  let factoriesBuilt = 0;
+  let racksBuilt = 0;
+  let factoriesUpgraded = 0;
+  let racksUpgraded = 0;
+
+  for (const wid of HALL_1_WEAPONS) {
+    const cfg = WEAPON_CATALOG[wid];
+    if (ext.builtPads?.[cfg.factoryPadId]) factoriesBuilt += 1;
+    if (ext.builtPads?.[cfg.rackPadId]) racksBuilt += 1;
+    if (ext.builtPads?.[cfg.secondaryRackPadId]) racksBuilt += 1;
+    if ((factories[wid]?.level ?? 1) >= HALL_1_EXPANSION_REQUIRED_FACTORY_LEVEL) {
+      factoriesUpgraded += 1;
+    }
+    if ((rackLevels[wid] ?? 1) >= HALL_1_EXPANSION_REQUIRED_RACK_LEVEL) {
+      racksUpgraded += 1;
+    }
+  }
+
+  const cashierBuilt = Boolean(ext.builtPads?.checkout_counter);
+  const hrRoomBuilt = Boolean(ext.builtPads?.hr_room);
+  const playerLevel = Math.max(ext.playerLevel ?? 1, getPlayerLevelFromXp(ext.playerXp ?? 0));
+  const ready =
+    factoriesBuilt === HALL_1_WEAPONS.length &&
+    racksBuilt === HALL_1_WEAPONS.length * 2 &&
+    cashierBuilt &&
+    hrRoomBuilt &&
+    factoriesUpgraded === HALL_1_WEAPONS.length &&
+    racksUpgraded === HALL_1_WEAPONS.length &&
+    playerLevel >= HALL_2_UNLOCK_LEVEL;
+
+  return {
+    ready,
+    factoriesBuilt,
+    factoriesTotal: HALL_1_WEAPONS.length,
+    racksBuilt,
+    racksTotal: HALL_1_WEAPONS.length * 2,
+    cashierBuilt,
+    hrRoomBuilt,
+    factoriesUpgraded,
+    racksUpgraded,
+    playerLevel,
+    requiredPlayerLevel: HALL_2_UNLOCK_LEVEL,
+  };
+}
+
+export function areHall1ExpansionRequirementsMet(ext: TycoonSaveExtension): boolean {
+  return getHall1ExpansionReadiness(ext).ready;
+}
+
 function arePadPrerequisitesMet(ext: TycoonSaveExtension, def: TycoonPadDef): boolean {
+  // Retired legacy extra-rack pads stay permanently locked/hidden in the 12-rack architecture
+  if (def.id === 'extra_rack_hall_1' || def.id === 'extra_rack_hall_2') {
+    return false;
+  }
+  if (def.id === 'hall_2_expansion') {
+    return areHall1ExpansionRequirementsMet(ext);
+  }
   if (def.prerequisitePad && !ext.builtPads?.[def.prerequisitePad]) {
     return false;
   }
@@ -1662,6 +1905,7 @@ export function canBuildTycoonPad(
  * Pads stay completely hidden until all prerequisites AND player level requirements are met.
  */
 export function isPadVisibleForPurchase(ext: TycoonSaveExtension, padId: TycoonPadId): boolean {
+  if (padId === 'extra_rack_hall_1' || padId === 'extra_rack_hall_2') return false;
   if (ext.builtPads[padId]) return false;
   const def = TYCOON_BUILD_PADS[padId];
   return arePadPrerequisitesMet(ext, def);
@@ -1708,6 +1952,9 @@ export function buildTycoonPad(
       rack_iron_sword: 40,
       factory_knight_shield: 120,
       rack_knight_shield: 60,
+      rack_wooden_sword_2: 50,
+      rack_iron_sword_2: 75,
+      rack_knight_shield_2: 100,
       hall_2_expansion: 300,
       factory_battle_axe: 180,
       rack_battle_axe: 90,
@@ -1716,6 +1963,9 @@ export function buildTycoonPad(
       rack_royal_bow: 120,
       factory_arcane_staff: 320,
       rack_arcane_staff: 160,
+      rack_battle_axe_2: 140,
+      rack_royal_bow_2: 180,
+      rack_arcane_staff_2: 220,
       extra_rack_hall_1: 75,
       extra_rack_hall_2: 200,
       army_drive_thru: 420,
@@ -2055,8 +2305,8 @@ export function depositMatchingWeaponFromStackToRack(
   currentStack: WeaponId[],
   maxRackSlots?: number,
 ): boolean {
-  const rackPad = WEAPON_CATALOG[weaponId].rackPadId;
-  if (!ext.builtPads[rackPad]) return false;
+  const cfg = WEAPON_CATALOG[weaponId];
+  if (!ext.builtPads[cfg.rackPadId] && !ext.builtPads[cfg.secondaryRackPadId]) return false;
   if (currentStack.length === 0) return false;
   const effectiveRackCap = maxRackSlots ?? getRackCapacityForWeapon(ext, weaponId);
   const currentOnRack = state.inventory[weaponId] ?? 0;
@@ -2086,12 +2336,18 @@ export interface SmartEmployeeTask {
   weaponId: TycoonWeaponId | null;
 }
 
+export interface SmartEmployeeTaskOptions {
+  /** Number of weapons already carried by OTHER workers heading to each rack */
+  reservedRackDeliveries?: Partial<Record<TycoonWeaponId, number>>;
+  /** Number of active customers currently waiting/browsing at each weapon rack */
+  waitingCustomerCounts?: Partial<Record<TycoonWeaponId, number>>;
+}
+
 /**
- * Smart HR Employee task allocator for Employees 2..5:
+ * Smart HR Employee task allocator for Employees 2..5 with full Task Reservation:
+ * - Prevents multiple workers from dogpiling the same factory or over-delivering to the same rack.
+ * - Strongly prioritizes empty racks and racks with waiting customers.
  * - Uses each weapon's individual upgraded Display Rack capacity (2 -> 4 -> 6) unless overridden.
- * - If carrying weapons whose matching rack has space, deliver the highest-priority carried weapon first.
- * - Otherwise, pick the built weapon line that has ready items at its factory and needs rack stock most,
- *   penalizing lines already claimed by other employees so workers spread across all unlocked factories.
  */
 export function assignSmartEmployeeTask(
   state: ShopSaveState,
@@ -2099,6 +2355,7 @@ export function assignSmartEmployeeTask(
   currentStack: WeaponId[],
   maxRackSlots?: number,
   claimedPickupCounts: Partial<Record<TycoonWeaponId, number>> = {},
+  options?: SmartEmployeeTaskOptions,
 ): SmartEmployeeTask {
   const builtLines = getBuiltWeaponLines(ext);
   if (builtLines.length === 0) {
@@ -2107,17 +2364,30 @@ export function assignSmartEmployeeTask(
 
   const getCapFor = (wid: TycoonWeaponId): number =>
     typeof maxRackSlots === 'number' ? maxRackSlots : getRackCapacityForWeapon(ext, wid);
+  const reservedDeliveries = options?.reservedRackDeliveries ?? {};
+  const waitingCounts = options?.waitingCustomerCounts ?? {};
 
-  // 1. If carrying any weapon whose rack has open space, deliver the emptiest matching rack first
+  // 1. If carrying any weapon whose rack has open space, deliver to the highest-urgency matching rack first
   if (currentStack.length > 0) {
     let bestDeliver: TycoonWeaponId | null = null;
-    let lowestStock = Infinity;
+    let bestDeliverScore = -Infinity;
     for (const wid of builtLines) {
       if (!currentStack.includes(wid)) continue;
       const onRack = state.inventory[wid] ?? 0;
       const cap = getCapFor(wid);
-      if (onRack < cap && onRack < lowestStock) {
-        lowestStock = onRack;
+      if (onRack >= cap) continue;
+
+      const incoming = reservedDeliveries[wid] ?? 0;
+      const waiting = waitingCounts[wid] ?? 0;
+      const effectiveSpace = Math.max(0, cap - onRack - incoming);
+      const score =
+        (onRack === 0 ? 55 : 0) +
+        waiting * 45 +
+        effectiveSpace * 16 +
+        (cap - onRack) * 8 -
+        incoming * 18;
+      if (score > bestDeliverScore) {
+        bestDeliverScore = score;
         bestDeliver = wid;
       }
     }
@@ -2126,7 +2396,9 @@ export function assignSmartEmployeeTask(
     }
   }
 
-  // 2. Choose the best built factory line to pick up from (prefer empty/low racks & unclaimed factories)
+  // 2. Choose the best built factory line to pick up from with strict Task Reservation:
+  //    skip lines whose rack deficit is already fully covered by incoming workers,
+  //    or whose ready factory stock is already fully claimed by other workers en route.
   let bestPickup: TycoonWeaponId | null = null;
   let bestScore = -Infinity;
 
@@ -2134,17 +2406,27 @@ export function assignSmartEmployeeTask(
     const f = getWeaponFactoryInstance(ext, wid);
     const onRack = state.inventory[wid] ?? 0;
     const cap = getCapFor(wid);
-    const rackDeficit = Math.max(0, cap - onRack);
-    if (rackDeficit <= 0 || f.readyCount <= 0) continue;
+    const rawDeficit = Math.max(0, cap - onRack);
+    if (rawDeficit <= 0 || f.readyCount <= 0) continue;
+
+    const incomingReserved = reservedDeliveries[wid] ?? 0;
+    const effectiveDeficit = Math.max(0, rawDeficit - incomingReserved);
+    if (effectiveDeficit <= 0) continue;
 
     const alreadyClaimed = claimedPickupCounts[wid] ?? 0;
-    const emptyBonus = onRack === 0 ? 45 : 0;
-    const fillRatioUrgency = (rackDeficit / Math.max(1, cap)) * 30;
-    const readyBonus = Math.min(20, f.readyCount * 4);
-    const tierBonus = WEAPON_CATALOG[wid].index * 2.5;
-    const crowdPenalty = alreadyClaimed * 38;
+    // Task Reservation: never send a second worker to a factory whose ready stock is already claimed
+    if (alreadyClaimed > 0 && f.readyCount <= alreadyClaimed) continue;
 
-    const score = emptyBonus + fillRatioUrgency + readyBonus + tierBonus - crowdPenalty;
+    const waiting = waitingCounts[wid] ?? 0;
+    const emptyBonus = onRack === 0 ? 55 : 0;
+    const waitingBonus = waiting * 45;
+    const fillRatioUrgency = (effectiveDeficit / Math.max(1, cap)) * 32;
+    const readyBonus = Math.min(20, (f.readyCount - alreadyClaimed) * 4);
+    const tierBonus = WEAPON_CATALOG[wid].index * 2.5;
+    const crowdPenalty = alreadyClaimed * 55;
+
+    const score =
+      emptyBonus + waitingBonus + fillRatioUrgency + readyBonus + tierBonus - crowdPenalty;
     if (score > bestScore) {
       bestScore = score;
       bestPickup = wid;
@@ -2156,6 +2438,43 @@ export function assignSmartEmployeeTask(
   }
 
   return { action: 'idle', weaponId: null };
+}
+
+export interface TreasurerCashPileCandidate {
+  id: 1 | 2 | 3;
+  gold: number;
+  x: number;
+  z: number;
+}
+
+/**
+ * Selects the optimal cash pile for Employee 6 (Treasurer / أمين الخزينة):
+ * - Strongly prioritizes the LARGEST gold pile first.
+ * - Uses mild distance tie-breaking and current-target stickiness to prevent erratic wandering/oscillation.
+ */
+export function pickBestTreasurerCashPile(
+  piles: ReadonlyArray<TreasurerCashPileCandidate>,
+  fromX: number,
+  fromZ: number,
+  currentTargetId?: 1 | 2 | 3 | null,
+): 1 | 2 | 3 | null {
+  let bestId: 1 | 2 | 3 | null = null;
+  let bestScore = -Infinity;
+
+  for (const p of piles) {
+    if (p.gold <= 0) continue;
+    const dist = Math.hypot(fromX - p.x, fromZ - p.z);
+    // Stickiness bonus prevents mid-walk oscillation when two piles are similar in size
+    const stickyBonus = currentTargetId === p.id ? Math.max(20, p.gold * 0.2) : 0;
+    // Gold value dominates distance so the largest gold pile is always collected first
+    const score = p.gold * 2.0 + stickyBonus - dist * 0.45;
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = p.id;
+    }
+  }
+
+  return bestId;
 }
 
 /**
@@ -2292,7 +2611,12 @@ export function resetToEmptyTycoonShop(
     b.autoActive = false;
   }
 
-  state.playerPos = { x: 0, z: 1.8 };
+  state.playerPos = {
+    x: SHOP_LAYOUT.playerSpawn.x,
+    z: SHOP_LAYOUT.playerSpawn.z,
+    rotY: 0,
+  };
+  state.layoutVersion = SHOP_LAYOUT_VERSION;
   state.tycoon = ext;
   return ext;
 }
@@ -2359,8 +2683,10 @@ export function ensureTycoonModeState(
       5: { id: 5, hired: false, speedLevel: 0, carryLevel: 0, upgrades: 0 },
       6: { id: 6, hired: false, speedLevel: 0, carryLevel: 0, upgrades: 0 },
       7: { id: 7, hired: false, speedLevel: 0, carryLevel: 0, upgrades: 0 },
+      8: { id: 8, hired: false, speedLevel: 0, carryLevel: 0, upgrades: 0 },
     };
   } else {
+    const hadEmployee8 = Boolean(ext.employees[8]);
     for (const id of EMPLOYEE_IDS) {
       if (!ext.employees[id]) {
         ext.employees[id] = { id, hired: false, speedLevel: 0, carryLevel: 0, upgrades: 0 };
@@ -2396,6 +2722,13 @@ export function ensureTycoonModeState(
         ext.employees[id].upgrades = Math.max(speedLv, carryLv) as EmployeeUpgradeLevel;
       }
     }
+    // Migrate legacy saves where Cashier #2 was staffed by Cashier #1 automatically
+    if (!hadEmployee8 && ext.builtPads?.checkout_counter_2 && ext.employees[1]?.hired) {
+      ext.employees[8].hired = true;
+      ext.employees[8].speedLevel = ext.employees[1].speedLevel ?? 0;
+      ext.employees[8].carryLevel = ext.employees[1].carryLevel ?? 0;
+      ext.employees[8].upgrades = ext.employees[1].upgrades ?? 0;
+    }
   }
 
   // Migrate builtPads, factories map, rackLevels, armyDriveThru & extraShelves safely without resetting progress
@@ -2424,11 +2757,12 @@ export function ensureTycoonModeState(
     );
     state.readyBuffer[wid] = inst.readyCount;
 
-    // Preserve legacy rack stock up to max 6 without losing player weapons; upgrade rack level if legacy save held >2
+    // Preserve legacy rack stock without losing player weapons; upgrade rack level if legacy save held >2 per rack
     const inv = Math.max(0, Math.floor(state.inventory[wid] ?? 0));
-    if (inv > 4 && rackLevels[wid] < 3) {
+    const builtRacks = Math.max(1, getBuiltRackCountForWeapon(ext, wid));
+    if (inv > 4 * builtRacks && rackLevels[wid] < 3) {
       rackLevels[wid] = 3;
-    } else if (inv > 2 && rackLevels[wid] < 2) {
+    } else if (inv > 2 * builtRacks && rackLevels[wid] < 2) {
       rackLevels[wid] = 2;
     }
   }
@@ -2441,5 +2775,6 @@ export function ensureTycoonModeState(
     ext.pendingOfflineSeconds = offline.awaySeconds;
   }
   ext.lastActiveTimestampMs = nowMs;
+  migrateSaveToUnifiedLayout(state);
   return ext;
 }

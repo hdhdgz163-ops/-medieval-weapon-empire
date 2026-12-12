@@ -66,55 +66,60 @@ import {
   XP_REWARD_SALE,
 } from './tycoon';
 
-test('Section 2: Initial economy starts with 150 gold + 50 starter bonus = 200 gold, and exact initial pad costs (50, 40, 60, 150)', () => {
+test('Section 2: Initial economy starts with 100 gold + 50 starter bonus = 150 gold, all racks locked, and zero soft-lock starter sequence (50 -> 75 -> 25)', () => {
   const state = createInitialShopState();
   state.gold = TYCOON_INITIAL_GOLD;
   state.inventory.woodenSword = 0;
   state.inventory.woodenDagger = 0;
 
   const ext = createInitialTycoonExtension(1_700_000_000_000);
-  assert.equal(state.gold, 150);
+  assert.equal(state.gold, 100);
   assert.equal(TYCOON_BUILD_PADS.factory_wooden_sword.cost, 50);
-  assert.equal(TYCOON_BUILD_PADS.rack_wooden_sword.cost, 40);
-  assert.equal(TYCOON_BUILD_PADS.checkout_counter.cost, 60);
+  assert.equal(TYCOON_BUILD_PADS.rack_wooden_sword.cost, 75);
+  assert.equal(TYCOON_BUILD_PADS.checkout_counter.cost, 25);
   assert.equal(TYCOON_BUILD_PADS.hr_room.cost, 150);
 
-  // Only the first factory pad is visible initially
+  // Level 1 starts with ALL 12 display racks LOCKED, and ONLY the first factory pad visible
+  assert.equal(ext.builtPads.rack_wooden_sword, false);
+  assert.equal(ext.builtPads.rack_wooden_sword_2, false);
   assert.equal(isPadVisibleForPurchase(ext, 'factory_wooden_sword'), true);
   assert.equal(isPadVisibleForPurchase(ext, 'rack_wooden_sword'), false);
   assert.equal(isPadVisibleForPurchase(ext, 'checkout_counter'), false);
   assert.equal(isPadVisibleForPurchase(ext, 'hr_room'), false);
 
-  // Claim starter bonus (+50) -> 200 gold; cannot claim twice
+  // Claim starter bonus (+50) -> 150 gold; cannot claim twice
   assert.equal(canClaimStarterBonus(ext), true);
   const bonus = claimStarterBonus(state, ext, 1_700_000_000_000);
   assert.equal(bonus, TYCOON_FIRST_LOGIN_BONUS);
-  assert.equal(state.gold, 200);
+  assert.equal(state.gold, 150);
   assert.equal(canClaimStarterBonus(ext), false);
   assert.equal(claimStarterBonus(state, ext, 1_700_000_000_000), 0);
 
-  // Build first factory for 50 gold -> 150 gold remaining + 50 XP awarded once
+  // Step 1: Build first factory for 50 gold -> 100 gold remaining + 50 XP awarded once
   const canBuild = canBuildTycoonPad(state, ext, 'factory_wooden_sword');
   assert.equal(canBuild.ok, true);
   assert.equal(canBuild.cost, TYCOON_FIRST_FACTORY_COST);
   assert.equal(buildTycoonPad(state, ext, 'factory_wooden_sword'), true);
-  assert.equal(state.gold, 150);
+  assert.equal(state.gold, 100);
   assert.equal(ext.factory.built, true);
   assert.equal(ext.factory.level, 1);
   assert.equal(ext.playerXp, XP_REWARD_FIRST_FACTORY); // 50 XP
   assert.equal(ext.playerLevel, 1);
 
-  // Build first display rack for 40 gold -> 110 gold remaining + 20 XP (total 70 XP)
+  // Step 2: Rack 1 unlocks immediately (75 gold) -> 25 gold left; Checkout stays hidden until Rack 1 is built
+  assert.equal(isPadVisibleForPurchase(ext, 'rack_wooden_sword'), true);
+  assert.equal(isPadVisibleForPurchase(ext, 'checkout_counter'), false);
   assert.equal(buildTycoonPad(state, ext, 'rack_wooden_sword'), true);
-  assert.equal(state.gold, 110);
-  assert.equal(ext.playerXp, XP_REWARD_FIRST_FACTORY + XP_REWARD_FIRST_RACK); // 70 XP
+  assert.equal(state.gold, 25);
+  assert.equal(ext.playerXp, 70);
 
-  // Build checkout counter for 60 gold -> 50 gold remaining + 20 XP (total 90 XP)
+  // Step 3: Build checkout counter for 25 gold -> 0 gold remaining (zero soft-lock!) + 20 XP (total 90 XP)
+  assert.equal(isPadVisibleForPurchase(ext, 'checkout_counter'), true);
   assert.equal(buildTycoonPad(state, ext, 'checkout_counter'), true);
-  assert.equal(state.gold, 50);
+  assert.equal(state.gold, 0);
   assert.equal(ext.playerXp, 90);
 
-  // Give 150 gold to build HR room -> 0 gold remaining + 30 XP (total 120 XP -> Level 2!)
+  // Step 4: Earn 150 gold to build HR room -> 0 gold remaining + 30 XP (total 120 XP -> Level 2!)
   state.gold = 150;
   assert.equal(buildTycoonPad(state, ext, 'hr_room'), true);
   assert.equal(state.gold, 0);
@@ -160,17 +165,18 @@ test('Section 3: Player Level & XP system (Level 1 to Level 50) matches exact cu
   assert.equal(prog.progress01, 0.5);
 });
 
-test('Section 5 & 6: Employees 1..5 hire levels, hire costs, compact dual-track (2 Speed & 2 Carry upgrades with Lv.45 Speed Lv.2 lock)', () => {
-  assert.deepEqual(EMPLOYEE_HIRE_TABLE[1], { id: 1, name: 'Employee 1', unlockLevel: 1, hireCost: 200 });
-  assert.deepEqual(EMPLOYEE_HIRE_TABLE[2], { id: 2, name: 'Employee 2', unlockLevel: 5, hireCost: 500 });
-  assert.deepEqual(EMPLOYEE_HIRE_TABLE[3], { id: 3, name: 'Employee 3', unlockLevel: 10, hireCost: 1100 });
-  assert.deepEqual(EMPLOYEE_HIRE_TABLE[4], { id: 4, name: 'Employee 4', unlockLevel: 18, hireCost: 3500 });
-  assert.deepEqual(EMPLOYEE_HIRE_TABLE[5], { id: 5, name: 'Employee 5', unlockLevel: 32, hireCost: 20000 });
-  assert.deepEqual(EMPLOYEE_HIRE_TABLE[6], { id: 6, name: 'Treasurer', unlockLevel: 36, hireCost: 35000 });
+test('Section 5 & 6: 8-employee HR roster locks expansion staff until Hall 2, supports Cashier #2, and keeps Lv.45 Speed Lv.2 lock', () => {
+  assert.deepEqual(EMPLOYEE_HIRE_TABLE[1], { id: 1, name: 'Cashier #1', unlockLevel: 1, hireCost: 180 });
+  assert.deepEqual(EMPLOYEE_HIRE_TABLE[2], { id: 2, name: 'Delivery #1', unlockLevel: 3, hireCost: 320 });
+  assert.deepEqual(EMPLOYEE_HIRE_TABLE[3], { id: 3, name: 'Delivery #2', unlockLevel: 15, hireCost: 2500, requiredPad: 'hall_2_expansion' });
+  assert.deepEqual(EMPLOYEE_HIRE_TABLE[8], { id: 8, name: 'Cashier #2', unlockLevel: 16, hireCost: 4500, requiredPad: 'hall_2_expansion' });
+  assert.deepEqual(EMPLOYEE_HIRE_TABLE[4], { id: 4, name: 'Delivery #3', unlockLevel: 20, hireCost: 8000, requiredPad: 'hall_2_expansion' });
+  assert.deepEqual(EMPLOYEE_HIRE_TABLE[5], { id: 5, name: 'Delivery #4', unlockLevel: 26, hireCost: 18000, requiredPad: 'hall_2_expansion' });
+  assert.deepEqual(EMPLOYEE_HIRE_TABLE[6], { id: 6, name: 'Treasurer', unlockLevel: 32, hireCost: 32000, requiredPad: 'hall_2_expansion' });
   assert.deepEqual(EMPLOYEE_HIRE_TABLE[7], { id: 7, name: 'Army Cashier', unlockLevel: 25, hireCost: 65000, requiredPad: 'army_drive_thru' });
-  assert.deepEqual(EMPLOYEE_IDS, [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(EMPLOYEE_IDS, [1, 2, 3, 8, 4, 5, 6, 7]);
 
-  // Hire costs strictly escalate across all 6 employees
+  // Hire costs strictly escalate across all 8 employees in display order
   for (let i = 0; i < EMPLOYEE_IDS.length - 1; i++) {
     const curCost = EMPLOYEE_HIRE_TABLE[EMPLOYEE_IDS[i]].hireCost;
     const nextCost = EMPLOYEE_HIRE_TABLE[EMPLOYEE_IDS[i + 1]].hireCost;
@@ -186,25 +192,25 @@ test('Section 5 & 6: Employees 1..5 hire levels, hire costs, compact dual-track 
     assert.deepEqual(EMPLOYEE_UPGRADE_STATS_TABLE[u as keyof typeof EMPLOYEE_UPGRADE_STATS_TABLE], expectedStats[u]);
   }
 
-  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[1], [120, 450]);
-  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[2], [650, 1800]);
-  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[3], [2200, 5500]);
-  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[4], [6500, 15000]);
-  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[5], [18000, 42000]);
-  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[6], [28000, 65000]);
-
-  for (const id of [1, 2, 3, 4] as const) {
-    const lastOfCurrent = EMPLOYEE_UPGRADE_COSTS_TABLE[id][1];
-    const firstOfNext = EMPLOYEE_UPGRADE_COSTS_TABLE[(id + 1) as 2 | 3 | 4 | 5][0];
-    assert.ok(firstOfNext > lastOfCurrent, `Employee ${id + 1} Upgrade 1 (${firstOfNext}) must exceed Employee ${id} Upgrade 2 (${lastOfCurrent})`);
-  }
+  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[1], [140, 480]);
+  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[2], [320, 1100]);
+  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[3], [2200, 5800]);
+  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[8], [3600, 9200]);
+  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[4], [6500, 16000]);
+  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[5], [16000, 38000]);
+  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[6], [26000, 62000]);
+  assert.deepEqual(EMPLOYEE_UPGRADE_COSTS_TABLE[7], [45000, 95000]);
 
   const state = createInitialShopState();
   state.gold = 2_000_000;
   const ext = createInitialTycoonExtension();
 
+  // In Hall 1 before expansion: ONLY Emp 1 (Lv.1) & Emp 2 (Lv.3) are ungated by expansion pads; 3,8,4,5,6,7 are pad_locked
   assert.equal(canHireEmployee(state, ext, 1).ok, true);
   assert.equal(canHireEmployee(state, ext, 2).reason, 'level_locked');
+  for (const gatedId of [3, 8, 4, 5, 6, 7] as const) {
+    assert.equal(canHireEmployee(state, ext, gatedId).reason, 'pad_locked');
+  }
   assert.equal(hireEmployee(state, ext, 1), true);
   assert.equal(ext.employees[1].hired, true);
   assert.equal(ext.employees[1].speedLevel, 0);
@@ -272,22 +278,22 @@ test('Section 6: Wooden Sword Factory 5 levels match exact production time, buff
   assert.equal(FACTORY_LEVEL_TABLE[2].buildOrUpgradeCost, 120);
   assert.equal(FACTORY_LEVEL_TABLE[2].productionSeconds, 7);
   assert.equal(FACTORY_LEVEL_TABLE[2].bufferCapacity, 4);
-  assert.equal(FACTORY_LEVEL_TABLE[2].upgradeCost, 300);
+  assert.equal(FACTORY_LEVEL_TABLE[2].upgradeCost, 320);
 
   assert.equal(FACTORY_LEVEL_TABLE[3].requiredPlayerLevel, 5);
-  assert.equal(FACTORY_LEVEL_TABLE[3].buildOrUpgradeCost, 300);
+  assert.equal(FACTORY_LEVEL_TABLE[3].buildOrUpgradeCost, 320);
   assert.equal(FACTORY_LEVEL_TABLE[3].productionSeconds, 5);
   assert.equal(FACTORY_LEVEL_TABLE[3].bufferCapacity, 5);
-  assert.equal(FACTORY_LEVEL_TABLE[3].upgradeCost, 650);
+  assert.equal(FACTORY_LEVEL_TABLE[3].upgradeCost, 700);
 
   assert.equal(FACTORY_LEVEL_TABLE[4].requiredPlayerLevel, 9);
-  assert.equal(FACTORY_LEVEL_TABLE[4].buildOrUpgradeCost, 650);
+  assert.equal(FACTORY_LEVEL_TABLE[4].buildOrUpgradeCost, 700);
   assert.equal(FACTORY_LEVEL_TABLE[4].productionSeconds, 4);
   assert.equal(FACTORY_LEVEL_TABLE[4].bufferCapacity, 5);
-  assert.equal(FACTORY_LEVEL_TABLE[4].upgradeCost, 1400);
+  assert.equal(FACTORY_LEVEL_TABLE[4].upgradeCost, 1500);
 
   assert.equal(FACTORY_LEVEL_TABLE[5].requiredPlayerLevel, 14);
-  assert.equal(FACTORY_LEVEL_TABLE[5].buildOrUpgradeCost, 1400);
+  assert.equal(FACTORY_LEVEL_TABLE[5].buildOrUpgradeCost, 1500);
   assert.equal(FACTORY_LEVEL_TABLE[5].productionSeconds, 3);
   assert.equal(FACTORY_LEVEL_TABLE[5].bufferCapacity, 6);
   assert.equal(FACTORY_LEVEL_TABLE[5].upgradeCost, 0);
@@ -355,7 +361,7 @@ test('Section 7: Player Speed upgrades (3 levels) match exact speeds, costs, and
   const expected = [
     { upgradeLevel: 0, speed: 1.0, cost: 0, requiredPlayerLevel: 1 },
     { upgradeLevel: 1, speed: 1.1, cost: 150, requiredPlayerLevel: 2 },
-    { upgradeLevel: 2, speed: 1.2, cost: 600, requiredPlayerLevel: 10 },
+    { upgradeLevel: 2, speed: 1.2, cost: 650, requiredPlayerLevel: 10 },
     { upgradeLevel: 3, speed: 1.32, cost: 15000, requiredPlayerLevel: 48 },
   ];
   for (let u = 0; u <= 3; u++) {
@@ -394,11 +400,11 @@ test('Section 7: Player Speed upgrades (3 levels) match exact speeds, costs, and
   assert.equal(upgradePlayerSpeed(state, ext), false);
 });
 
-test('Section 8: Player carry capacity upgrades from 2 -> 5 -> 8 -> 12 with exact costs (100, 300, 750) and level requirements (1, 3, 8, 15)', () => {
+test('Section 8: Player carry capacity upgrades from 2 -> 5 -> 8 -> 12 with exact costs (120, 380, 950) and level requirements (1, 3, 8, 15)', () => {
   assert.deepEqual(PLAYER_CARRY_TIER_TABLE[1], { level: 1, upgradeNumber: 0, capacity: 2, requiredPlayerLevel: 1, cost: 0 });
-  assert.deepEqual(PLAYER_CARRY_TIER_TABLE[2], { level: 2, upgradeNumber: 1, capacity: 5, requiredPlayerLevel: 3, cost: 100 });
-  assert.deepEqual(PLAYER_CARRY_TIER_TABLE[3], { level: 3, upgradeNumber: 2, capacity: 8, requiredPlayerLevel: 8, cost: 300 });
-  assert.deepEqual(PLAYER_CARRY_TIER_TABLE[4], { level: 4, upgradeNumber: 3, capacity: 12, requiredPlayerLevel: 15, cost: 750 });
+  assert.deepEqual(PLAYER_CARRY_TIER_TABLE[2], { level: 2, upgradeNumber: 1, capacity: 5, requiredPlayerLevel: 3, cost: 120 });
+  assert.deepEqual(PLAYER_CARRY_TIER_TABLE[3], { level: 3, upgradeNumber: 2, capacity: 8, requiredPlayerLevel: 8, cost: 380 });
+  assert.deepEqual(PLAYER_CARRY_TIER_TABLE[4], { level: 4, upgradeNumber: 3, capacity: 12, requiredPlayerLevel: 15, cost: 950 });
 
   const state = createInitialShopState();
   state.gold = 5000;
@@ -434,22 +440,22 @@ test('Section 8: Player carry capacity upgrades from 2 -> 5 -> 8 -> 12 with exac
   assert.equal(depositOneSwordFromStackToRack(state, ext, stack, 6), true);
   assert.equal(state.inventory.woodenSword, 2);
 
-  // Upgrade player carry capacity: 2 -> 5 (100$) -> 8 (300$) -> 12 (750$)
+  // Upgrade player carry capacity: 2 -> 5 (120$) -> 8 (380$) -> 12 (950$)
   const goldBefore = state.gold;
   assert.equal(upgradePlayerCarry(state, ext), true);
   assert.equal(ext.playerCarryLevel, 2);
   assert.equal(getPlayerCarryCapacity(ext.playerCarryLevel), 5);
-  assert.equal(state.gold, goldBefore - 100);
+  assert.equal(state.gold, goldBefore - 120);
 
   assert.equal(upgradePlayerCarry(state, ext), true);
   assert.equal(ext.playerCarryLevel, 3);
   assert.equal(getPlayerCarryCapacity(ext.playerCarryLevel), 8);
-  assert.equal(state.gold, goldBefore - 100 - 300);
+  assert.equal(state.gold, goldBefore - 120 - 380);
 
   assert.equal(upgradePlayerCarry(state, ext), true);
   assert.equal(ext.playerCarryLevel, 4);
   assert.equal(getPlayerCarryCapacity(ext.playerCarryLevel), 12);
-  assert.equal(state.gold, goldBefore - 100 - 300 - 750);
+  assert.equal(state.gold, goldBefore - 120 - 380 - 950);
 
   assert.equal(upgradePlayerCarry(state, ext), false);
 });
@@ -505,11 +511,13 @@ test('Phase 2: Employee #6 (Treasurer) collection efficiency stats, Lv.45 speed 
   assert.ok(migrated.employees[6], 'Migration must create employee 6 entry');
   assert.equal(migrated.employees[6].hired, false);
 
-  // Blocked before Player Level 36
+  // Blocked by hall_2_expansion first, then by Player Level 32
+  assert.equal(canHireEmployee(state, migrated, 6).reason, 'pad_locked');
+  migrated.builtPads.hall_2_expansion = true;
   assert.equal(canHireEmployee(state, migrated, 6).reason, 'level_locked');
 
-  // Unlock Level 36 -> hire Treasurer, Speed Lv.1 works, Speed Lv.2 locked until Level 45
-  awardTycoonXp(migrated, PLAYER_LEVEL_XP_TABLE[36]);
+  // Unlock Level 32 -> hire Treasurer, Speed Lv.1 works, Speed Lv.2 locked until Level 45
+  awardTycoonXp(migrated, PLAYER_LEVEL_XP_TABLE[32]);
   assert.equal(hireEmployee(state, migrated, 6), true);
   assert.equal(upgradeEmployee(state, migrated, 6, 'speed'), true);
   const speedLv2Check = canUpgradeEmployee(state, migrated, 6, 'speed');
@@ -534,16 +542,18 @@ test('Phase 5: Per-weapon Display Rack upgrades (2 -> 4 -> 6) and Mechanical Dua
   buildTycoonPad(state, ext, 'factory_wooden_sword');
   buildTycoonPad(state, ext, 'rack_wooden_sword');
 
-  // Display Rack starts at Lv.1 = 2 weapons, upgrades to 4 (150g) and 6 (450g)
+  // Display Rack starts at Lv.1 = 2 weapons/rack, upgrades to 4 (160g) and 6 (480g); 2nd rack doubles total capacity (12)
   assert.equal(getWeaponRackLevel(ext, 'woodenSword'), 1);
   assert.equal(getRackCapacityForWeapon(ext, 'woodenSword'), 2);
-  assert.equal(canUpgradeWeaponRack(state, ext, 'woodenSword').cost, 150);
+  assert.equal(canUpgradeWeaponRack(state, ext, 'woodenSword').cost, 160);
   assert.equal(upgradeWeaponRack(state, ext, 'woodenSword'), true);
   assert.equal(getRackCapacityForWeapon(ext, 'woodenSword'), 4);
-  assert.equal(canUpgradeWeaponRack(state, ext, 'woodenSword').cost, 450);
+  assert.equal(canUpgradeWeaponRack(state, ext, 'woodenSword').cost, 480);
   assert.equal(upgradeWeaponRack(state, ext, 'woodenSword'), true);
   assert.equal(getRackCapacityForWeapon(ext, 'woodenSword'), 6);
   assert.equal(canUpgradeWeaponRack(state, ext, 'woodenSword').reason, 'maxed');
+  ext.builtPads.rack_wooden_sword_2 = true;
+  assert.equal(getRackCapacityForWeapon(ext, 'woodenSword'), 12);
 
   // Mechanical Dual-Line is strictly locked before Factory Lv.5!
   assert.equal(canUpgradeFactoryMechanical(state, ext, 'woodenSword').reason, 'needs_level_5');

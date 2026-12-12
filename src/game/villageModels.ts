@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { SHOP_LAYOUT } from './shopLayoutConfig';
+import { createSereneGrassTexture } from './unifiedCounterModels';
 import { ShopMaterials } from './weaponModels';
 
 function createMedievalHouse(
@@ -634,59 +636,50 @@ export function buildMedievalVillageSurroundings(
   hall2PreExpansionProps.userData.dynamic = true;
   root.add(hall2PreExpansionProps);
 
-  // 1. Lush Meadow Grass Ground Plane (widened west for Hall 2 + Army Drive-Thru road)
-  const grassGround = new THREE.Mesh(new THREE.PlaneGeometry(132, 100), mats.grass);
+  // 1. Serene, Clean Medium-Green Exterior Lawn (#72B452) framing the entire shop cleanly
+  const sereneGrassMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: createSereneGrassTexture(26, 20),
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+  const grassGround = new THREE.Mesh(new THREE.PlaneGeometry(160, 124), sereneGrassMat);
   grassGround.rotation.x = -Math.PI / 2;
-  grassGround.position.set(-14, -0.06, 0);
+  grassGround.position.set(2, -0.06, 0);
   grassGround.receiveShadow = true;
   root.add(grassGround);
 
-  // 2. Cobblestone Village Plaza & Streets around Enlarged Armory
-  const frontPlaza = new THREE.Mesh(new THREE.BoxGeometry(24.0, 0.06, 6.2), mats.cobble);
-  frontPlaza.position.set(0.5, -0.025, 9.8);
-  frontPlaza.receiveShadow = true;
-  root.add(frontPlaza);
+  // 2. Clean Compact Cobblestone Entrance Apron & Front Village Street aligned to Compact Entrance (X = +5.95)
+  const entX = SHOP_LAYOUT.entrance.centerX;
+  const frontZ = SHOP_LAYOUT.walls.frontZ;
 
-  const mainStreet = new THREE.Mesh(new THREE.BoxGeometry(74.0, 0.055, 4.0), mats.cobble);
-  mainStreet.position.set(-10, -0.032, 11.8);
+  const entryApron = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.055, 3.6), mats.cobble);
+  entryApron.position.set(entX, -0.028, frontZ + 1.85);
+  entryApron.receiveShadow = true;
+  root.add(entryApron);
+
+  const mainStreet = new THREE.Mesh(new THREE.BoxGeometry(92.0, 0.05, 4.2), mats.cobble);
+  mainStreet.position.set(4.0, -0.032, frontZ + 5.2);
   mainStreet.receiveShadow = true;
   root.add(mainStreet);
 
-  const southRoad = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.055, 16.0), mats.cobble);
-  southRoad.position.set(0, -0.037, 19.5);
-  southRoad.receiveShadow = true;
-  root.add(southRoad);
+  // Subtle light-stone curbs framing the main village street cleanly
+  const curbMat = new THREE.MeshStandardMaterial({
+    color: 0xe6dfd3,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+  const southCurb = new THREE.Mesh(new THREE.BoxGeometry(92.0, 0.08, 0.24), curbMat);
+  southCurb.position.set(4.0, -0.01, frontZ + 7.35);
+  southCurb.receiveShadow = true;
+  root.add(southCurb);
 
-  // Stone sidewalk curbs & wooden garden fence border along lawn edges
-  const curbN1 = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.14, 0.28), mats.hearthStone);
-  curbN1.position.set(-15.0, 0.03, 9.9);
-  hall2PreExpansionProps.add(curbN1);
-  const curbN2 = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.14, 0.28), mats.hearthStone);
-  curbN2.position.set(17.0, 0.03, 9.9);
-  root.add(curbN2);
-
-  addWoodenFenceRun(hall2PreExpansionProps, mats, -16.8, -13.6, 9.5);
-  addWoodenFenceRun(root, mats, 12.2, 16.5, 9.5);
-  addStylizedGrassTufts(root, mats, hall2PreExpansionProps);
-  addNaturalRockOutcropsInstanced(root, mats, hall2PreExpansionProps);
-
-  // 3. Village Stone Fountain/Well on left courtyard corner + Town Gate Archway at South Entrance
-  const well = createVillageWell(mats);
-  well.position.set(-8.2, 0, 15.0);
-  root.add(well);
-
-  const southGate = createTownGateArchway(mats);
-  southGate.position.set(0, -0.04, 23.5);
-  root.add(southGate);
-
-  // Street Lantern Posts lighting the cobblestone plaza and south approach road
+  // Street Lantern Posts flanking the compact entrance promenade & street corners
   const lanternCoords: Array<{ x: number; z: number; rotY: number }> = [
-    { x: -3.6, z: 10.6, rotY: 0 },
-    { x: 3.6, z: 10.6, rotY: Math.PI },
-    { x: -2.8, z: 15.6, rotY: 0 },
-    { x: 2.8, z: 15.6, rotY: Math.PI },
-    { x: -12.5, z: 10.6, rotY: -Math.PI / 2 },
-    { x: 12.5, z: 10.6, rotY: -Math.PI / 2 },
+    { x: entX - 2.35, z: frontZ + 2.6, rotY: 0 },
+    { x: entX + 2.35, z: frontZ + 2.6, rotY: Math.PI },
+    { x: -10.8, z: frontZ + 2.6, rotY: 0 },
+    { x: 18.8, z: frontZ + 2.6, rotY: Math.PI },
   ];
   lanternCoords.forEach((lp) => {
     const post = createVillageLanternPost(mats, lp.rotY);
@@ -694,164 +687,57 @@ export function buildMedievalVillageSurroundings(
     root.add(post);
   });
 
-  // 4. Varied 1-Story & 2-Story Tudor Half-Timbered Houses & Guild Halls around the Village
-  const houses: Array<{
-    x: number;
-    z: number;
-    w: number;
-    d: number;
-    h: number;
-    roof: THREE.Material;
-    rotY: number;
-    stories?: 1 | 2;
-    hasGableDormer?: boolean;
-  }> = [
-    { x: -16.5, z: 16.5, w: 5.0, d: 3.8, h: 2.8, roof: mats.roofTerracotta, rotY: 0, stories: 2, hasGableDormer: true },
-    { x: 15.5, z: 16.5, w: 5.2, d: 4.0, h: 3.0, roof: mats.roofSlate, rotY: 0, stories: 2 },
-    { x: -17.0, z: -2.0, w: 4.6, d: 5.4, h: 2.9, roof: mats.roofSlate, rotY: Math.PI / 2, stories: 1, hasGableDormer: true },
-    { x: 17.8, z: -2.6, w: 4.8, d: 5.0, h: 2.7, roof: mats.roofTerracotta, rotY: -Math.PI / 2, stories: 2 },
-    { x: -7.5, z: -20.2, w: 5.4, d: 3.8, h: 3.1, roof: mats.roofTerracotta, rotY: 0, stories: 1, hasGableDormer: true },
-    { x: 6.5, z: -20.2, w: 4.8, d: 3.8, h: 2.7, roof: mats.roofSlate, rotY: 0, stories: 2, hasGableDormer: true },
-    { x: -17.2, z: 7.2, w: 4.4, d: 3.8, h: 2.6, roof: mats.roofTerracotta, rotY: Math.PI / 2, stories: 1 },
-    { x: 17.8, z: 6.8, w: 4.6, d: 4.0, h: 2.8, roof: mats.roofSlate, rotY: -Math.PI / 2, stories: 1, hasGableDormer: true },
+  // 3. Pre-Expansion Left-Side Lawn Props (cleanly hidden when Hall 2 expands LEFT into X in [-11.0, +4.0])
+  addWoodenFenceRun(hall2PreExpansionProps, mats, -9.4, 2.2, 7.6);
+  const preExpansionTrees: Array<{ x: number; z: number; s: number; kind: 'oak' | 'pine' | 'cypress' }> = [
+    { x: -6.8, z: -5.4, s: 1.04, kind: 'oak' },
+    { x: -2.2, z: 2.2, s: 1.0, kind: 'pine' },
+    { x: -8.6, z: 2.6, s: 0.96, kind: 'cypress' },
   ];
-  houses.forEach((h) => {
-    const house = createMedievalHouse(mats, {
-      width: h.w,
-      depth: h.d,
-      height: h.h,
-      roofMat: h.roof,
-      trimMat: mats.darkWood,
-      rotY: h.rotY,
-      stories: h.stories,
-      hasGableDormer: h.hasGableDormer,
-    });
-    house.position.set(h.x, -0.05, h.z);
-    if (h.x < -13.0 && h.z > -16.2 && h.z < 10.5) {
-      hall2PreExpansionProps.add(house);
-    } else {
-      root.add(house);
-    }
-  });
-
-  const stallWest = createMarketStall(mats, mats.crimson, 0);
-  stallWest.position.set(-4.8, -0.04, 15.8);
-  root.add(stallWest);
-
-  const stallEast = createMarketStall(mats, mats.cobalt, 0);
-  stallEast.position.set(5.4, -0.04, 15.8);
-  root.add(stallEast);
-
-  const cartLeft = createSupplyCart(mats, 0.12);
-  cartLeft.position.set(-13.4, -0.03, 9.6);
-  hall2PreExpansionProps.add(cartLeft);
-
-  const cartRight = createSupplyCart(mats, -0.25);
-  cartRight.position.set(13.2, -0.03, 9.6);
-  root.add(cartRight);
-
-  const propSpots: Array<[number, number]> = [
-    [-12.2, 9.8],
-    [14.2, 9.8],
-    [-6.6, 15.9],
-    [7.4, 15.9],
-  ];
-  propSpots.forEach(([px, pz]) => {
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.78, 10), mats.wood);
-    barrel.position.set(px, 0.36, pz);
-    barrel.castShadow = true;
-    const target = px < -11.0 && pz < 11.0 ? hall2PreExpansionProps : root;
-    target.add(barrel);
-    const crate = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.65, 0.65), mats.darkWood);
-    crate.position.set(px + 0.65, 0.3, pz + 0.2);
-    crate.castShadow = true;
-    target.add(crate);
-  });
-
-  // 5. Medieval Castle Stone Perimeter Wall & Corner Watchtowers (West wall expanded to -44.8 for Army Drive-Thru road)
-  const wallHeight = 2.8;
-  const wallNorth = new THREE.Mesh(new THREE.BoxGeometry(71.5, wallHeight, 1.2), mats.wall);
-  wallNorth.position.set(-9.65, wallHeight / 2 - 0.05, -25.8);
-  root.add(wallNorth);
-
-  const wallWest = new THREE.Mesh(new THREE.BoxGeometry(1.2, wallHeight, 50), mats.wall);
-  wallWest.position.set(-44.8, wallHeight / 2 - 0.05, -1);
-  root.add(wallWest);
-
-  const wallEast = new THREE.Mesh(new THREE.BoxGeometry(1.2, wallHeight, 50), mats.wall);
-  wallEast.position.set(25.5, wallHeight / 2 - 0.05, -1);
-  root.add(wallEast);
-
-  const wallSouthL = new THREE.Mesh(new THREE.BoxGeometry(41.5, wallHeight, 1.2), mats.wall);
-  wallSouthL.position.set(-24.15, wallHeight / 2 - 0.05, 23.5);
-  root.add(wallSouthL);
-
-  const wallSouthR = new THREE.Mesh(new THREE.BoxGeometry(22, wallHeight, 1.2), mats.wall);
-  wallSouthR.position.set(14.5, wallHeight / 2 - 0.05, 23.5);
-  root.add(wallSouthR);
-
-  const towers: Array<[number, number]> = [
-    [-44.8, -25.8],
-    [25.5, -25.8],
-    [-44.8, 23.5],
-    [25.5, 23.5],
-    [-3.1, 23.5],
-    [3.1, 23.5],
-  ];
-  towers.forEach(([tx, tz]) => {
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.6, 5.4, 8), mats.hearthStone);
-    tower.position.set(tx, 2.65, tz);
-    root.add(tower);
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.78, 2.1, 8), mats.roofSlate);
-    roof.position.set(tx, 6.3, tz);
-    root.add(roof);
-  });
-
-  // 6. Oak, Pine & Cypress Trees + Courtyard Shrubs (shifted north of expanded Z = -15.60 back wall)
-  const treeDefs: Array<{ x: number; z: number; s: number; kind: 'oak' | 'pine' | 'cypress' }> = [
-    { x: -13.8, z: -2.0, s: 1.15, kind: 'pine' },
-    { x: -13.6, z: -10.5, s: 1.25, kind: 'oak' },
-    { x: -32.6, z: -3.0, s: 1.22, kind: 'pine' },
-    { x: -32.4, z: 6.5, s: 1.15, kind: 'oak' },
-    { x: 15.2, z: -10.5, s: 1.18, kind: 'oak' },
-    { x: 15.2, z: 3.6, s: 1.08, kind: 'pine' },
-    { x: -11.4, z: 19.2, s: 1.15, kind: 'oak' },
-    { x: 11.2, z: 19.4, s: 1.12, kind: 'pine' },
-    { x: -1.5, z: -19.8, s: 1.22, kind: 'pine' },
-    { x: 14.5, z: -20.0, s: 1.28, kind: 'pine' },
-    { x: -16.5, z: -20.2, s: 1.2, kind: 'oak' },
-    { x: -24.5, z: -19.8, s: 1.24, kind: 'pine' },
-    { x: -19.8, z: 12.2, s: 1.25, kind: 'pine' },
-    { x: 20.0, z: 12.4, s: 1.18, kind: 'oak' },
-    { x: -5.4, z: 21.2, s: 1.15, kind: 'cypress' },
-    { x: 5.4, z: 21.2, s: 1.15, kind: 'cypress' },
-    { x: -13.4, z: 13.8, s: 1.08, kind: 'cypress' },
-    { x: 13.4, z: 13.8, s: 1.08, kind: 'cypress' },
-  ];
-  treeDefs.forEach((td) => {
+  preExpansionTrees.forEach((td) => {
     const tree = createStylizedTree(mats, td.s, td.kind);
     tree.position.set(td.x, -0.05, td.z);
-    if (td.x < -13.0 && td.x > -34.0 && td.z > -16.2 && td.z < 9.5) {
-      hall2PreExpansionProps.add(tree);
-    } else {
-      root.add(tree);
-    }
+    hall2PreExpansionProps.add(tree);
   });
 
+  // 4. Distant Stylized Fantasy Trees framing the outer horizon (100% clear of shop, HR Room Annex & Army Drive-Thru road)
+  const outerTrees: Array<{ x: number; z: number; s: number; kind: 'oak' | 'pine' | 'cypress' }> = [
+    // Behind North Back Wall (Z < -13.5)
+    { x: -9.5, z: -15.4, s: 1.12, kind: 'oak' },
+    { x: -2.2, z: -16.2, s: 1.18, kind: 'pine' },
+    { x: 5.5, z: -15.6, s: 1.1, kind: 'oak' },
+    { x: 13.5, z: -16.0, s: 1.15, kind: 'pine' },
+    { x: 22.5, z: -14.8, s: 1.12, kind: 'cypress' },
+    // West of Army Drive-Thru Road (X < -19.5)
+    { x: -21.2, z: -10.0, s: 1.16, kind: 'pine' },
+    { x: -22.0, z: -1.5, s: 1.18, kind: 'oak' },
+    { x: -21.0, z: 7.2, s: 1.12, kind: 'cypress' },
+    // East of Restored HR Room Annex (X > +26.0)
+    { x: 26.8, z: -8.0, s: 1.16, kind: 'oak' },
+    { x: 27.2, z: 0.8, s: 1.14, kind: 'pine' },
+    { x: 25.8, z: 8.8, s: 1.08, kind: 'cypress' },
+    // South of Village Street (Z > +17.5)
+    { x: -12.0, z: 18.5, s: 1.12, kind: 'oak' },
+    { x: 6.5, z: 18.8, s: 1.14, kind: 'pine' },
+    { x: 17.5, z: 18.6, s: 1.1, kind: 'oak' },
+  ];
+  outerTrees.forEach((td) => {
+    const tree = createStylizedTree(mats, td.s, td.kind);
+    tree.position.set(td.x, -0.05, td.z);
+    root.add(tree);
+  });
+
+  // 5. Neat Shrubs flanking Hall 1's front wall (completely clear of the compact doorway X in [4.85, 7.05])
   const shrubSpots: Array<[number, number]> = [
-    [-10.2, 9.8],
-    [-9.4, 10.4],
-    [8.6, 9.8],
-    [9.4, 10.4],
-    [-3.8, 9.8],
-    [3.8, 9.8],
-    [-10.2, 14.8],
-    [10.2, 14.8],
+    [8.6, frontZ + 0.9],
+    [12.4, frontZ + 0.9],
+    [16.2, frontZ + 0.9],
+    [18.2, frontZ + 1.05],
   ];
   shrubSpots.forEach(([sx, sz]) => {
-    const shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(0.46, 0), mats.foliageLight);
-    shrub.scale.set(1.2, 0.85, 1.1);
-    shrub.position.set(sx, 0.25, sz);
+    const shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), mats.foliageLight);
+    shrub.scale.set(1.18, 0.82, 1.08);
+    shrub.position.set(sx, 0.24, sz);
     shrub.castShadow = true;
     root.add(shrub);
   });

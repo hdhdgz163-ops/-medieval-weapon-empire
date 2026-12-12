@@ -24,6 +24,11 @@ import {
   WeaponMaterial,
   WeaponVisualTier,
 } from './types';
+import {
+  SHOP_LAYOUT,
+  SHOP_LAYOUT_VERSION,
+  migrateSaveToUnifiedLayout,
+} from './shopLayoutConfig';
 
 export const SAVE_STORAGE_KEY = 'fantasy_weapon_shop_tycoon_save_v1';
 export const SAVE_VERSION = 4;
@@ -343,6 +348,7 @@ export function createInitialShopState(): ShopSaveState {
 
   return {
     version: SAVE_VERSION,
+    layoutVersion: SHOP_LAYOUT_VERSION,
     shopTier: 1,
     shopOpen: true,
     gold: 5000,
@@ -410,7 +416,11 @@ export function createInitialShopState(): ShopSaveState {
     boardOrders: [],
     claimedGoldenTxIds: [],
     regularSinceGolden: 0,
-    playerPos: { x: -0.5, z: 3.0 },
+    playerPos: {
+      x: SHOP_LAYOUT.playerSpawn.x,
+      z: SHOP_LAYOUT.playerSpawn.z,
+      rotY: 0,
+    },
     language: 'ar',
     muted: false,
   };
@@ -1866,8 +1876,15 @@ export function sanitizeLoadedState(raw: unknown): ShopSaveState {
   const regularSinceGolden = Math.max(0, Math.round(safeNum(obj.regularSinceGolden, 0, 0)));
 
   const pRaw = (obj.playerPos && typeof obj.playerPos === 'object' ? obj.playerPos : {}) as Record<string, unknown>;
-  const px = typeof pRaw.x === 'number' && Number.isFinite(pRaw.x) ? Math.max(-8.8, Math.min(10.8, pRaw.x)) : -0.5;
-  const pz = typeof pRaw.z === 'number' && Number.isFinite(pRaw.z) ? Math.max(-8.6, Math.min(9.5, pRaw.z)) : 3.0;
+  const px =
+    typeof pRaw.x === 'number' && Number.isFinite(pRaw.x)
+      ? Math.max(-11.0, Math.min(23.2, pRaw.x))
+      : SHOP_LAYOUT.playerSpawn.x;
+  const pz =
+    typeof pRaw.z === 'number' && Number.isFinite(pRaw.z)
+      ? Math.max(-10.0, Math.min(12.0, pRaw.z))
+      : SHOP_LAYOUT.playerSpawn.z;
+  const pRotY = typeof pRaw.rotY === 'number' && Number.isFinite(pRaw.rotY) ? pRaw.rotY : 0;
 
   const baseGold = Math.round(safeNum(obj.gold, fallback.gold, 0));
   const baseCraftSpent = Math.round(safeNum(obj.totalCraftSpent, 0, 0));
@@ -1882,8 +1899,12 @@ export function sanitizeLoadedState(raw: unknown): ShopSaveState {
     soldByWeapon[wId] = Math.round(safeNum(soldRaw[wId], 0, 0));
   }
 
-  return {
+  const sanitized: ShopSaveState = {
     version: SAVE_VERSION,
+    layoutVersion:
+      typeof obj.layoutVersion === 'number' && Number.isFinite(obj.layoutVersion)
+        ? Math.floor(obj.layoutVersion)
+        : undefined,
     shopTier,
     shopOpen,
     gold: baseGold + cancelledQueueRefund,
@@ -1912,7 +1933,7 @@ export function sanitizeLoadedState(raw: unknown): ShopSaveState {
     boardOrders,
     claimedGoldenTxIds,
     regularSinceGolden,
-    playerPos: { x: px, z: pz },
+    playerPos: { x: px, z: pz, rotY: pRotY },
     language: obj.language === 'en' ? 'en' : 'ar',
     muted: Boolean(obj.muted),
     tycoon:
@@ -1920,6 +1941,7 @@ export function sanitizeLoadedState(raw: unknown): ShopSaveState {
         ? (obj.tycoon as ShopSaveState['tycoon'])
         : undefined,
   };
+  return sanitized;
 }
 
 export function saveGameState(state: ShopSaveState, storage?: Pick<Storage, 'setItem'>): void {
@@ -1937,11 +1959,14 @@ export function loadGameState(storage?: Pick<Storage, 'getItem'>): ShopSaveState
     const target = storage ?? (usingBrowserStorage ? window.localStorage : undefined);
     const raw = target?.getItem(SAVE_STORAGE_KEY);
     const state = raw ? sanitizeLoadedState(JSON.parse(raw)) : createInitialShopState();
+    const migrated = migrateSaveToUnifiedLayout(state);
     if (usingBrowserStorage) {
-      const bonusKey = 'fantasy_weapon_shop_tycoon_bonus_5m_v2';
+      const bonusKey = 'fantasy_weapon_shop_tycoon_bonus_7m_v1';
       if (!window.localStorage.getItem(bonusKey)) {
-        state.gold = Math.max(state.gold, 5_000_000);
+        state.gold = Math.max(state.gold, 7_000_000);
         window.localStorage.setItem(bonusKey, '1');
+        saveGameState(state, window.localStorage);
+      } else if (migrated) {
         saveGameState(state, window.localStorage);
       }
     }

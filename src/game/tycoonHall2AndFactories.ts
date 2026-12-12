@@ -4,27 +4,58 @@ import { createWallDecorativeShieldMesh } from './weaponModels';
 import { FactoryLevel } from './tycoon';
 import {
   CASHIER_2_CASH_PILE_POS,
-  CASHIER_2_PAD_POS,
-  CASHIER_2_QUEUE_SLOTS,
   TycoonWeaponId,
   WeaponLineConfig,
 } from './weaponCatalog';
+import { SHOP_LAYOUT } from './shopLayoutConfig';
+import {
+  createCustomerSandFloorTexture,
+  createWorkZoneTileTexture,
+} from './unifiedCounterModels';
 import type { CashPileRig, MechanicalArmRig, WoodenSwordFactoryRig } from './tycoonFactoryModels';
+import {
+  alignWeaponMeshFlushOnSurface,
+  getWeaponShelfPresentation,
+} from './world1AssetRegistry';
+
+import {
+  ArcaneLightningRig,
+  createArcaneLightningRig,
+  FactoryVfxManager,
+  updateArcaneLightningRig,
+} from './factoryVfxSystem';
 
 export interface ThemedFactoryExtraAnim {
   themeKind: WeaponLineConfig['themeKind'];
   emberMat?: THREE.MeshStandardMaterial;
+  forgeLight?: THREE.PointLight;
+  flameMeshes?: THREE.Mesh[];
+  chimneyTopLocal?: THREE.Vector3;
+  hearthFrontLocal?: THREE.Vector3;
+  smokeTimer?: number;
+  emberTimer?: number;
   stampingHead?: THREE.Group;
-  hammerPivot?: THREE.Group;
-  pulleyWheel?: THREE.Mesh;
-  crystalMesh?: THREE.Mesh;
-  orbitRing?: THREE.Mesh;
+  pressFlywheel?: THREE.Mesh;
+  pressFlashMesh?: THREE.Mesh;
+  pressPrevPhase?: number;
+  pressRecoil?: number;
+  grindingWheel?: THREE.Mesh;
+  grindSparkTimer?: number;
+  pulleyWheels?: THREE.Mesh[];
+  bowStringLines?: THREE.Line[];
+  bowFlexLimbs?: THREE.Mesh[];
+  arcaneOrb?: THREE.Mesh;
+  arcaneLightning?: ArcaneLightningRig;
+  arcaneMoteTimer?: number;
+  sawBlade?: THREE.Mesh;
+  sawdustTimer?: number;
 }
 
 export interface MechanicalDualLineRig {
   root: THREE.Group;
   mechanicalGears: THREE.Mesh[];
   dualBeltTextures: THREE.CanvasTexture[];
+  dualRollers: THREE.Mesh[];
   lane1WeaponMesh: THREE.Group;
   lane2WeaponMesh: THREE.Group;
   factoryX: number;
@@ -115,9 +146,11 @@ function createMechanicalToothedGearMesh(
   return gear;
 }
 
+export const DUAL_CONVEYOR_LANE_OFFSET_X = 0.44;
+
 /**
- * Evaluates a smooth world-space point & heading angle along one of the two
- * curved side conveyor belts of a Mechanical Dual-Line Factory (side = -1 left, +1 right).
+ * Evaluates a clean straight forward point along one of the two parallel front
+ * conveyor belts of a Mechanical Dual-Line Factory (side = -1 left lane, +1 right lane).
  */
 export function getDualConveyorPathPoint(
   side: -1 | 1,
@@ -127,46 +160,22 @@ export function getDualConveyorPathPoint(
   collectionZ: number,
 ): { x: number; y: number; z: number; yaw: number } {
   const t = Math.max(0, Math.min(1, progress01));
-  const outStartX = factoryX + side * 1.08;
-  const sideRunX = factoryX + side * 1.72;
-  const chuteZ = machineZ + 0.22;
-  const turnFrontZ = collectionZ - 0.56;
-  const trayEntryX = factoryX + side * 0.58;
-  const trayEntryZ = collectionZ - 0.08;
-  const beltY = 0.58;
-
-  if (t < 0.22) {
-    const u = t / 0.22;
-    return {
-      x: THREE.MathUtils.lerp(outStartX, sideRunX, u),
-      y: beltY,
-      z: chuteZ,
-      yaw: side > 0 ? Math.PI / 2 : -Math.PI / 2,
-    };
-  }
-  if (t < 0.76) {
-    const u = (t - 0.22) / 0.54;
-    return {
-      x: sideRunX,
-      y: beltY,
-      z: THREE.MathUtils.lerp(chuteZ, turnFrontZ, u),
-      yaw: 0,
-    };
-  }
-  const u = (t - 0.76) / 0.24;
+  const laneX = factoryX + side * DUAL_CONVEYOR_LANE_OFFSET_X;
+  const startZ = machineZ + 0.78;
+  const endZ = collectionZ - 0.34;
   return {
-    x: THREE.MathUtils.lerp(sideRunX, trayEntryX, u),
-    y: THREE.MathUtils.lerp(beltY, beltY - 0.06, u),
-    z: THREE.MathUtils.lerp(turnFrontZ, trayEntryZ, u),
-    yaw: side > 0 ? -Math.PI / 4 : Math.PI / 4,
+    x: laneX,
+    y: 0.52,
+    z: THREE.MathUtils.lerp(startZ, endZ, t),
+    yaw: 0,
   };
 }
 
 /**
- * Builds the Mechanical Dual-Line Factory 3D upgrade (unlocked after Factory Lv.5):
- * reinforced metallic armor plates, dual exhaust pipes, 4 interlocking rotating gears,
- * and two symmetric side output chutes with curved side conveyor belts converging into
- * the shared front collection platform.
+ * Builds the Mechanical Dual-Line Factory 3D upgrade (activated live without refresh):
+ * replaces the single center belt with TWO sleek, straight, parallel front conveyor belts
+ * feeding directly into the widened front output platform, plus compact brushed-steel
+ * dual drive gears and twin front output chutes (zero U-shaped side wraps, zero garish gold).
  */
 export function createMechanicalDualLineAssembly(options: {
   weaponId: TycoonWeaponId;
@@ -185,417 +194,136 @@ export function createMechanicalDualLineAssembly(options: {
     machineZ,
     collectionZ,
     badgeColorCss,
-    accentMat,
     darkMetalMat,
-    glowMat,
     mats,
   } = options;
 
   const root = new THREE.Group();
   root.visible = false;
 
-  const armorMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.34,
-    metalness: 0.72,
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.3,
+    metalness: 0.78,
   });
-  const goldTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xe6b843,
-    roughness: 0.26,
-    metalness: 0.82,
+  const slateFrameMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.44,
+    metalness: 0.58,
   });
 
-  // 1. Reinforced metallic armor side cheeks + heavy rear dual industrial chimneys
-  for (const side of [-1, 1] as const) {
-    const armorPlate = new THREE.Mesh(
-      new THREE.BoxGeometry(0.18, 1.44, 1.76),
-      armorMat,
-    );
-    armorPlate.position.set(factoryX + side * 1.18, 1.02, machineZ - 0.04);
-    armorPlate.castShadow = true;
-    armorPlate.receiveShadow = true;
-    root.add(armorPlate);
+  const beltStartZ = machineZ + 0.76;
+  const beltEndZ = collectionZ - 0.52;
+  const beltLen = Math.max(1.06, beltEndZ - beltStartZ);
+  const beltMidZ = (beltStartZ + beltEndZ) * 0.5;
 
-    const armorGoldTrim = new THREE.Mesh(
-      new THREE.BoxGeometry(0.22, 0.1, 1.84),
-      goldTrimMat,
-    );
-    armorGoldTrim.position.set(factoryX + side * 1.18, 1.72, machineZ - 0.04);
-    root.add(armorGoldTrim);
-
-    // Industrial dual exhaust pipes / chimneys at rear corners
-    const pipe = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.14, 0.17, 1.55, 10),
-      darkMetalMat,
-    );
-    pipe.position.set(factoryX + side * 0.94, 2.38, machineZ - 0.68);
-    pipe.castShadow = true;
-    root.add(pipe);
-
-    const pipeCollar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.19, 0.19, 0.14, 10),
-      goldTrimMat,
-    );
-    pipeCollar.position.set(factoryX + side * 0.94, 3.04, machineZ - 0.68);
-    root.add(pipeCollar);
-
-    const pipeGlow = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.11, 0.11, 0.12, 10),
-      glowMat,
-    );
-    pipeGlow.position.set(factoryX + side * 0.94, 3.16, machineZ - 0.68);
-    root.add(pipeGlow);
-  }
-
-  // Front armored mechanical plate sealing the old center chute cleanly
-  const frontArmorPlate = new THREE.Mesh(
-    new THREE.BoxGeometry(1.32, 0.96, 0.24),
-    armorMat,
-  );
-  frontArmorPlate.position.set(factoryX, 0.74, machineZ + 0.92);
-  frontArmorPlate.castShadow = true;
-  root.add(frontArmorPlate);
-
-  const frontEmblemBand = new THREE.Mesh(
-    new THREE.BoxGeometry(1.38, 0.1, 0.28),
-    goldTrimMat,
-  );
-  frontEmblemBand.position.set(factoryX, 1.18, machineZ + 0.92);
-  root.add(frontEmblemBand);
-
-  // 2. 4 Interlocking Large Rotating Gears (2 prominent side fly-gears + 2 front-top interlocking drive gears)
   const mechanicalGears: THREE.Mesh[] = [];
-  const gearboxCap = new THREE.Mesh(
-    new THREE.BoxGeometry(1.16, 0.24, 0.56),
-    armorMat,
-  );
-  gearboxCap.position.set(factoryX, 2.22, machineZ + 0.36);
-  gearboxCap.castShadow = true;
-  root.add(gearboxCap);
-
-  for (const side of [-1, 1] as const) {
-    const sideFlyGear = createMechanicalToothedGearMesh(0.48, 0.14, goldTrimMat, darkMetalMat);
-    sideFlyGear.rotation.z = Math.PI / 2;
-    sideFlyGear.position.set(factoryX + side * 1.34, 1.48, machineZ + 0.16);
-    root.add(sideFlyGear);
-    mechanicalGears.push(sideFlyGear);
-
-    const topDriveGear = createMechanicalToothedGearMesh(0.38, 0.12, goldTrimMat, darkMetalMat);
-    topDriveGear.position.set(factoryX + side * 0.36, 2.4, machineZ + 0.36);
-    root.add(topDriveGear);
-    mechanicalGears.push(topDriveGear);
-  }
-
-  // 3. Two Symmetric Side Output Chutes + Two Seamless 90-Degree Corner-Joined Side Conveyor Belts
   const dualBeltTextures: THREE.CanvasTexture[] = [];
-  const chuteZ = machineZ + 0.22;
-  const turnFrontZ = collectionZ - 0.56;
-  const forwardSpan = Math.max(1.2, turnFrontZ - chuteZ);
-  const forwardMidZ = (chuteZ + turnFrontZ) * 0.5;
-  const cornerBeltMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
-    roughness: 0.66,
-    metalness: 0.08,
-  });
-  const cornerAccentMat = new THREE.MeshStandardMaterial({
-    color: badgeColorCss,
-    roughness: 0.5,
-    metalness: 0.18,
-  });
+  const dualRollers: THREE.Mesh[] = [];
 
+  // 1. Sleek Twin Parallel Straight Front Conveyor Belts (-0.44 and +0.44)
   for (const side of [-1, 1] as const) {
-    const sideRunX = factoryX + side * 1.72;
-    const beltTexOut = createThemedConveyorBeltTexture(badgeColorCss);
-    beltTexOut.repeat.set(1, 0.8);
-    const beltTexRun = createThemedConveyorBeltTexture(badgeColorCss);
-    beltTexRun.repeat.set(1, 2.2);
-    const beltTexIn = createThemedConveyorBeltTexture(badgeColorCss);
-    beltTexIn.repeat.set(1, 1.0);
-    dualBeltTextures.push(beltTexOut, beltTexRun, beltTexIn);
+    const laneX = factoryX + side * DUAL_CONVEYOR_LANE_OFFSET_X;
 
-    // Side Output Chute Portal on left/right machine wall
+    // Front brushed-steel twin chute collar
     const chuteArch = new THREE.Mesh(
-      new THREE.BoxGeometry(0.34, 0.74, 0.86),
-      darkMetalMat,
+      new THREE.BoxGeometry(0.68, 0.52, 0.24),
+      slateFrameMat,
     );
-    chuteArch.position.set(factoryX + side * 1.24, 0.72, chuteZ);
+    chuteArch.position.set(laneX, 0.56, machineZ + 0.76);
     chuteArch.castShadow = true;
     root.add(chuteArch);
 
-    const chuteHood = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.12, 0.94),
-      goldTrimMat,
+    const chuteRim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.72, 0.06, 0.28),
+      steelMat,
     );
-    chuteHood.position.set(factoryX + side * 1.26, 1.1, chuteZ);
-    root.add(chuteHood);
+    chuteRim.position.set(laneX, 0.82, machineZ + 0.76);
+    root.add(chuteRim);
 
     const chuteDark = new THREE.Mesh(
-      new THREE.BoxGeometry(0.38, 0.5, 0.62),
-      new THREE.MeshBasicMaterial({ color: 0x0b1120 }),
+      new THREE.BoxGeometry(0.52, 0.36, 0.26),
+      new THREE.MeshBasicMaterial({ color: 0x090d16 }),
     );
-    chuteDark.position.set(factoryX + side * 1.26, 0.68, chuteZ);
+    chuteDark.position.set(laneX, 0.52, machineZ + 0.78);
     root.add(chuteDark);
 
-    // Segment A: Outward horizontal chute conveyor (machine wall -> Rear 90° Corner Joint)
-    const outStartX = factoryX + side * 1.12;
-    const outEndX = sideRunX - side * 0.34;
-    const outSpan = Math.max(0.24, Math.abs(outEndX - outStartX));
-    const outMidX = (outStartX + outEndX) * 0.5;
-    const outFrame = new THREE.Mesh(
-      new THREE.BoxGeometry(outSpan + 0.08, 0.22, 0.76),
-      darkMetalMat,
+    // Compact straight belt bed
+    const bed = new THREE.Mesh(
+      new THREE.BoxGeometry(0.64, 0.22, beltLen + 0.06),
+      slateFrameMat,
     );
-    outFrame.position.set(outMidX, 0.36, chuteZ);
-    outFrame.castShadow = true;
-    outFrame.receiveShadow = true;
-    root.add(outFrame);
+    bed.position.set(laneX, 0.29, beltMidZ);
+    bed.castShadow = true;
+    bed.receiveShadow = true;
+    root.add(bed);
 
-    const outBelt = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.62, outSpan + 0.06),
-      new THREE.MeshStandardMaterial({ map: beltTexOut, roughness: 0.66 }),
-    );
-    outBelt.rotation.x = -Math.PI / 2;
-    outBelt.rotation.z = side > 0 ? Math.PI / 2 : -Math.PI / 2;
-    outBelt.position.set(outMidX, 0.485, chuteZ);
-    root.add(outBelt);
-
-    // Continuous back outer brass rail across Segment A + Rear 90° Corner Joint
-    const outBackRailStart = outStartX;
-    const outBackRailEnd = sideRunX + side * 0.39;
-    const outBackRailLen = Math.abs(outBackRailEnd - outBackRailStart);
-    const outBackRail = new THREE.Mesh(
-      new THREE.BoxGeometry(outBackRailLen, 0.12, 0.06),
-      goldTrimMat,
-    );
-    outBackRail.position.set((outBackRailStart + outBackRailEnd) * 0.5, 0.52, chuteZ - 0.36);
-    root.add(outBackRail);
-
-    // Inner front brass rail on Segment A meeting Segment B's inner rail cleanly
-    const outFrontRailEnd = sideRunX - side * 0.36;
-    const outFrontRailLen = Math.abs(outFrontRailEnd - outStartX) + 0.04;
-    const outFrontRail = new THREE.Mesh(
-      new THREE.BoxGeometry(outFrontRailLen, 0.12, 0.06),
-      goldTrimMat,
-    );
-    outFrontRail.position.set((outStartX + outFrontRailEnd) * 0.5, 0.52, chuteZ + 0.36);
-    root.add(outFrontRail);
-
-    // Corner Joint #1 (Rear 90° Square Joint matching belt width 0.76, height 0.22, and brass trim)
-    const rearCornerBlock = new THREE.Mesh(
-      new THREE.BoxGeometry(0.76, 0.22, 0.76),
-      darkMetalMat,
-    );
-    rearCornerBlock.position.set(sideRunX, 0.36, chuteZ);
-    rearCornerBlock.castShadow = true;
-    rearCornerBlock.receiveShadow = true;
-    root.add(rearCornerBlock);
-
-    const rearCornerPedestal = new THREE.Mesh(
-      new THREE.BoxGeometry(0.62, 0.26, 0.62),
-      armorMat,
-    );
-    rearCornerPedestal.position.set(sideRunX, 0.13, chuteZ);
-    rearCornerPedestal.castShadow = true;
-    root.add(rearCornerPedestal);
-
-    const rearCornerDeck = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.64, 0.64),
-      cornerBeltMat,
-    );
-    rearCornerDeck.rotation.x = -Math.PI / 2;
-    rearCornerDeck.position.set(sideRunX, 0.487, chuteZ);
-    root.add(rearCornerDeck);
-
-    const rearTurnStripe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.01, 0.08),
-      cornerAccentMat,
-    );
-    rearTurnStripe.rotation.y = side > 0 ? Math.PI / 4 : -Math.PI / 4;
-    rearTurnStripe.position.set(sideRunX, 0.491, chuteZ);
-    root.add(rearTurnStripe);
-
-    // Mitered brass corner posts at Rear outer & inner 90° intersections
-    const rearOuterPost = new THREE.Mesh(
-      new THREE.BoxGeometry(0.085, 0.14, 0.085),
-      goldTrimMat,
-    );
-    rearOuterPost.position.set(sideRunX + side * 0.36, 0.525, chuteZ - 0.36);
-    root.add(rearOuterPost);
-
-    const rearInnerPost = new THREE.Mesh(
-      new THREE.BoxGeometry(0.085, 0.14, 0.085),
-      goldTrimMat,
-    );
-    rearInnerPost.position.set(sideRunX - side * 0.36, 0.525, chuteZ + 0.36);
-    root.add(rearInnerPost);
-
-    // Segment B: Main Forward Side Conveyor Run (+Z toward front collection tray)
-    const runFrame = new THREE.Mesh(
-      new THREE.BoxGeometry(0.76, 0.22, forwardSpan),
-      darkMetalMat,
-    );
-    runFrame.position.set(sideRunX, 0.36, forwardMidZ);
-    runFrame.castShadow = true;
-    runFrame.receiveShadow = true;
-    root.add(runFrame);
-
-    // Support legs under side conveyor
-    for (const legZ of [chuteZ + 0.68, turnFrontZ - 0.68]) {
-      const leg = new THREE.Mesh(
-        new THREE.BoxGeometry(0.58, 0.26, 0.14),
-        armorMat,
-      );
-      leg.position.set(sideRunX, 0.13, legZ);
+    // Pedestal legs anchoring each straight lane cleanly to the floor
+    for (const lz of [beltStartZ + 0.25, beltEndZ - 0.16]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.2, 0.12), darkMetalMat);
+      leg.position.set(laneX, 0.1, lz);
       root.add(leg);
     }
 
-    // Outer brass guide rail spanning continuously from Rear Corner Joint to Front Corner Joint
-    const outerRailLen = forwardSpan + 0.72;
-    const outerRail = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.12, outerRailLen),
-      goldTrimMat,
-    );
-    outerRail.position.set(sideRunX + side * 0.36, 0.52, forwardMidZ);
-    root.add(outerRail);
-
-    // Inner brass guide rail running cleanly between Rear inner corner and Front inner corner
-    const innerRailLen = Math.max(0.4, forwardSpan - 0.72);
-    const innerRail = new THREE.Mesh(
-      new THREE.BoxGeometry(0.06, 0.12, innerRailLen),
-      goldTrimMat,
-    );
-    innerRail.position.set(sideRunX - side * 0.36, 0.52, forwardMidZ);
-    root.add(innerRail);
-
-    const runBelt = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.62, Math.max(0.5, forwardSpan - 0.58)),
-      new THREE.MeshStandardMaterial({ map: beltTexRun, roughness: 0.66 }),
-    );
-    runBelt.rotation.x = -Math.PI / 2;
-    runBelt.position.set(sideRunX, 0.485, forwardMidZ);
-    root.add(runBelt);
-
-    // Corner Joint #2 (Front Corner Joint seamlessly welding Segment B into Segment C with zero gap)
-    const frontCornerBlock = new THREE.Mesh(
-      new THREE.BoxGeometry(0.76, 0.22, 0.76),
-      darkMetalMat,
-    );
-    frontCornerBlock.position.set(sideRunX, 0.36, turnFrontZ);
-    frontCornerBlock.castShadow = true;
-    frontCornerBlock.receiveShadow = true;
-    root.add(frontCornerBlock);
-
-    const frontCornerFillet = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.38, 0.38, 0.22, 16),
-      darkMetalMat,
-    );
-    frontCornerFillet.position.set(sideRunX, 0.36, turnFrontZ);
-    frontCornerFillet.receiveShadow = true;
-    root.add(frontCornerFillet);
-
-    const frontCornerPedestal = new THREE.Mesh(
-      new THREE.BoxGeometry(0.62, 0.26, 0.62),
-      armorMat,
-    );
-    frontCornerPedestal.position.set(sideRunX, 0.13, turnFrontZ);
-    frontCornerPedestal.castShadow = true;
-    root.add(frontCornerPedestal);
-
-    const frontCornerDeck = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.64, 0.64),
-      cornerBeltMat,
-    );
-    frontCornerDeck.rotation.x = -Math.PI / 2;
-    frontCornerDeck.position.set(sideRunX, 0.487, turnFrontZ);
-    root.add(frontCornerDeck);
-
-    const frontCornerDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(0.325, 16),
-      cornerBeltMat,
-    );
-    frontCornerDisc.rotation.x = -Math.PI / 2;
-    frontCornerDisc.position.set(sideRunX, 0.488, turnFrontZ);
-    root.add(frontCornerDisc);
-
-    const frontTurnStripe = new THREE.Mesh(
-      new THREE.BoxGeometry(0.28, 0.01, 0.08),
-      cornerAccentMat,
-    );
-    frontTurnStripe.rotation.y = side > 0 ? -Math.PI / 4 : Math.PI / 4;
-    frontTurnStripe.position.set(sideRunX, 0.491, turnFrontZ);
-    root.add(frontTurnStripe);
-
-    // Front Corner outer brass guard & corner posts sealing the bend
-    const frontOuterCap = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.12, 0.06),
-      goldTrimMat,
-    );
-    frontOuterCap.position.set(sideRunX + side * 0.16, 0.52, turnFrontZ + 0.36);
-    root.add(frontOuterCap);
-
-    const frontOuterPost = new THREE.Mesh(
-      new THREE.BoxGeometry(0.085, 0.14, 0.085),
-      goldTrimMat,
-    );
-    frontOuterPost.position.set(sideRunX + side * 0.36, 0.525, turnFrontZ + 0.36);
-    root.add(frontOuterPost);
-
-    const frontInnerPost = new THREE.Mesh(
-      new THREE.BoxGeometry(0.085, 0.14, 0.085),
-      goldTrimMat,
-    );
-    frontInnerPost.position.set(sideRunX - side * 0.36, 0.525, turnFrontZ - 0.36);
-    root.add(frontInnerPost);
-
-    // Segment C: Converging chute feeding seamlessly from Front Corner Joint into collection tray
-    const dx = factoryX + side * 0.68 - sideRunX;
-    const dz = collectionZ - 0.14 - turnFrontZ;
-    const inLen = Math.hypot(dx, dz);
-    const inAngle = Math.atan2(dx, dz);
-    const inMidX = (sideRunX + (factoryX + side * 0.68)) * 0.5;
-    const inMidZ = (turnFrontZ + (collectionZ - 0.14)) * 0.5;
-
-    const inGroup = new THREE.Group();
-    inGroup.position.set(inMidX, 0, inMidZ);
-    inGroup.rotation.y = inAngle;
-
-    const inFrame = new THREE.Mesh(
-      new THREE.BoxGeometry(0.76, 0.22, inLen + 0.16),
-      darkMetalMat,
-    );
-    inFrame.position.y = 0.36;
-    inFrame.castShadow = true;
-    inFrame.receiveShadow = true;
-    inGroup.add(inFrame);
-
-    for (const rx of [-0.36, 0.36]) {
-      const inRail = new THREE.Mesh(
-        new THREE.BoxGeometry(0.06, 0.12, inLen + 0.08),
-        goldTrimMat,
+    // Brushed steel side rails
+    for (const rx of [-0.31, 0.31]) {
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(0.048, 0.095, beltLen + 0.08),
+        steelMat,
       );
-      inRail.position.set(rx, 0.52, 0);
-      inGroup.add(inRail);
+      rail.position.set(laneX + rx, 0.44, beltMidZ);
+      root.add(rail);
     }
 
-    const inBelt = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.62, inLen + 0.04),
-      new THREE.MeshStandardMaterial({ map: beltTexIn, roughness: 0.66 }),
+    // Scrolling chevron belt strip
+    const beltTex = createThemedConveyorBeltTexture(badgeColorCss);
+    beltTex.repeat.set(1, 2.1);
+    dualBeltTextures.push(beltTex);
+    const beltSurface = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.54, beltLen),
+      new THREE.MeshStandardMaterial({ map: beltTex, roughness: 0.66, metalness: 0.15 }),
     );
-    inBelt.rotation.x = -Math.PI / 2;
-    inBelt.position.y = 0.485;
-    inGroup.add(inBelt);
-    root.add(inGroup);
+    beltSurface.rotation.x = -Math.PI / 2;
+    beltSurface.position.set(laneX, 0.415, beltMidZ);
+    root.add(beltSurface);
+
+    // Rotating front & rear steel rollers
+    for (const rz of [beltStartZ + 0.08, beltMidZ, beltEndZ - 0.06]) {
+      const roller = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.048, 0.048, 0.58, 10),
+        steelMat,
+      );
+      roller.rotation.z = Math.PI / 2;
+      roller.position.set(laneX, 0.39, rz);
+      root.add(roller);
+      dualRollers.push(roller);
+    }
+
+    // Compact brushed-steel side drive gear on each flank of the straight dual bridge
+    const sideGear = createMechanicalToothedGearMesh(0.24, 0.08, steelMat, slateFrameMat);
+    sideGear.rotation.z = Math.PI / 2;
+    sideGear.position.set(factoryX + side * 0.88, 0.42, beltStartZ + 0.22);
+    root.add(sideGear);
+    mechanicalGears.push(sideGear);
   }
 
-  // 4. Two independent weapon meshes gliding on Left (Lane 1) and Right (Lane 2) belts
+  // Sleek steel tie-bar linking the two parallel lanes
+  const bridgeTie = new THREE.Mesh(
+    new THREE.BoxGeometry(1.52, 0.08, 0.18),
+    steelMat,
+  );
+  bridgeTie.position.set(factoryX, 0.26, beltMidZ);
+  root.add(bridgeTie);
+
+  // 2. Two independent weapon meshes gliding straight forward on Lane 1 & Lane 2
   const lane1WeaponMesh = createWeaponMeshById(weaponId, mats, 1);
-  lane1WeaponMesh.scale.setScalar(0.78);
+  lane1WeaponMesh.scale.setScalar(0.68);
   lane1WeaponMesh.rotation.set(Math.PI / 2, 0, Math.PI / 2);
   lane1WeaponMesh.visible = false;
   root.add(lane1WeaponMesh);
 
   const lane2WeaponMesh = createWeaponMeshById(weaponId, mats, 1);
-  lane2WeaponMesh.scale.setScalar(0.78);
+  lane2WeaponMesh.scale.setScalar(0.68);
   lane2WeaponMesh.rotation.set(Math.PI / 2, 0, Math.PI / 2);
   lane2WeaponMesh.visible = false;
   root.add(lane2WeaponMesh);
@@ -604,6 +332,7 @@ export function createMechanicalDualLineAssembly(options: {
     root,
     mechanicalGears,
     dualBeltTextures,
+    dualRollers,
     lane1WeaponMesh,
     lane2WeaponMesh,
     factoryX,
@@ -723,8 +452,10 @@ function createCompactMechanicalArm(
 }
 
 /**
- * Builds Factories #2..#6 with distinct cartoon-tycoon silhouettes, animations,
- * Lv.1 -> Lv.5 visual upgrades, moving conveyor belt, mechanical arm, and 16-slot collection platform.
+ * Builds Factories #2..#6 with truly distinct architectural silhouettes & authentic craft identities
+ * (zero repetitive yellow/gold roofs), straight single conveyor belt -> straight parallel dual belts,
+ * and rich live VFX hooks (forge fire/smoke, shield press impact sparks, spear honing wheel,
+ * bow animated strings, and Arcane Reactor floating glowing blue sphere + dynamic lightning arcs).
  */
 export function createThemedWeaponFactoryRig(
   config: WeaponLineConfig,
@@ -736,209 +467,568 @@ export function createThemedWeaponFactoryRig(
   const fx = config.factoryX;
   const machineZ = config.machineZ;
   const collectionZ = config.collectionZ;
-  const beltMidZ = (machineZ + 1.02 + collectionZ - 0.85) * 0.5;
-  const beltLen = Math.max(1.4, (collectionZ - 0.85) - (machineZ + 1.02));
+  const compactScale = SHOP_LAYOUT.factories[config.weaponId].footprintScale;
+  const beltStartZ = machineZ + 0.78;
+  const beltEndZ = collectionZ - 0.52;
+  const beltMidZ = (beltStartZ + beltEndZ) * 0.5;
+  const beltLen = Math.max(1.06, beltEndZ - beltStartZ);
 
-  const primaryMat = new THREE.MeshStandardMaterial({
-    color: config.primaryHex,
+  // Refined material palette: obsidian slate, brushed silver steel, dark walnut, masonry stone — NO generic yellow roofs!
+  const obsidianMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2633,
     roughness: 0.42,
-    metalness: 0.32,
+    metalness: 0.48,
   });
-  const secondaryMat = new THREE.MeshStandardMaterial({
-    color: config.secondaryHex,
+  const slateStoneMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4454,
+    roughness: 0.82,
+    metalness: 0.08,
+  });
+  const darkMasonryMat = new THREE.MeshStandardMaterial({
+    color: 0x4b5563,
+    roughness: 0.88,
+    metalness: 0.05,
+  });
+  const brushedSteelMat = new THREE.MeshStandardMaterial({
+    color: 0xc4cedb,
+    roughness: 0.24,
+    metalness: 0.86,
+  });
+  const gunmetalMat = new THREE.MeshStandardMaterial({
+    color: 0x2d3748,
+    roughness: 0.36,
+    metalness: 0.74,
+  });
+  const darkWalnutMat = new THREE.MeshStandardMaterial({
+    color: 0x432a1c,
+    roughness: 0.52,
+    metalness: 0.06,
+  });
+  const warmIronMat = new THREE.MeshStandardMaterial({
+    color: 0x222936,
     roughness: 0.48,
-    metalness: 0.25,
-  });
-  const accentMat = new THREE.MeshStandardMaterial({
-    color: config.accentHex,
-    roughness: 0.28,
-    metalness: 0.65,
+    metalness: 0.68,
   });
   const glowMat = new THREE.MeshStandardMaterial({
     color: config.glowHex,
     emissive: config.glowHex,
-    emissiveIntensity: 0.9,
-    roughness: 0.2,
-  });
-  const darkMetalMat = new THREE.MeshStandardMaterial({
-    color: 0x1e293b,
-    roughness: 0.45,
-    metalness: 0.6,
+    emissiveIntensity: 1.0,
+    roughness: 0.18,
   });
 
-  // Base machine group
+  // Compact Base machine group hugging back wall cleanly
   const machineGroup = new THREE.Group();
   machineGroup.position.set(fx, 0, machineZ);
+  machineGroup.scale.setScalar(compactScale);
   root.add(machineGroup);
 
-  // Clean chamfered plinth + machine body
-  const basePlinth = new THREE.Mesh(new THREE.BoxGeometry(2.65, 0.26, 2.25), darkMetalMat);
-  basePlinth.position.y = 0.13;
+  // Clean chamfered stone/obsidian foundation plinth
+  const basePlinth = new THREE.Mesh(
+    new THREE.BoxGeometry(2.62, 0.22, 2.2),
+    config.hall === 2 ? obsidianMat : slateStoneMat,
+  );
+  basePlinth.position.y = 0.11;
   basePlinth.castShadow = true;
   basePlinth.receiveShadow = true;
   machineGroup.add(basePlinth);
 
-  const mainHousing = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.5, 1.85), primaryMat);
-  mainHousing.position.set(0, 1.01, -0.05);
-  mainHousing.castShadow = true;
-  mainHousing.receiveShadow = true;
-  machineGroup.add(mainHousing);
+  const plinthLip = new THREE.Mesh(
+    new THREE.BoxGeometry(2.5, 0.06, 2.08),
+    config.hall === 2 ? brushedSteelMat : gunmetalMat,
+  );
+  plinthLip.position.y = 0.24;
+  machineGroup.add(plinthLip);
 
-  // Brass corner trim rails
-  const topTrim = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.14, 1.98), accentMat);
-  topTrim.position.set(0, 1.8, -0.05);
-  topTrim.castShadow = true;
-  machineGroup.add(topTrim);
-
-  // Front output chute arch
-  const chuteFrame = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.88, 0.38), secondaryMat);
-  chuteFrame.position.set(0, 0.72, 0.94);
-  chuteFrame.castShadow = true;
-  machineGroup.add(chuteFrame);
-
-  const chuteOpening = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.62, 0.42), darkMetalMat);
-  chuteOpening.position.set(0, 0.64, 0.96);
-  machineGroup.add(chuteOpening);
-
-  // Core glowing energy / ember window + animated press ram (common contract fields)
-  const furnaceGlowMesh = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.46, 0.08), glowMat);
-  furnaceGlowMesh.position.set(0, 1.38, 0.91);
+  // Common contract animated parts (customized per factory below)
+  const furnaceGlowMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), glowMat);
+  furnaceGlowMesh.visible = false;
   machineGroup.add(furnaceGlowMesh);
 
-  const pressRamMesh = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.36, 0.68), accentMat);
-  pressRamMesh.position.set(0, 1.35, 0.25);
+  const pressRamMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), gunmetalMat);
+  pressRamMesh.visible = false;
   machineGroup.add(pressRamMesh);
 
-  // Side rotating gears
   const rotatingGears: THREE.Mesh[] = [];
-  const gearGeo = new THREE.CylinderGeometry(0.32, 0.32, 0.12, 8);
-  for (const side of [-1, 1]) {
-    const gear = new THREE.Mesh(gearGeo, accentMat);
-    gear.rotation.z = Math.PI / 2;
-    gear.position.set(side * 1.24, 1.05, 0.18);
-    gear.castShadow = true;
-    machineGroup.add(gear);
-    rotatingGears.push(gear);
-  }
-
-  // Distinct signature silhouette & animated feature per factory theme
   const themeExtra: ThemedFactoryExtraAnim = { themeKind: config.themeKind };
+
+  // =========================================================================
+  // DISTINCT ARCHITECTURAL BUILD PER FACTORY (#2 .. #6)
+  // =========================================================================
   if (config.themeKind === 'iron_forge') {
-    // Tall steel-blue & charcoal forge chimney + warm glowing orange ember hearth
-    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.75, 8), darkMetalMat);
-    chimney.position.set(-0.62, 2.65, -0.35);
+    // FACTORY #2: GLOWING STONE BLACKSMITH FORGE + FIERY MOUTH + CHIMNEY + SIDE ANVIL
+    const hearthBody = new THREE.Mesh(new THREE.BoxGeometry(1.78, 1.48, 1.62), darkMasonryMat);
+    hearthBody.position.set(-0.26, 0.96, -0.06);
+    hearthBody.castShadow = true;
+    hearthBody.receiveShadow = true;
+    machineGroup.add(hearthBody);
+
+    // Individual stacked stone arch voussoirs & iron reinforcement straps
+    for (const sy of [0.56, 1.18, 1.68]) {
+      const ironBand = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.08, 1.7), warmIronMat);
+      ironBand.position.set(-0.26, sy, -0.06);
+      machineGroup.add(ironBand);
+    }
+    const stoneHood = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 1.14, 0.68, 4), slateStoneMat);
+    stoneHood.rotation.y = Math.PI / 4;
+    stoneHood.position.set(-0.26, 2.02, -0.08);
+    stoneHood.castShadow = true;
+    machineGroup.add(stoneHood);
+
+    // Tall tapered stone & riveted iron chimney stack
+    const chimney = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.55, 8), darkMasonryMat);
+    chimney.position.set(-0.56, 2.95, -0.34);
     chimney.castShadow = true;
     machineGroup.add(chimney);
 
-    const chimneyBand = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.18, 8), accentMat);
-    chimneyBand.position.set(-0.62, 3.25, -0.35);
-    machineGroup.add(chimneyBand);
+    const chimneyCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.14, 8), warmIronMat);
+    chimneyCollar.position.set(-0.56, 3.65, -0.34);
+    machineGroup.add(chimneyCollar);
 
-    const emberCore = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 0.18, 8), glowMat);
-    emberCore.position.set(-0.62, 3.55, -0.35);
-    machineGroup.add(emberCore);
-    themeExtra.emberMat = glowMat;
+    const chimneyRim = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.1, 8), new THREE.MeshBasicMaterial({ color: 0x111827 }));
+    chimneyRim.position.set(-0.56, 3.74, -0.34);
+    machineGroup.add(chimneyRim);
 
-    // Anvil crest sign on roof
-    const anvilBase = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.24, 0.34), secondaryMat);
-    anvilBase.position.set(0.45, 2.02, 0);
-    machineGroup.add(anvilBase);
-  } else if (config.themeKind === 'shield_press') {
-    // Royal Purple & Gold twin-column vertical stamping press
-    for (const sx of [-0.75, 0.75]) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 1.38, 10), accentMat);
-      col.position.set(sx, 2.52, 0);
-      col.castShadow = true;
-      machineGroup.add(col);
+    // Deep recessed fiery furnace mouth facing front (+Z)
+    const mouthFrame = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.88, 0.26), warmIronMat);
+    mouthFrame.position.set(-0.26, 0.86, 0.78);
+    mouthFrame.castShadow = true;
+    machineGroup.add(mouthFrame);
+
+    const fireMat = new THREE.MeshStandardMaterial({
+      color: 0xff6b1a,
+      emissive: 0xff4500,
+      emissiveIntensity: 1.9,
+      roughness: 0.2,
+    });
+    const fireBack = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.64, 0.12), fireMat);
+    fireBack.position.set(-0.26, 0.82, 0.82);
+    machineGroup.add(fireBack);
+    themeExtra.emberMat = fireMat;
+
+    // Animated flickering 3D flame tongues inside the furnace mouth
+    const flameMeshes: THREE.Mesh[] = [];
+    const flameColors = [0xff4500, 0xff8c00, 0xfacc15];
+    for (let f = 0; f < 3; f++) {
+      const fMat = new THREE.MeshBasicMaterial({ color: flameColors[f] });
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.17 - f * 0.02, 0.54 + f * 0.08, 6), fMat);
+      flame.position.set(-0.26 + (f - 1) * 0.22, 0.78, 0.92);
+      machineGroup.add(flame);
+      flameMeshes.push(flame);
     }
-    const crownBar = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.28, 0.56), primaryMat);
-    crownBar.position.set(0, 3.22, 0);
-    crownBar.castShadow = true;
-    machineGroup.add(crownBar);
+    themeExtra.flameMeshes = flameMeshes;
 
+    // Glowing coal bed + real warm orange PointLight casting firelight onto anvil & floor
+    const coalBed = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.14, 0.28), fireMat);
+    coalBed.position.set(-0.26, 0.52, 0.88);
+    machineGroup.add(coalBed);
+
+    const forgeLight = new THREE.PointLight(0xff7b24, 2.4, 6.8, 1.7);
+    forgeLight.position.set(-0.2, 1.05, 1.35);
+    machineGroup.add(forgeLight);
+    themeExtra.forgeLight = forgeLight;
+    themeExtra.chimneyTopLocal = new THREE.Vector3(-0.56, 3.82, -0.34);
+    themeExtra.hearthFrontLocal = new THREE.Vector3(-0.26, 0.9, 1.02);
+
+    // Authentic Blacksmith Anvil seated on a thick oak stump right beside the furnace (+X)
+    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.54, 10), mats.darkWood);
+    stump.position.set(0.92, 0.5, 0.36);
+    stump.castShadow = true;
+    machineGroup.add(stump);
+
+    const anvilFoot = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.32), gunmetalMat);
+    anvilFoot.position.set(0.92, 0.84, 0.36);
+    machineGroup.add(anvilFoot);
+
+    const anvilWaist = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.2, 0.24), gunmetalMat);
+    anvilWaist.position.set(0.92, 0.98, 0.36);
+    machineGroup.add(anvilWaist);
+
+    const anvilFace = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.18, 0.32), brushedSteelMat);
+    anvilFace.position.set(0.9, 1.14, 0.36);
+    anvilFace.castShadow = true;
+    machineGroup.add(anvilFace);
+
+    const anvilHorn = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.34, 8), brushedSteelMat);
+    anvilHorn.rotation.z = Math.PI / 2;
+    anvilHorn.position.set(0.48, 1.15, 0.36);
+    machineGroup.add(anvilHorn);
+  } else if (config.themeKind === 'shield_press') {
+    // FACTORY #3: HEAVY VERTICAL MECHANICAL SHIELD STAMPING PRESS (Gunmetal + Brushed Steel + Shield Die)
+    const anvilBed = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.68, 1.78), gunmetalMat);
+    anvilBed.position.set(0, 0.58, -0.04);
+    anvilBed.castShadow = true;
+    anvilBed.receiveShadow = true;
+    machineGroup.add(anvilBed);
+
+    // Shield-shaped forged die mold recessed on top of the anvil bed
+    const dieMold = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.64, 0.16, 6), warmIronMat);
+    dieMold.position.set(0, 0.98, 0.1);
+    machineGroup.add(dieMold);
+
+    const dieInner = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.44, 0.44, 0.06, 6),
+      brushedSteelMat,
+    );
+    dieInner.position.set(0, 1.07, 0.1);
+    machineGroup.add(dieInner);
+
+    // Impact flash disc (lights up sharply on exact ram slam!)
+    const pressFlashMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.72, 0.72, 0.05, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    pressFlashMesh.position.set(0, 1.12, 0.1);
+    machineGroup.add(pressFlashMesh);
+    themeExtra.pressFlashMesh = pressFlashMesh;
+
+    // Massive twin hydraulic/mechanical steel guide columns
+    for (const sx of [-0.94, 0.94]) {
+      const mainCol = new THREE.Mesh(new THREE.BoxGeometry(0.32, 2.38, 0.44), gunmetalMat);
+      mainCol.position.set(sx, 1.92, -0.06);
+      mainCol.castShadow = true;
+      machineGroup.add(mainCol);
+
+      const guideRod = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 2.15, 12), brushedSteelMat);
+      guideRod.position.set(sx * 0.74, 1.95, 0.1);
+      machineGroup.add(guideRod);
+    }
+
+    // Heavy overhead mechanical crown bridge + crimson safety strip
+    const overheadCrown = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.46, 0.86), obsidianMat);
+    overheadCrown.position.set(0, 3.12, -0.02);
+    overheadCrown.castShadow = true;
+    machineGroup.add(overheadCrown);
+
+    const safetyStripe = new THREE.Mesh(
+      new THREE.BoxGeometry(2.1, 0.1, 0.88),
+      new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.45, metalness: 0.25 }),
+    );
+    safetyStripe.position.set(0, 3.12, -0.02);
+    machineGroup.add(safetyStripe);
+
+    // Massive side flywheel driving the vertical press
+    const pressFlywheel = createMechanicalToothedGearMesh(0.46, 0.14, brushedSteelMat, gunmetalMat);
+    pressFlywheel.rotation.z = Math.PI / 2;
+    pressFlywheel.position.set(-1.18, 2.72, -0.02);
+    machineGroup.add(pressFlywheel);
+    themeExtra.pressFlywheel = pressFlywheel;
+    rotatingGears.push(pressFlywheel);
+
+    // Heavy reciprocating vertical press ram that slams onto the shield die mold!
     const stampingHead = new THREE.Group();
-    stampingHead.position.set(0, 2.55, 0);
-    const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.72, 10), darkMetalMat);
-    piston.position.y = 0.25;
-    stampingHead.add(piston);
-    const dieBlock = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.28, 0.78), accentMat);
-    dieBlock.castShadow = true;
-    stampingHead.add(dieBlock);
+    stampingHead.position.set(0, 2.15, 0.1);
+    const pistonRod = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.05, 12), brushedSteelMat);
+    pistonRod.position.y = 0.56;
+    stampingHead.add(pistonRod);
+    const ramCollar = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.34, 0.76), gunmetalMat);
+    ramCollar.position.y = 0.12;
+    ramCollar.castShadow = true;
+    stampingHead.add(ramCollar);
+    const ramDiePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.46, 0.22, 6), brushedSteelMat);
+    ramDiePlate.position.y = -0.14;
+    ramDiePlate.castShadow = true;
+    stampingHead.add(ramDiePlate);
     machineGroup.add(stampingHead);
     themeExtra.stampingHead = stampingHead;
+    themeExtra.pressPrevPhase = 0;
+    themeExtra.pressRecoil = 0;
   } else if (config.themeKind === 'axe_hammer') {
-    // Royal Spear Workshop (ورشة الرماح الملكية): crimson & gold forge arch, striking smith arm & crossed royal spears emblem
-    const archL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.4, 0.3), secondaryMat);
-    archL.position.set(-0.88, 2.5, -0.2);
-    machineGroup.add(archL);
-    const archR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.4, 0.3), secondaryMat);
-    archR.position.set(0.88, 2.5, -0.2);
-    machineGroup.add(archR);
+    // FACTORY #4 (HALL 2 RIGHT): OBSIDIAN & BRUSHED SILVER SPEAR HONING & POLISHING MACHINE
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.28, 1.08, 1.72), obsidianMat);
+    chassis.position.set(0, 0.78, -0.06);
+    chassis.castShadow = true;
+    chassis.receiveShadow = true;
+    machineGroup.add(chassis);
 
-    // Crossed Royal Spears rooftop crest
-    for (const dir of [-1, 1]) {
-      const crestSpear = createWeaponMeshById('battleAxe', mats, 1);
-      crestSpear.scale.setScalar(0.95);
-      crestSpear.position.set(dir * 0.14, 2.75, -0.15);
-      crestSpear.rotation.z = dir * -0.58;
-      machineGroup.add(crestSpear);
+    // Brushed steel deck & dark walnut inlay panels (modern refined Hall 2 look, zero yellow!)
+    const steelDeck = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.1, 1.78), brushedSteelMat);
+    steelDeck.position.set(0, 1.34, -0.06);
+    machineGroup.add(steelDeck);
+
+    for (const sx of [-1.15, 1.15]) {
+      const walnutPanel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.68, 1.24), darkWalnutMat);
+      walnutPanel.position.set(sx, 0.78, -0.06);
+      machineGroup.add(walnutPanel);
     }
 
-    const hammerPivot = new THREE.Group();
-    hammerPivot.position.set(0, 2.45, -0.45);
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 1.25), mats.darkWood);
-    handle.position.set(0, 0, 0.58);
-    hammerPivot.add(handle);
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.46, 0.44), secondaryMat);
-    head.position.set(0, 0, 1.15);
-    head.castShadow = true;
-    hammerPivot.add(head);
-    const headBand = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.12, 0.48), accentMat);
-    headBand.position.set(0, 0, 1.15);
-    hammerPivot.add(headBand);
-    machineGroup.add(hammerPivot);
-    themeExtra.hammerPivot = hammerPivot;
-  } else if (config.themeKind === 'fletcher_bow') {
-    // Emerald Green & Gold Fletcher Workshop with upright bow-stringing frame & pulley wheel
-    for (const sx of [-0.72, 0.72]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.42, 0.18), mats.wood);
-      post.position.set(sx, 2.52, -0.1);
-      post.castShadow = true;
-      machineGroup.add(post);
-    }
-    const bowArc = new THREE.Mesh(
-      new THREE.TorusGeometry(0.74, 0.08, 8, 16, Math.PI),
-      accentMat,
+    // Precision whetstone grinding wheel housing & fast-spinning stone wheel
+    const wheelMountL = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, 0.52), gunmetalMat);
+    wheelMountL.position.set(-0.56, 1.66, 0.08);
+    machineGroup.add(wheelMountL);
+    const wheelMountR = wheelMountL.clone();
+    wheelMountR.position.x = 0.08;
+    machineGroup.add(wheelMountR);
+
+    // Spark-guard hood arched over the rear of the whetstone wheel
+    const sparkHood = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.58, 0.58, 0.52, 16, 1, true, Math.PI * 0.9, Math.PI * 0.95),
+      obsidianMat,
     );
-    bowArc.position.set(0, 2.48, -0.1);
-    machineGroup.add(bowArc);
+    sparkHood.rotation.z = Math.PI / 2;
+    sparkHood.position.set(-0.24, 1.74, 0.08);
+    machineGroup.add(sparkHood);
 
-    const pulleyWheel = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.055, 8, 14), accentMat);
-    pulleyWheel.position.set(0, 2.42, 0.25);
-    machineGroup.add(pulleyWheel);
-    themeExtra.pulleyWheel = pulleyWheel;
-  } else if (config.themeKind === 'arcane_reactor') {
-    // Obsidian, Cyan & Gold Arcane Crystal Reactor with floating rotating crystal & orbit ring
-    for (const sx of [-0.76, 0.76]) {
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.25, 6), accentMat);
-      spire.position.set(sx, 2.45, -0.1);
-      spire.castShadow = true;
-      machineGroup.add(spire);
+    // Spinning precision whetstone grinding wheel (fast RPM!)
+    const stoneMat = new THREE.MeshStandardMaterial({
+      color: 0x9fb3c8,
+      roughness: 0.62,
+      metalness: 0.28,
+    });
+    const grindingWheel = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.36, 18), stoneMat);
+    grindingWheel.rotation.z = Math.PI / 2;
+    grindingWheel.position.set(-0.24, 1.74, 0.08);
+    grindingWheel.castShadow = true;
+    // Steel axle & spokes so high-RPM rotation is unmistakably readable
+    const wheelHub = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.44, 10), brushedSteelMat);
+    grindingWheel.add(wheelHub);
+    for (let s = 0; s < 4; s++) {
+      const mark = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.38, 0.05), gunmetalMat);
+      mark.rotation.y = (s * Math.PI) / 4;
+      grindingWheel.add(mark);
     }
-    const crystalMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), glowMat);
-    crystalMesh.scale.set(0.82, 1.42, 0.82);
-    crystalMesh.position.set(0, 2.95, 0);
-    machineGroup.add(crystalMesh);
+    machineGroup.add(grindingWheel);
+    themeExtra.grindingWheel = grindingWheel;
 
-    const orbitRing = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.048, 8, 24), accentMat);
-    orbitRing.position.set(0, 2.95, 0);
-    orbitRing.rotation.x = Math.PI / 3;
-    machineGroup.add(orbitRing);
-    themeExtra.crystalMesh = crystalMesh;
-    themeExtra.orbitRing = orbitRing;
+    // Metallic spear rack on the right flank holding gleaming vertical spears
+    const rackBase = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.14, 0.95), gunmetalMat);
+    rackBase.position.set(0.76, 1.44, -0.18);
+    machineGroup.add(rackBase);
+    const rackBar = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.08, 0.12), brushedSteelMat);
+    rackBar.position.set(0.76, 2.28, -0.34);
+    machineGroup.add(rackBar);
+    for (const rx of [0.48, 1.04]) {
+      const rackPost = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.045, 0.96, 8), brushedSteelMat);
+      rackPost.position.set(rx, 1.88, -0.34);
+      machineGroup.add(rackPost);
+    }
+    for (const spx of [0.62, 0.9]) {
+      const displaySpear = createWeaponMeshById('battleAxe', mats, 1);
+      displaySpear.scale.setScalar(0.72);
+      displaySpear.position.set(spx, 2.08, -0.24);
+      displaySpear.rotation.set(0.08, 0, 0);
+      machineGroup.add(displaySpear);
+    }
+
+    // Cool ice-blue work lamp illuminating the sharpening wheel
+    const lampGlow = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.08, 0.14),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc }),
+    );
+    lampGlow.position.set(-0.24, 2.46, 0.24);
+    machineGroup.add(lampGlow);
+    const lampArm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, 0.08), brushedSteelMat);
+    lampArm.position.set(-0.24, 2.1, -0.52);
+    machineGroup.add(lampArm);
+    const lampTop = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.08, 0.86), obsidianMat);
+    lampTop.position.set(-0.24, 2.52, -0.12);
+    machineGroup.add(lampTop);
+  } else if (config.themeKind === 'fletcher_bow') {
+    // FACTORY #5 (HALL 2 CENTER): DARK WALNUT & BRUSHED SILVER BOW SHAPING & STRINGING MACHINE
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.02, 1.72), darkWalnutMat);
+    bench.position.set(0, 0.74, -0.06);
+    bench.castShadow = true;
+    bench.receiveShadow = true;
+    machineGroup.add(bench);
+
+    const steelInlay = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.1, 1.78), brushedSteelMat);
+    steelInlay.position.set(0, 1.28, -0.06);
+    machineGroup.add(steelInlay);
+
+    const obsidianTrim = new THREE.Mesh(new THREE.BoxGeometry(2.34, 0.24, 1.76), obsidianMat);
+    obsidianTrim.position.set(0, 0.36, -0.06);
+    machineGroup.add(obsidianTrim);
+
+    // Twin sleek brushed-steel upright stringing towers
+    const pulleyWheels: THREE.Mesh[] = [];
+    for (const sx of [-0.88, 0.88]) {
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.48, 0.24), obsidianMat);
+      tower.position.set(sx, 2.04, -0.08);
+      tower.castShadow = true;
+      machineGroup.add(tower);
+
+      const steelSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.28), brushedSteelMat);
+      steelSleeve.position.set(sx, 2.66, -0.08);
+      machineGroup.add(steelSleeve);
+
+      const pulley = createMechanicalToothedGearMesh(0.22, 0.08, brushedSteelMat, obsidianMat);
+      pulley.rotation.x = Math.PI / 2;
+      pulley.position.set(sx, 2.56, 0.14);
+      machineGroup.add(pulley);
+      pulleyWheels.push(pulley);
+    }
+    themeExtra.pulleyWheels = pulleyWheels;
+
+    // Curved dark-walnut & silver recurve shaping jig in the center
+    const bowFlexLimbs: THREE.Mesh[] = [];
+    for (const side of [-1, 1]) {
+      const limb = new THREE.Mesh(
+        new THREE.BoxGeometry(0.82, 0.12, 0.16),
+        darkWalnutMat,
+      );
+      limb.position.set(side * 0.44, 2.26, 0.12);
+      limb.rotation.z = side * -0.34;
+      limb.castShadow = true;
+      machineGroup.add(limb);
+      bowFlexLimbs.push(limb);
+    }
+    themeExtra.bowFlexLimbs = bowFlexLimbs;
+
+    const riserGrip = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.24, 0.24), brushedSteelMat);
+    riserGrip.position.set(0, 2.38, 0.12);
+    machineGroup.add(riserGrip);
+
+    // Emerald-teal optical tension emitter
+    const opticalEmitter = new THREE.Mesh(
+      new THREE.BoxGeometry(0.46, 0.08, 0.12),
+      new THREE.MeshBasicMaterial({ color: 0x2dd4bf }),
+    );
+    opticalEmitter.position.set(0, 1.42, 0.62);
+    machineGroup.add(opticalEmitter);
+
+    // Visible taut animated silver bowstrings spanning across the recurve jig!
+    const bowStringLines: THREE.Line[] = [];
+    const stringMat = new THREE.LineBasicMaterial({
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: 0.95,
+    });
+    for (let l = 0; l < 2; l++) {
+      const pts = new Float32Array(9); // 3 vertices: left tip -> center nock -> right tip
+      pts[0] = -0.84;
+      pts[1] = 2.08 - l * 0.14;
+      pts[2] = 0.16;
+      pts[3] = 0;
+      pts[4] = 1.94 - l * 0.14;
+      pts[5] = 0.16;
+      pts[6] = 0.84;
+      pts[7] = 2.08 - l * 0.14;
+      pts[8] = 0.16;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+      const line = new THREE.Line(geo, stringMat);
+      machineGroup.add(line);
+      bowStringLines.push(line);
+    }
+    themeExtra.bowStringLines = bowStringLines;
+  } else if (config.themeKind === 'arcane_reactor') {
+    // FACTORY #6 (HALL 2 LEFT — HERO PIECE): OBSIDIAN SLATE ARCANE REACTOR + FLOATING BLUE ENERGY SPHERE + DYNAMIC LIGHTNING
+    const reactorBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.12, 1.28, 0.92, 8),
+      obsidianMat,
+    );
+    reactorBase.position.set(0, 0.68, -0.06);
+    reactorBase.castShadow = true;
+    reactorBase.receiveShadow = true;
+    machineGroup.add(reactorBase);
+
+    const reactorDeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.96, 1.12, 0.24, 8),
+      slateStoneMat,
+    );
+    reactorDeck.position.set(0, 1.22, -0.06);
+    reactorDeck.castShadow = true;
+    machineGroup.add(reactorDeck);
+
+    // Glowing cyan rune channel embedded into the stone reactor rim
+    const cyanGlowMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 2.2,
+      roughness: 0.12,
+    });
+    const runeRing = new THREE.Mesh(new THREE.TorusGeometry(0.98, 0.036, 8, 24), cyanGlowMat);
+    runeRing.rotation.x = Math.PI / 2;
+    runeRing.position.set(0, 1.18, -0.06);
+    machineGroup.add(runeRing);
+
+    const coreWell = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.54, 0.14, 16), cyanGlowMat);
+    coreWell.position.set(0, 1.36, -0.06);
+    machineGroup.add(coreWell);
+
+    // 4 angled brushed-steel containment electrodes curving around the floating blue orb
+    const electrodeTips: THREE.Vector3[] = [];
+    const baseTargets: THREE.Vector3[] = [];
+    for (let i = 0; i < 4; i++) {
+      const ang = (i * Math.PI) / 2 + Math.PI / 4;
+      const bx = Math.cos(ang) * 0.96;
+      const bz = -0.06 + Math.sin(ang) * 0.96;
+      const tx = Math.cos(ang) * 0.72;
+      const tz = -0.06 + Math.sin(ang) * 0.72;
+
+      const pylonGroup = new THREE.Group();
+      pylonGroup.position.set(bx, 1.22, bz);
+      pylonGroup.rotation.y = -ang;
+
+      const lowerArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.05, 0.18), gunmetalMat);
+      lowerArm.position.set(0, 0.48, 0);
+      lowerArm.rotation.z = 0.22;
+      lowerArm.castShadow = true;
+      pylonGroup.add(lowerArm);
+
+      const upperSpire = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.11, 0.72, 8), brushedSteelMat);
+      upperSpire.position.set(-0.18, 1.16, 0);
+      upperSpire.rotation.z = 0.42;
+      upperSpire.castShadow = true;
+      pylonGroup.add(upperSpire);
+
+      const tipOrb = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 10), cyanGlowMat);
+      tipOrb.position.set(-0.34, 1.46, 0);
+      pylonGroup.add(tipOrb);
+      machineGroup.add(pylonGroup);
+
+      electrodeTips.push(new THREE.Vector3(tx, 2.66, tz));
+      baseTargets.push(new THREE.Vector3(Math.cos(ang) * 0.62, 1.38, -0.06 + Math.sin(ang) * 0.62));
+    }
+
+    // Centerpiece: Floating, rotating, pulsing glowing electric-blue energy sphere!
+    const orbCenter = new THREE.Vector3(0, 2.74, -0.06);
+    const orbMat = new THREE.MeshStandardMaterial({
+      color: 0x0284c7,
+      emissive: 0x0ea5e9,
+      emissiveIntensity: 1.45,
+      roughness: 0.14,
+      metalness: 0.12,
+    });
+    const arcaneOrb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.38, 2), orbMat);
+    arcaneOrb.position.copy(orbCenter);
+    const innerCore = new THREE.Mesh(
+      new THREE.SphereGeometry(0.2, 12, 12),
+      new THREE.MeshBasicMaterial({ color: 0x7dd3fc }),
+    );
+    arcaneOrb.add(innerCore);
+    machineGroup.add(arcaneOrb);
+    themeExtra.arcaneOrb = arcaneOrb;
+
+    // Attach Dynamic Animated Lightning Arcs + Pulsing Blue PointLight + Energy Rings!
+    const arcaneLightning = createArcaneLightningRig(orbCenter, electrodeTips, baseTargets);
+    machineGroup.add(arcaneLightning.group);
+    themeExtra.arcaneLightning = arcaneLightning;
   }
 
-  // Visual Level Upgrade Groups (Lv.1 .. Lv.5 progressive machine upgrades)
+  // Sleek front output chute arch (obsidian & brushed steel — blends seamlessly with straight belts)
+  const chuteFrame = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.64, 0.28), gunmetalMat);
+  chuteFrame.position.set(0, 0.58, 0.94);
+  chuteFrame.castShadow = true;
+  machineGroup.add(chuteFrame);
+
+  const chuteTrim = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.065, 0.32), brushedSteelMat);
+  chuteTrim.position.set(0, 0.9, 0.94);
+  machineGroup.add(chuteTrim);
+
+  const chuteOpening = new THREE.Mesh(
+    new THREE.BoxGeometry(0.7, 0.44, 0.32),
+    new THREE.MeshBasicMaterial({ color: 0x090d16 }),
+  );
+  chuteOpening.position.set(0, 0.54, 0.96);
+  machineGroup.add(chuteOpening);
+
+  // Visual Level Upgrade Groups (Lv.1 .. Lv.5 progressive industrial/craft upgrades — zero yellow roofs!)
   const levelGroups = {
     1: new THREE.Group(),
     2: new THREE.Group(),
@@ -947,30 +1037,33 @@ export function createThemedWeaponFactoryRig(
     5: new THREE.Group(),
   } as Record<FactoryLevel, THREE.Group>;
 
-  // Lv.2: Side brass hopper & gauge
-  const lv2Hopper = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.72, 0.82), secondaryMat);
-  lv2Hopper.position.set(-1.38, 1.15, -0.2);
+  // Lv.2: Side steel material hopper
+  const lv2Hopper = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.62, 0.72), gunmetalMat);
+  lv2Hopper.position.set(-1.32, 0.95, -0.2);
   lv2Hopper.castShadow = true;
   levelGroups[2].add(lv2Hopper);
 
-  // Lv.3: Right auxiliary energy tank + brass collar
-  const lv3Tank = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, 1.18, 10), accentMat);
-  lv3Tank.position.set(1.38, 1.18, -0.15);
+  // Lv.3: Right brushed-steel capacitor / pressure cylinder
+  const lv3Tank = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 1.02, 10), brushedSteelMat);
+  lv3Tank.position.set(1.32, 1.0, -0.18);
   lv3Tank.castShadow = true;
   levelGroups[3].add(lv3Tank);
 
-  // Lv.4: Twin glowing conduit tubes on roof
-  for (const sx of [-1.06, 1.06]) {
-    const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.32, 8), glowMat);
-    conduit.position.set(sx, 1.85, 0.65);
+  // Lv.4: Twin subtle theme-lit side conduit bars
+  for (const sx of [-1.08, 1.08]) {
+    const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.1, 8), glowMat);
+    conduit.position.set(sx, 1.48, 0.68);
     levelGroups[4].add(conduit);
   }
 
-  // Lv.5: Royal gilded crest halo / twin golden finials
+  // Lv.5: Brushed steel & theme-glow master status beacons (sleek, no yellow crown!)
   for (const sx of [-1.14, 1.14]) {
-    const finial = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), accentMat);
-    finial.position.set(sx, 2.68, 0.65);
-    levelGroups[5].add(finial);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.18, 8), brushedSteelMat);
+    cap.position.set(sx, 2.08, 0.68);
+    levelGroups[5].add(cap);
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), glowMat);
+    tip.position.set(sx, 2.22, 0.68);
+    levelGroups[5].add(tip);
   }
 
   for (const lv of [1, 2, 3, 4, 5] as FactoryLevel[]) {
@@ -978,40 +1071,48 @@ export function createThemedWeaponFactoryRig(
     machineGroup.add(levelGroups[lv]);
   }
 
-  // Single-Line Center Conveyor Group (hidden automatically once Mechanical Dual-Line upgrade is activated)
+  // =========================================================================
+  // STRAIGHT SINGLE CONVEYOR BELT (Normal mode -> swaps live to Dual Parallel Belts!)
+  // =========================================================================
   const singleConveyorGroup = new THREE.Group();
   root.add(singleConveyorGroup);
 
   const beltTex = createThemedConveyorBeltTexture(config.badgeColorCss);
   const beltFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(1.16, 0.16, beltLen + 0.18),
-    darkMetalMat,
+    new THREE.BoxGeometry(0.84, 0.22, beltLen + 0.08),
+    obsidianMat,
   );
-  beltFrame.position.set(fx, 0.42, beltMidZ);
+  beltFrame.position.set(fx, 0.29, beltMidZ);
   beltFrame.castShadow = true;
   beltFrame.receiveShadow = true;
   singleConveyorGroup.add(beltFrame);
 
-  for (const sx of [-0.54, 0.54]) {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, beltLen + 0.16), accentMat);
-    rail.position.set(fx + sx, 0.56, beltMidZ);
+  for (const lz of [beltStartZ + 0.24, beltEndZ - 0.16]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.2, 0.12), gunmetalMat);
+    leg.position.set(fx, 0.1, lz);
+    singleConveyorGroup.add(leg);
+  }
+
+  for (const sx of [-0.41, 0.41]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.1, beltLen + 0.08), brushedSteelMat);
+    rail.position.set(fx + sx, 0.44, beltMidZ);
     singleConveyorGroup.add(rail);
   }
 
   const conveyorBeltStrip = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.96, beltLen),
-    new THREE.MeshStandardMaterial({ map: beltTex, roughness: 0.7 }),
+    new THREE.PlaneGeometry(0.72, beltLen),
+    new THREE.MeshStandardMaterial({ map: beltTex, roughness: 0.68, metalness: 0.15 }),
   );
   conveyorBeltStrip.rotation.x = -Math.PI / 2;
-  conveyorBeltStrip.position.set(fx, 0.515, beltMidZ);
+  conveyorBeltStrip.position.set(fx, 0.415, beltMidZ);
   singleConveyorGroup.add(conveyorBeltStrip);
 
   const conveyorRollers: THREE.Mesh[] = [];
-  const rollerGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.0, 8);
+  const rollerGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.76, 10);
   for (let r = 0; r < 4; r++) {
-    const roller = new THREE.Mesh(rollerGeo, mats.steel);
+    const roller = new THREE.Mesh(rollerGeo, brushedSteelMat);
     roller.rotation.z = Math.PI / 2;
-    roller.position.set(fx, 0.46, machineZ + 1.15 + (r / 3) * (beltLen - 0.15));
+    roller.position.set(fx, 0.39, beltStartZ + 0.08 + (r / 3) * (beltLen - 0.16));
     singleConveyorGroup.add(roller);
     conveyorRollers.push(roller);
   }
@@ -1021,59 +1122,64 @@ export function createThemedWeaponFactoryRig(
   singleConveyorGroup.add(beltSlatGroup);
 
   const conveyorSlats: THREE.Mesh[] = [];
-  const slatGeo = new THREE.BoxGeometry(0.94, 0.02, 0.055);
+  const slatGeo = new THREE.BoxGeometry(0.7, 0.016, 0.044);
   for (let s = 0; s < 6; s++) {
-    const slat = new THREE.Mesh(slatGeo, accentMat);
-    slat.position.set(0, 0.525, -0.75 + s * (1.5 / 6));
+    const slat = new THREE.Mesh(slatGeo, brushedSteelMat);
+    slat.position.set(0, 0.425, -0.5 + s * (1.0 / 6));
     beltSlatGroup.add(slat);
     conveyorSlats.push(slat);
   }
 
-  // Weapon riding single conveyor belt
+  // Weapon gliding straight along the single conveyor belt directly into the front tray
   const conveyorSword = createWeaponMeshById(config.weaponId, mats, 1);
-  conveyorSword.scale.setScalar(0.8);
+  conveyorSword.scale.setScalar(0.68);
   conveyorSword.rotation.set(Math.PI / 2, 0, Math.PI / 2);
-  conveyorSword.position.set(fx, 0.62, machineZ + 1.1);
+  conveyorSword.position.set(fx, 0.52, beltStartZ + 0.06);
   conveyorSword.visible = false;
   singleConveyorGroup.add(conveyorSword);
 
-  // Articulated Mechanical Arm beside single conveyor
-  const mechanicalArm = createCompactMechanicalArm(config.weaponId, accentMat, darkMetalMat, mats);
-  mechanicalArm.root.position.set(fx + 0.92, 0.04, collectionZ - 0.92);
+  // Keep mechanicalArm contract stub hidden so the straight belt feeds cleanly & unobstructed
+  const mechanicalArm = createCompactMechanicalArm(config.weaponId, brushedSteelMat, obsidianMat, mats);
+  mechanicalArm.root.visible = false;
   singleConveyorGroup.add(mechanicalArm.root);
 
-  // Mechanical Dual-Line Upgrade Assembly (hidden until unlocked after Lv.5)
+  // Straight Parallel Dual-Line Upgrade Assembly (swaps in instantly live without refresh!)
   const mechanicalUpgrade = createMechanicalDualLineAssembly({
     weaponId: config.weaponId,
     factoryX: fx,
     machineZ,
     collectionZ,
     badgeColorCss: config.badgeColorCss,
-    accentMat,
-    darkMetalMat,
+    accentMat: brushedSteelMat,
+    darkMetalMat: obsidianMat,
     glowMat,
     mats,
   });
   root.add(mechanicalUpgrade.root);
 
-  // Organized 16-slot Collection Platform
+  // Clean Slate-Stone & Brushed-Steel Front Output Platform (widens automatically on Dual-Line!)
   const collectionTrayGroup = new THREE.Group();
-  collectionTrayGroup.position.set(fx, 0.04, collectionZ);
+  collectionTrayGroup.position.set(fx, 0.02, collectionZ);
+  collectionTrayGroup.scale.set(0.82, 0.82, 0.82);
   root.add(collectionTrayGroup);
 
-  const trayBase = new THREE.Mesh(new THREE.BoxGeometry(2.24, 0.44, 1.56), primaryMat);
-  trayBase.position.y = 0.22;
+  const trayBase = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.34, 1.48), obsidianMat);
+  trayBase.position.y = 0.17;
   trayBase.castShadow = true;
   trayBase.receiveShadow = true;
   collectionTrayGroup.add(trayBase);
 
-  const trayTop = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.06, 1.46), secondaryMat);
-  trayTop.position.y = 0.46;
+  const trayTop = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.06, 1.38), slateStoneMat);
+  trayTop.position.y = 0.37;
   trayTop.receiveShadow = true;
   collectionTrayGroup.add(trayTop);
 
+  const traySteelRim = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.055, 1.54), brushedSteelMat);
+  traySteelRim.position.y = 0.35;
+  collectionTrayGroup.add(traySteelRim);
+
   const collectionStateStrip = new THREE.Mesh(
-    new THREE.BoxGeometry(1.96, 0.06, 0.1),
+    new THREE.BoxGeometry(1.92, 0.055, 0.08),
     new THREE.MeshStandardMaterial({
       color: 0x64748b,
       emissive: 0x334155,
@@ -1081,21 +1187,14 @@ export function createThemedWeaponFactoryRig(
       roughness: 0.3,
     }),
   );
-  collectionStateStrip.position.set(0, 0.49, 0.74);
+  collectionStateStrip.position.set(0, 0.38, 0.76);
   collectionTrayGroup.add(collectionStateStrip);
 
   const pickupZoneRing = new THREE.Mesh(
-    new THREE.RingGeometry(1.18, 1.32, 28),
-    new THREE.MeshBasicMaterial({
-      color: config.accentHex,
-      transparent: true,
-      opacity: 0.45,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
+    new THREE.PlaneGeometry(0.1, 0.1),
+    new THREE.MeshBasicMaterial({ visible: false }),
   );
-  pickupZoneRing.rotation.x = -Math.PI / 2;
-  pickupZoneRing.position.set(0, 0.012, 0.42);
+  pickupZoneRing.visible = false;
   collectionTrayGroup.add(pickupZoneRing);
 
   const collectionSlotCradles: THREE.Group[] = [];
@@ -1107,12 +1206,12 @@ export function createThemedWeaponFactoryRig(
     const row = Math.floor(i / 4) % 2;
     const layer = Math.floor(i / 8);
     const sx = (col - 1.5) * 0.48;
-    const sz = (row - 0.5) * 0.56;
-    const sy = 0.53 + layer * 0.24;
+    const sz = (row - 0.5) * 0.54;
+    const sy = 0.45 + layer * 0.22;
 
     const cradle = new THREE.Group();
-    cradle.position.set(sx, 0.49, sz);
-    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.03, 0.42), darkMetalMat);
+    cradle.position.set(sx, 0.41, sz);
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.026, 0.42), gunmetalMat);
     cradle.add(pad);
     cradle.visible = i < 3;
     collectionTrayGroup.add(cradle);
@@ -1130,23 +1229,19 @@ export function createThemedWeaponFactoryRig(
     collectionSwordAnimScales.push(1);
   }
 
-  // Status billboard floating cleanly above machine
+  // Floating status billboard & MAX badge kept hidden for clean visual-only floor
   const statusCanvas = document.createElement('canvas');
-  statusCanvas.width = 384;
-  statusCanvas.height = 192;
+  statusCanvas.width = 64;
+  statusCanvas.height = 64;
   const statusTexture = new THREE.CanvasTexture(statusCanvas);
   statusTexture.colorSpace = THREE.SRGBColorSpace;
   const statusBillboard = new THREE.Sprite(
     new THREE.SpriteMaterial({ map: statusTexture, transparent: true, depthTest: false }),
   );
-  statusBillboard.position.set(fx, 3.85, machineZ + 0.35);
-  statusBillboard.scale.set(2.15, 1.06, 1);
-  statusBillboard.renderOrder = 22;
-  root.add(statusBillboard);
+  statusBillboard.visible = false;
 
   const maxBadgeSprite = createThemedMaxBadge(mats);
-  maxBadgeSprite.position.set(fx, 1.55, collectionZ);
-  root.add(maxBadgeSprite);
+  maxBadgeSprite.visible = false;
 
   return {
     weaponId: config.weaponId,
@@ -1174,45 +1269,195 @@ export function createThemedWeaponFactoryRig(
     maxBadgeSprite,
     lastStatusKey: '',
     lastReadyCount: 0,
-    collectionWorldPos: { x: fx, z: collectionZ + 0.65 },
+    collectionWorldPos: { x: fx, z: SHOP_LAYOUT.factories[config.weaponId].pickupSpot.z },
     singleConveyorGroup,
     mechanicalUpgrade,
     themeExtra,
   };
 }
 
+const _worldPosTmp = new THREE.Vector3();
+
 export function animateThemedFactoryExtra(
   rig: ExtendedWeaponFactoryRig,
   dt: number,
   elapsed: number,
   isRunning: boolean,
+  vfx?: FactoryVfxManager,
 ): void {
   const extra = rig.themeExtra;
   if (!extra) return;
 
+  const fx = rig.machineGroup.position.x;
+  const fz = rig.machineGroup.position.z;
+  const sc = rig.machineGroup.scale.x || 0.78;
+
+  // 1. Wooden Sword Carpentry Sawbench: fast-spinning circular saw blade + flying sawdust!
+  if (extra.sawBlade) {
+    if (isRunning) {
+      extra.sawBlade.rotation.x += dt * 16.5;
+      extra.sawdustTimer = (extra.sawdustTimer ?? 0) - dt;
+      if (vfx && extra.sawdustTimer <= 0) {
+        extra.sawdustTimer = 0.14 + Math.random() * 0.08;
+        vfx.emitSawdust(fx + 0.04, 1.05 * sc, fz + 0.25 * sc, 3);
+      }
+    }
+  }
+
+  // 2. Iron Forge: flickering orange hearth fire + warm PointLight + rising embers + billowing chimney smoke!
   if (extra.emberMat) {
-    extra.emberMat.emissiveIntensity = isRunning
-      ? 0.85 + Math.sin(elapsed * 7.2) * 0.35
-      : 0.35;
+    const flicker = Math.sin(elapsed * 11.4) * 0.35 + Math.sin(elapsed * 19.3) * 0.2;
+    extra.emberMat.emissiveIntensity = isRunning ? 1.85 + flicker : 0.75 + flicker * 0.25;
   }
+  if (extra.forgeLight) {
+    extra.forgeLight.visible = rig.root.visible;
+    if (rig.root.visible) {
+      const firePulse = Math.sin(elapsed * 12.5) * 0.45 + Math.sin(elapsed * 21.0) * 0.25;
+      extra.forgeLight.intensity = isRunning ? 2.6 + firePulse : 1.1 + firePulse * 0.2;
+    }
+  }
+  if (extra.flameMeshes) {
+    for (let i = 0; i < extra.flameMeshes.length; i++) {
+      const fm = extra.flameMeshes[i];
+      const wave = 0.8 + Math.sin(elapsed * (13 + i * 3.7) + i * 1.9) * 0.34;
+      fm.scale.set(1, isRunning ? wave : 0.45, 1);
+    }
+  }
+  if (extra.chimneyTopLocal && vfx && rig.root.visible) {
+    extra.smokeTimer = (extra.smokeTimer ?? 0) - dt;
+    if (extra.smokeTimer <= 0) {
+      extra.smokeTimer = isRunning ? 0.28 + Math.random() * 0.14 : 0.75;
+      vfx.emitChimneySmoke(
+        fx + extra.chimneyTopLocal.x * sc,
+        extra.chimneyTopLocal.y * sc,
+        fz + extra.chimneyTopLocal.z * sc,
+      );
+    }
+  }
+  if (extra.hearthFrontLocal && vfx && isRunning && rig.root.visible) {
+    extra.emberTimer = (extra.emberTimer ?? 0) - dt;
+    if (extra.emberTimer <= 0) {
+      extra.emberTimer = 0.2 + Math.random() * 0.14;
+      vfx.emitForgeEmbers(
+        fx + extra.hearthFrontLocal.x * sc,
+        extra.hearthFrontLocal.y * sc,
+        fz + extra.hearthFrontLocal.z * sc,
+        2,
+      );
+    }
+  }
+
+  // 3. Shield Press: crisp vertical mechanical ram slam + impact spark explosion + flash + machine recoil!
   if (extra.stampingHead) {
-    const cycle = isRunning ? Math.abs(Math.sin(elapsed * 3.8)) : 1;
-    extra.stampingHead.position.y = 2.15 + cycle * 0.45;
+    if (extra.pressFlywheel && isRunning) {
+      extra.pressFlywheel.rotation.x += dt * 4.8;
+    }
+    const cycleRate = 1.15; // crisp heavy press strokes every ~0.87s
+    const phase = (elapsed * cycleRate) % 1;
+    const prev = extra.pressPrevPhase ?? 0;
+    extra.pressPrevPhase = phase;
+
+    if (isRunning) {
+      // Fast power-downstroke (0..0.22), firm press hold (0.22..0.34), smooth return lift (0.34..1.0)
+      let lift01: number;
+      if (phase < 0.22) {
+        const u = phase / 0.22;
+        lift01 = 1 - u * u;
+      } else if (phase < 0.34) {
+        lift01 = 0;
+      } else {
+        const u = (phase - 0.34) / 0.66;
+        lift01 = Math.sin(u * Math.PI * 0.5);
+      }
+      extra.stampingHead.position.y = 1.28 + lift01 * 0.92;
+
+      // Exact bottom impact moment!
+      if (prev < 0.22 && phase >= 0.22) {
+        extra.pressRecoil = 1.0;
+        if (vfx && rig.root.visible) {
+          vfx.emitPressImpactSparks(fx, 1.12 * sc, fz + 0.12 * sc);
+        }
+      }
+    } else {
+      extra.stampingHead.position.y = THREE.MathUtils.lerp(extra.stampingHead.position.y, 2.2, Math.min(1, dt * 6));
+    }
+
+    // Decaying mechanical recoil & impact die flash
+    extra.pressRecoil = Math.max(0, (extra.pressRecoil ?? 0) - dt * 6.5);
+    const rec = extra.pressRecoil;
+    if (extra.pressFlashMesh) {
+      (extra.pressFlashMesh.material as THREE.MeshBasicMaterial).opacity = rec * 0.92;
+      extra.pressFlashMesh.scale.setScalar(0.8 + (1 - rec) * 0.7);
+    }
+    const baseSc = rig.machineGroup.userData.baseScale ?? sc;
+    rig.machineGroup.scale.set(
+      baseSc * (1 + rec * 0.032),
+      baseSc * (1 - rec * 0.048),
+      baseSc * (1 + rec * 0.032),
+    );
   }
-  if (extra.hammerPivot) {
-    const strike = isRunning ? Math.pow(Math.abs(Math.sin(elapsed * 3.2)), 3) : 0.2;
-    extra.hammerPivot.rotation.x = -0.52 + strike * 0.68;
+
+  // 4. Spear Honing Machine: high-RPM whetstone wheel + bright silver/cyan grinding sparks!
+  if (extra.grindingWheel && isRunning) {
+    extra.grindingWheel.rotation.x -= dt * 18.0;
+    extra.grindSparkTimer = (extra.grindSparkTimer ?? 0) - dt;
+    if (vfx && rig.root.visible && extra.grindSparkTimer <= 0) {
+      extra.grindSparkTimer = 0.09 + Math.random() * 0.06;
+      vfx.emitGrindingSparks(fx - 0.24 * sc, 1.68 * sc, fz + 0.35 * sc, 4);
+    }
   }
-  if (extra.pulleyWheel && isRunning) {
-    extra.pulleyWheel.rotation.z += dt * 3.4;
+
+  // 5. Bow Shaping & Stringing Machine: rotating pulleys + flexing limbs + live taut bowstrings!
+  if (extra.pulleyWheels) {
+    if (isRunning) {
+      for (let i = 0; i < extra.pulleyWheels.length; i++) {
+        extra.pulleyWheels[i].rotation.z += (i === 0 ? 1 : -1) * dt * 4.4;
+      }
+    }
+    const pull = isRunning ? Math.pow(Math.sin(elapsed * 3.8) * 0.5 + 0.5, 1.6) : 0.15;
+    if (extra.bowFlexLimbs) {
+      for (let i = 0; i < extra.bowFlexLimbs.length; i++) {
+        const side = i === 0 ? -1 : 1;
+        extra.bowFlexLimbs[i].rotation.z = side * (-0.28 - pull * 0.22);
+      }
+    }
+    if (extra.bowStringLines) {
+      for (let i = 0; i < extra.bowStringLines.length; i++) {
+        const line = extra.bowStringLines[i];
+        const attr = line.geometry.attributes.position as THREE.BufferAttribute;
+        // Pull the middle nock vertex downward/backward smoothly
+        attr.setXYZ(1, 0, 1.98 - i * 0.14 - pull * 0.32, 0.16 - pull * 0.12);
+        attr.needsUpdate = true;
+      }
+    }
   }
-  if (extra.crystalMesh) {
-    extra.crystalMesh.rotation.y += dt * (isRunning ? 2.4 : 0.6);
-    extra.crystalMesh.position.y = 2.95 + Math.sin(elapsed * 2.8) * 0.14;
-  }
-  if (extra.orbitRing) {
-    extra.orbitRing.rotation.z += dt * (isRunning ? 1.9 : 0.45);
-    extra.orbitRing.rotation.y += dt * 0.9;
+
+  // 6. Arcane Staff Reactor: floating pulsing blue energy sphere + dynamic cyan lightning arcs + rising motes!
+  if (extra.arcaneOrb && extra.arcaneLightning) {
+    const hoverY = 2.74 + Math.sin(elapsed * 3.2) * 0.14;
+    extra.arcaneOrb.position.y = hoverY;
+    extra.arcaneOrb.rotation.y += dt * (isRunning ? 2.6 : 0.8);
+    extra.arcaneOrb.rotation.x += dt * (isRunning ? 1.4 : 0.4);
+    const orbScale = 1 + Math.sin(elapsed * 6.8) * 0.08 + (isRunning ? 0.06 : 0);
+    extra.arcaneOrb.scale.setScalar(orbScale);
+
+    _worldPosTmp.copy(extra.arcaneOrb.position);
+    updateArcaneLightningRig(
+      extra.arcaneLightning,
+      _worldPosTmp,
+      dt,
+      elapsed,
+      isRunning,
+      rig.root.visible,
+    );
+
+    if (vfx && rig.root.visible) {
+      extra.arcaneMoteTimer = (extra.arcaneMoteTimer ?? 0) - dt;
+      if (extra.arcaneMoteTimer <= 0) {
+        extra.arcaneMoteTimer = isRunning ? 0.14 : 0.32;
+        vfx.emitArcaneMotes(fx, hoverY * sc, fz - 0.06 * sc, isRunning ? 3 : 1);
+      }
+    }
   }
 }
 
@@ -1232,10 +1477,21 @@ export function createWeaponDisplayRackRig(
     roughness: 0.45,
     metalness: 0.25,
   });
+  const velvetClothMat = new THREE.MeshStandardMaterial({
+    color: config.primaryHex,
+    roughness: 0.62,
+    metalness: 0.08,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
   const accentMat = new THREE.MeshStandardMaterial({
     color: config.accentHex,
     roughness: 0.3,
     metalness: 0.6,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
 
   // Subtle rounded-feeling floor mat beneath the rack
@@ -1248,6 +1504,7 @@ export function createWeaponDisplayRackRig(
       opacity: 0.24,
       polygonOffset: true,
       polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     }),
   );
   floorMat.position.y = 0.015;
@@ -1279,14 +1536,19 @@ export function createWeaponDisplayRackRig(
   root.add(base);
 
   const woodTop = new THREE.Mesh(new THREE.BoxGeometry(2.92, 0.1, 1.3), mats.darkWood);
-  woodTop.position.y = 0.81;
+  woodTop.position.y = 0.81; // Top surface at y = 0.860
   woodTop.castShadow = true;
   woodTop.receiveShadow = true;
   root.add(woodTop);
 
-  // Recessed plush royal cloth runner atop the display counter
-  const velvetTop = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.03, 1.06), primaryMat);
-  velvetTop.position.y = 0.875;
+  // Gilded outer edge band seated cleanly around the wood top edge (top = 0.862, never coplanar with cloth)
+  const trimBar = new THREE.Mesh(new THREE.BoxGeometry(2.96, 0.044, 1.34), gildedMat);
+  trimBar.position.y = 0.84;
+  root.add(trimBar);
+
+  // Plush royal cloth runner elevated cleanly (+0.032m above wood top) with polygonOffset to guarantee zero Z-fighting
+  const velvetTop = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.026, 1.08), velvetClothMat);
+  velvetTop.position.y = 0.896; // bottom 0.883, top 0.909
   velvetTop.receiveShadow = true;
   root.add(velvetTop);
 
@@ -1302,56 +1564,49 @@ export function createWeaponDisplayRackRig(
   frontGoldBottom.position.set(0, 0.29, 0.605);
   root.add(frontGoldBottom);
 
-  const trimBar = new THREE.Mesh(new THREE.BoxGeometry(2.94, 0.05, 1.32), gildedMat);
-  trimBar.position.y = 0.86;
-  root.add(trimBar);
-
   // Back royal oak display frame pushed to rear edge and raised cleanly above tall upper-tier weapons
   for (const sx of [-1.32, 1.32]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 1.34, 10), royalOakMat);
-    post.position.set(sx, 1.5, -0.56);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 1.48, 10), royalOakMat);
+    post.position.set(sx, 1.58, -0.56);
     post.castShadow = true;
     root.add(post);
 
     const postRing = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.08, 10), gildedMat);
-    postRing.position.set(sx, 2.14, -0.56);
+    postRing.position.set(sx, 2.28, -0.56);
     root.add(postRing);
 
     const finialOrb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), gildedMat);
-    finialOrb.position.set(sx, 2.26, -0.56);
+    finialOrb.position.set(sx, 2.4, -0.56);
     root.add(finialOrb);
   }
   const topRail = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 0.16), primaryMat);
-  topRail.position.set(0, 2.08, -0.56);
+  topRail.position.set(0, 2.22, -0.56);
   topRail.castShadow = true;
   root.add(topRail);
   const topGoldTrim = new THREE.Mesh(new THREE.BoxGeometry(2.84, 0.045, 0.18), gildedMat);
-  topGoldTrim.position.set(0, 2.17, -0.56);
+  topGoldTrim.position.set(0, 2.31, -0.56);
   root.add(topGoldTrim);
 
-  // 6 real physical weapon display slots + gilded display pads (spacious non-overlapping 2 / 4 / 6 layouts)
+  // 6 real physical weapon display slots + gilded circular pads raised cleanly (+0.022m) above cloth
   const slots: THREE.Group[] = [];
   const slotPads: THREE.Mesh[] = [];
-  const padGeo = new THREE.CylinderGeometry(0.16, 0.19, 0.04, 12);
+  const padGeo = new THREE.CylinderGeometry(0.18, 0.21, 0.036, 14);
+  const pres = getWeaponShelfPresentation(config.weaponId);
+
   for (let i = 0; i < 6; i++) {
     const pad = new THREE.Mesh(padGeo, accentMat);
-    pad.position.set(0, 0.9, 0.24);
+    pad.position.set(0, 0.932, 0.24); // bottom 0.914, top 0.950
     pad.visible = i < 2;
     root.add(pad);
     slotPads.push(pad);
 
     const slot = new THREE.Group();
-    slot.position.set(0, 1.02, 0.24);
+    slot.position.set(0, 0.952, 0.24);
     const wMesh = createWeaponMeshById(config.weaponId, mats, 1);
-    wMesh.scale.setScalar(0.66);
-    if (config.weaponId === 'knightShield') {
-      wMesh.rotation.set(-0.14, 0, 0);
-    } else if (config.weaponId === 'royalBow') {
-      wMesh.rotation.set(-0.08, 0, 0.14);
-    } else {
-      wMesh.rotation.set(-0.14, 0.12, -0.14);
-    }
+    wMesh.scale.setScalar(pres.scale);
+    wMesh.rotation.set(pres.rotX, pres.rotY, pres.rotZ);
     slot.add(wMesh);
+    alignWeaponMeshFlushOnSurface(wMesh, 0.015);
     slot.visible = false;
     root.add(slot);
     slots.push(slot);
@@ -1360,14 +1615,18 @@ export function createWeaponDisplayRackRig(
   // Gilded Upper-Tier Riser Shelf (revealed automatically when Display Rack is upgraded to Lv.2 = 4 or Lv.3 = 6)
   const upperTierShelf = new THREE.Group();
   upperTierShelf.visible = false;
-  const riserBoard = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.06, 0.42), royalOakMat);
-  riserBoard.position.set(0, 1.15, -0.24);
+  const riserBoard = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.06, 0.44), royalOakMat);
+  riserBoard.position.set(0, 1.15, -0.24); // top = 1.180
   riserBoard.castShadow = true;
   riserBoard.receiveShadow = true;
   upperTierShelf.add(riserBoard);
-  const riserGoldTrim = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.04, 0.46), gildedMat);
-  riserGoldTrim.position.set(0, 1.16, -0.24);
+  const riserGoldTrim = new THREE.Mesh(new THREE.BoxGeometry(2.48, 0.04, 0.48), gildedMat);
+  riserGoldTrim.position.set(0, 1.145, -0.24); // top = 1.165 (never coplanar with riser cloth)
   upperTierShelf.add(riserGoldTrim);
+  const riserVelvet = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.022, 0.36), velvetClothMat);
+  riserVelvet.position.set(0, 1.204, -0.24); // bottom 1.193, top 1.215 (+0.024m above wood)
+  riserVelvet.receiveShadow = true;
+  upperTierShelf.add(riserVelvet);
   for (const sx of [-1.02, 1.02]) {
     const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.28, 8), gildedMat);
     strut.position.set(sx, 1.01, -0.24);
@@ -1390,24 +1649,24 @@ export function createWeaponDisplayRackRig(
   return rackRig;
 }
 
-const RACK_SLOT_LAYOUTS: Record<2 | 4 | 6, Array<{ x: number; y: number; z: number }>> = {
+const RACK_SLOT_LAYOUTS: Record<2 | 4 | 6, Array<{ x: number; padY: number; slotY: number; z: number }>> = {
   2: [
-    { x: -0.62, y: 1.02, z: 0.08 },
-    { x: 0.62, y: 1.02, z: 0.08 },
+    { x: -0.66, padY: 0.932, slotY: 0.952, z: 0.08 },
+    { x: 0.66, padY: 0.932, slotY: 0.952, z: 0.08 },
   ],
   4: [
-    { x: -0.66, y: 1.0, z: 0.28 },
-    { x: 0.66, y: 1.0, z: 0.28 },
-    { x: -0.66, y: 1.3, z: -0.24 },
-    { x: 0.66, y: 1.3, z: -0.24 },
+    { x: -0.68, padY: 0.932, slotY: 0.952, z: 0.28 },
+    { x: 0.68, padY: 0.932, slotY: 0.952, z: 0.28 },
+    { x: -0.68, padY: 1.236, slotY: 1.256, z: -0.24 },
+    { x: 0.68, padY: 1.236, slotY: 1.256, z: -0.24 },
   ],
   6: [
-    { x: -0.9, y: 1.0, z: 0.28 },
-    { x: 0, y: 1.0, z: 0.28 },
-    { x: 0.9, y: 1.0, z: 0.28 },
-    { x: -0.9, y: 1.3, z: -0.24 },
-    { x: 0, y: 1.3, z: -0.24 },
-    { x: 0.9, y: 1.3, z: -0.24 },
+    { x: -0.92, padY: 0.932, slotY: 0.952, z: 0.28 },
+    { x: 0, padY: 0.932, slotY: 0.952, z: 0.28 },
+    { x: 0.92, padY: 0.932, slotY: 0.952, z: 0.28 },
+    { x: -0.92, padY: 1.236, slotY: 1.256, z: -0.24 },
+    { x: 0, padY: 1.236, slotY: 1.256, z: -0.24 },
+    { x: 0.92, padY: 1.236, slotY: 1.256, z: -0.24 },
   ],
 };
 
@@ -1433,9 +1692,9 @@ export function syncWeaponDisplayRackVisual(
       }
       if (active && layout[i]) {
         const pt = layout[i];
-        rig.slots[i].position.set(pt.x, pt.y, pt.z);
+        rig.slots[i].position.set(pt.x, pt.slotY, pt.z);
         if (rig.slotPads[i]) {
-          rig.slotPads[i].position.set(pt.x, pt.y - 0.1, pt.z);
+          rig.slotPads[i].position.set(pt.x, pt.padY, pt.z);
         }
       }
     }
@@ -1447,40 +1706,11 @@ export function syncWeaponDisplayRackVisual(
   }
 }
 
-function createCleanCreamTileFloorTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    // Smooth matte warm beige floor matching Hall 1 (no stone noise, eye-friendly)
-    ctx.fillStyle = '#c8b699';
-    ctx.fillRect(0, 0, 512, 512);
-    const tile = 256;
-    const seam = 3;
-    const tones = ['#d5c4a8', '#d2c0a3', '#d4c3a6', '#d6c6aa'];
-    for (let gy = 0; gy < 2; gy++) {
-      for (let gx = 0; gx < 2; gx++) {
-        ctx.fillStyle = tones[gy * 2 + gx];
-        ctx.beginPath();
-        ctx.roundRect(gx * tile + seam * 0.5, gy * tile + seam * 0.5, tile - seam, tile - seam, 6);
-        ctx.fill();
-      }
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6.4, 6.85);
-  tex.anisotropy = 4;
-  return tex;
-}
-
 /**
- * Builds Hall 2 (الجناح الملكي — West Royal Wing) seamlessly connected to Hall 1
- * with matching matte warm beige floor, widened spacing for pushed-back factories,
- * warm matte royal carpets under display racks, polished Cashier #2 counter, and Cash Pile #2.
+ * Builds Hall 2 (Left Expansion Wing: X in [-11.0, +4.0], Z in [-10.0, +8.0])
+ * seamlessly extending Hall 1 westward with identical two-zone floors, crisp light-ivory walls,
+ * oak & matte-gold Wall Top Trim, subtle Contact Shadow AO strips, Cash Pile #2,
+ * and the Army Drive-Thru window toggle on its Left Outer Wall (X = -11.2).
  */
 export function createHall2RoyalWingRig(
   mats: ShopMaterials,
@@ -1490,477 +1720,285 @@ export function createHall2RoyalWingRig(
   root.name = 'hall2_royal_wing';
   root.visible = false;
 
-  // Expanded Hall 2 footprint: X in [-35.2, -13.1], Z in [-15.60, +8.94] (+3.0m north matching Hall 1)
-  const hallW = 22.1;
-  const hallD = 24.54;
-  const centerX = -24.15;
-  const centerZ = -3.33;
+  const h2 = SHOP_LAYOUT.hall2;
+  const fz = SHOP_LAYOUT.floorZones;
+  const w = SHOP_LAYOUT.walls;
+  const ad = SHOP_LAYOUT.armyDriveThru;
+  const wallT = w.thickness;
 
-  const tileTex = createCleanCreamTileFloorTexture();
-  const floorMat = new THREE.MeshStandardMaterial({
-    map: tileTex,
-    roughness: 0.93,
-    metalness: 0.0,
-  });
-  const ivoryWallMat = new THREE.MeshStandardMaterial({
-    color: 0xf1e6d2,
-    roughness: 0.84,
-    metalness: 0.0,
-  });
-  const sandstonePlinthMat = new THREE.MeshStandardMaterial({
-    color: 0xdccaa8,
+  // 1. Seamless Two-Zone Floor matching Hall 1 identically
+  const workDepth = fz.workMaxZ - fz.workMinZ;
+  const workCenterZ = (fz.workMinZ + fz.workMaxZ) * 0.5;
+  const workFloorTex = createWorkZoneTileTexture(3.75, 2.6);
+  const workFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(h2.width, 0.08, workDepth),
+    new THREE.MeshStandardMaterial({
+      map: workFloorTex,
+      roughness: 0.88,
+      metalness: 0.0,
+    }),
+  );
+  workFloor.position.set(h2.centerX, -0.02, workCenterZ);
+  workFloor.receiveShadow = true;
+  root.add(workFloor);
+
+  const custDepth = fz.customerMaxZ - fz.customerMinZ;
+  const custCenterZ = (fz.customerMinZ + fz.customerMaxZ) * 0.5;
+  const custFloorTex = createCustomerSandFloorTexture(3.75, 1.9);
+  const custFloor = new THREE.Mesh(
+    new THREE.BoxGeometry(h2.width, 0.08, custDepth),
+    new THREE.MeshStandardMaterial({
+      map: custFloorTex,
+      roughness: 0.9,
+      metalness: 0.0,
+    }),
+  );
+  custFloor.position.set(h2.centerX, -0.02, custCenterZ);
+  custFloor.receiveShadow = true;
+  root.add(custFloor);
+
+  const wallIvoryMat = new THREE.MeshStandardMaterial({
+    color: fz.colors.wallIvory,
     roughness: 0.82,
+    metalness: 0.0,
+  });
+  const wallBaseTrimMat = new THREE.MeshStandardMaterial({
+    color: fz.colors.wallBaseTrim,
+    roughness: 0.85,
     metalness: 0.02,
   });
-  const bronzeTrimMat = new THREE.MeshStandardMaterial({
-    color: 0xe0b354,
-    roughness: 0.42,
-    metalness: 0.55,
+  const wallTopOakMat = new THREE.MeshStandardMaterial({
+    color: fz.colors.wallTopTrimOak,
+    roughness: 0.62,
+    metalness: 0.06,
   });
-  const lightOakMat = new THREE.MeshStandardMaterial({
-    color: 0xc29560,
-    roughness: 0.72,
-    metalness: 0.02,
+  const wallTopGoldMat = new THREE.MeshStandardMaterial({
+    color: fz.colors.wallTopTrimGold,
+    roughness: 0.36,
+    metalness: 0.58,
+  });
+  const contactAoMat = new THREE.MeshBasicMaterial({
+    color: 0x3c2c1e,
+    transparent: true,
+    opacity: 0.13,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
   });
 
-  // 1. Matte Warm Beige Floor
-  const floor = new THREE.Mesh(new THREE.BoxGeometry(hallW, 0.08, hallD), floorMat);
-  floor.position.set(centerX, -0.02, centerZ);
-  floor.receiveShadow = true;
-  root.add(floor);
+  // Sleek carved slate-stone & brushed steel floor divider strip at the Hall 2 <-> Hall 1 transition (X = +4.0)
+  const transitionStoneMat = new THREE.MeshStandardMaterial({
+    color: 0x475569,
+    roughness: 0.68,
+    metalness: 0.16,
+  });
+  const transitionSteelMat = new THREE.MeshStandardMaterial({
+    color: 0xb8c4d4,
+    roughness: 0.32,
+    metalness: 0.72,
+  });
+  const transitionStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.24, 0.016, h2.depth - 0.5),
+    transitionStoneMat,
+  );
+  transitionStrip.position.set(h2.maxX, 0.02, h2.centerZ);
+  transitionStrip.receiveShadow = true;
+  root.add(transitionStrip);
 
-  // Matte-gold transition threshold strip at X = -13.20 connecting Hall 1 & Hall 2
-  const thresholdStrip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.024, 22.6), bronzeTrimMat);
-  thresholdStrip.position.set(-13.2, 0.016, centerZ);
-  thresholdStrip.receiveShadow = true;
-  root.add(thresholdStrip);
+  const transitionSteelInlay = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.018, h2.depth - 0.6),
+    transitionSteelMat,
+  );
+  transitionSteelInlay.position.set(h2.maxX, 0.022, h2.centerZ);
+  transitionSteelInlay.receiveShadow = true;
+  root.add(transitionSteelInlay);
 
-  // 2. Warm Ivory Perimeter Walls (Back -Z = -15.60, West -X = -35.2, Low South Parapet +Z = 8.94)
-  const backWall = new THREE.Mesh(new THREE.BoxGeometry(hallW + 0.4, 3.55, 0.42), ivoryWallMat);
-  backWall.position.set(centerX, 1.775, -15.6);
-  backWall.castShadow = true;
-  backWall.receiveShadow = true;
-  root.add(backWall);
+  // Subtle stone divider line on floor seam between tiled work zone & sandy customer hall
+  const zoneSeam = new THREE.Mesh(
+    new THREE.BoxGeometry(h2.width, 0.012, 0.08),
+    wallBaseTrimMat,
+  );
+  zoneSeam.position.set(h2.centerX, 0.022, fz.dividerZ);
+  zoneSeam.receiveShadow = true;
+  root.add(zoneSeam);
 
-  const backCornice = new THREE.Mesh(new THREE.BoxGeometry(hallW + 0.6, 0.22, 0.62), sandstonePlinthMat);
-  backCornice.position.set(centerX, 3.6, -15.58);
-  root.add(backCornice);
+  const addWallSeg = (
+    parent: THREE.Group,
+    cx: number,
+    cz: number,
+    sx: number,
+    height: number,
+    sz: number,
+    addTopTrim = true,
+  ) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, height, sz), wallIvoryMat);
+    mesh.position.set(cx, height * 0.5, cz);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
 
-  const backDado = new THREE.Mesh(new THREE.BoxGeometry(hallW, 0.1, 0.08), lightOakMat);
-  backDado.position.set(centerX, 1.08, -15.34);
-  root.add(backDado);
+    const base = new THREE.Mesh(
+      new THREE.BoxGeometry(sx + 0.04, 0.14, sz + 0.04),
+      wallBaseTrimMat,
+    );
+    base.position.set(cx, 0.07, cz);
+    base.receiveShadow = true;
+    parent.add(base);
 
-  // Solid West Wall (visible before Army Drive-Thru is built)
-  const westWallClosed = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.55, hallD + 0.2), ivoryWallMat);
-  westWallClosed.position.set(-35.2, 1.775, centerZ);
-  westWallClosed.castShadow = true;
-  westWallClosed.receiveShadow = true;
-  root.add(westWallClosed);
+    if (addTopTrim) {
+      const cap = new THREE.Mesh(
+        new THREE.BoxGeometry(sx + 0.08, 0.15, sz + 0.08),
+        wallTopOakMat,
+      );
+      cap.position.set(cx, height + 0.075, cz);
+      cap.castShadow = true;
+      parent.add(cap);
 
-  // Drive-Thru West Wall with real framed delivery window cutout at Z in [-4.65, -1.35], Y in [1.05, 2.65]
-  const westWallDriveThru = new THREE.Group();
-  westWallDriveThru.visible = false;
-  root.add(westWallDriveThru);
-
-  // North solid segment: Z in [-15.70, -4.65] (len = 11.05, center = -10.175)
-  const westNorthSeg = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.55, 11.05), ivoryWallMat);
-  westNorthSeg.position.set(-35.2, 1.775, -10.175);
-  westNorthSeg.castShadow = true;
-  westNorthSeg.receiveShadow = true;
-  westWallDriveThru.add(westNorthSeg);
-
-  // South solid segment: Z in [-1.35, +9.04] (len = 10.39, center = +3.845)
-  const westSouthSeg = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.55, 10.39), ivoryWallMat);
-  westSouthSeg.position.set(-35.2, 1.775, 3.845);
-  westSouthSeg.castShadow = true;
-  westSouthSeg.receiveShadow = true;
-  westWallDriveThru.add(westSouthSeg);
-
-  // Lower wall sill under window: Z in [-4.65, -1.35] (len = 3.30, center = -3.0), Y in [0, 1.05]
-  const westWindowBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.05, 3.3), ivoryWallMat);
-  westWindowBase.position.set(-35.2, 0.525, -3.0);
-  westWindowBase.castShadow = true;
-  westWindowBase.receiveShadow = true;
-  westWallDriveThru.add(westWindowBase);
-
-  // Upper lintel above window: Y in [2.65, 3.55] (h = 0.90, center = 3.10)
-  const westWindowLintel = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.9, 3.3), ivoryWallMat);
-  westWindowLintel.position.set(-35.2, 3.1, -3.0);
-  westWindowLintel.castShadow = true;
-  westWindowLintel.receiveShadow = true;
-  westWallDriveThru.add(westWindowLintel);
-
-  // Heavy dark timber & bronze window casing around the Drive-Thru opening
-  const windowSillBoard = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.12, 3.56), mats.darkWood);
-  windowSillBoard.position.set(-35.2, 1.08, -3.0);
-  windowSillBoard.castShadow = true;
-  westWallDriveThru.add(windowSillBoard);
-
-  const windowHeaderBeam = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 3.58), mats.darkWood);
-  windowHeaderBeam.position.set(-35.2, 2.66, -3.0);
-  westWallDriveThru.add(windowHeaderBeam);
-
-  for (const jz of [-4.68, -1.32]) {
-    const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.56, 1.66, 0.16), mats.darkWood);
-    jamb.position.set(-35.2, 1.86, jz);
-    westWallDriveThru.add(jamb);
-    const bronzeBand = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.08, 0.2), bronzeTrimMat);
-    bronzeBand.position.set(-35.2, 1.86, jz);
-    westWallDriveThru.add(bronzeBand);
-  }
-
-  const westCornice = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, hallD + 0.4), sandstonePlinthMat);
-  westCornice.position.set(-35.18, 3.6, centerZ);
-  root.add(westCornice);
-
-  const southParapet = new THREE.Mesh(new THREE.BoxGeometry(hallW + 0.4, 0.92, 0.38), ivoryWallMat);
-  southParapet.position.set(centerX, 0.46, 8.94);
-  southParapet.castShadow = true;
-  southParapet.receiveShadow = true;
-  root.add(southParapet);
-
-  const southCap = new THREE.Mesh(new THREE.BoxGeometry(hallW + 0.55, 0.14, 0.54), sandstonePlinthMat);
-  southCap.position.set(centerX, 0.98, 8.94);
-  root.add(southCap);
-
-  // Decorative Stone Columns along Back & West walls (kept clear of Drive-Thru window Z in [-4.8, -1.2])
-  for (const px of [-34.6, -28.0, -21.4, -14.8]) {
-    const col = new THREE.Mesh(new THREE.BoxGeometry(0.38, 3.45, 0.38), sandstonePlinthMat);
-    col.position.set(px, 1.725, -15.32);
-    col.castShadow = true;
-    root.add(col);
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.08, 0.44), bronzeTrimMat);
-    band.position.set(px, 1.08, -15.32);
-    root.add(band);
-  }
-  for (const pz of [-11.5, -5.15, 2.0, 8.4]) {
-    const col = new THREE.Mesh(new THREE.BoxGeometry(0.38, 3.45, 0.38), sandstonePlinthMat);
-    col.position.set(-34.88, 1.725, pz);
-    col.castShadow = true;
-    root.add(col);
-  }
-
-  // Royal Wing Wall Banners aligned cleanly behind Hall 2's 3 weapon lines
-  const bannerColors = [0x8b2e35, 0x26634b, 0x243b63];
-  [-18.2, -24.6, -31.0].forEach((bx, idx) => {
-    const bGroup = new THREE.Group();
-    bGroup.position.set(bx, 2.28, -15.3);
-    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 1.32, 8), bronzeTrimMat);
-    rod.rotation.z = Math.PI / 2;
-    rod.position.y = 0.6;
-    bGroup.add(rod);
-    for (const fx of [-0.68, 0.68]) {
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), bronzeTrimMat);
-      cap.position.set(fx, 0.6, 0);
-      bGroup.add(cap);
+      const goldLip = new THREE.Mesh(
+        new THREE.BoxGeometry(sx + 0.1, 0.04, sz + 0.1),
+        wallTopGoldMat,
+      );
+      goldLip.position.set(cx, height - 0.01, cz);
+      parent.add(goldLip);
     }
-    const border = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.2, 0.03), bronzeTrimMat);
-    bGroup.add(border);
+  };
+
+  // 2. Crisp Light-Ivory Perimeter Walls + Bold Oak/Gold Top Trim
+  // Back North Wall (Z = -10.2, X from -11.41 to +4.0)
+  const backW = h2.width + wallT;
+  const backCenterX = h2.centerX - wallT * 0.5;
+  addWallSeg(root, backCenterX, w.backZ, backW, w.backHeight, wallT);
+
+  const backAo = new THREE.Mesh(new THREE.PlaneGeometry(h2.width, 0.42), contactAoMat);
+  backAo.rotation.x = -Math.PI / 2;
+  backAo.position.set(h2.centerX, 0.024, h2.minZ + 0.21);
+  root.add(backAo);
+
+  // West Outer Wall (X = -11.2, Z from -10.41 to +8.41 — toggles seamlessly to framed Army Drive-Thru window!)
+  const sideLen = h2.depth + wallT * 2;
+  const leftWallClosed = new THREE.Group();
+  leftWallClosed.name = 'hall2_left_wall_closed';
+  root.add(leftWallClosed);
+  addWallSeg(leftWallClosed, w.leftX, h2.centerZ, wallT, w.sideHeight, sideLen);
+
+  const leftWallDriveThru = new THREE.Group();
+  leftWallDriveThru.name = 'hall2_left_wall_army_drive_thru';
+  leftWallDriveThru.visible = false;
+  root.add(leftWallDriveThru);
+
+  const winZ = ad.windowCenter.z;
+  const winHalfW = 1.65;
+  const northSegMinZ = w.backZ - wallT * 0.5;
+  const northSegMaxZ = winZ - winHalfW;
+  const northSegLen = Math.max(0.5, northSegMaxZ - northSegMinZ);
+  addWallSeg(
+    leftWallDriveThru,
+    w.leftX,
+    (northSegMinZ + northSegMaxZ) * 0.5,
+    wallT,
+    w.sideHeight,
+    northSegLen,
+  );
+
+  const southSegMinZ = winZ + winHalfW;
+  const southSegMaxZ = w.frontZ + wallT * 0.5;
+  const southSegLen = Math.max(0.5, southSegMaxZ - southSegMinZ);
+  addWallSeg(
+    leftWallDriveThru,
+    w.leftX,
+    (southSegMinZ + southSegMaxZ) * 0.5,
+    wallT,
+    w.sideHeight,
+    southSegLen,
+  );
+
+  // Knee wall + lintel + warm oak & gold window casing around Army Drive-Thru opening
+  addWallSeg(leftWallDriveThru, w.leftX, winZ, wallT, 1.04, winHalfW * 2, false);
+  const winLintelH = w.sideHeight - 2.48;
+  const winLintel = new THREE.Mesh(
+    new THREE.BoxGeometry(wallT, winLintelH, winHalfW * 2 + 0.06),
+    wallIvoryMat,
+  );
+  winLintel.position.set(w.leftX, 2.48 + winLintelH * 0.5, winZ);
+  winLintel.castShadow = true;
+  leftWallDriveThru.add(winLintel);
+
+  const winTopCap = new THREE.Mesh(
+    new THREE.BoxGeometry(wallT + 0.08, 0.15, winHalfW * 2 + 0.12),
+    wallTopOakMat,
+  );
+  winTopCap.position.set(w.leftX, w.sideHeight + 0.075, winZ);
+  leftWallDriveThru.add(winTopCap);
+
+  const winSill = new THREE.Mesh(
+    new THREE.BoxGeometry(0.66, 0.12, winHalfW * 2 + 0.24),
+    wallTopOakMat,
+  );
+  winSill.position.set(w.leftX, 1.06, winZ);
+  winSill.castShadow = true;
+  leftWallDriveThru.add(winSill);
+
+  const winHeader = new THREE.Mesh(
+    new THREE.BoxGeometry(0.56, 0.14, winHalfW * 2 + 0.24),
+    wallTopOakMat,
+  );
+  winHeader.position.set(w.leftX, 2.48, winZ);
+  leftWallDriveThru.add(winHeader);
+
+  for (const jz of [winZ - winHalfW, winZ + winHalfW]) {
+    const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.48, 0.14), wallTopOakMat);
+    jamb.position.set(w.leftX, 1.77, jz);
+    leftWallDriveThru.add(jamb);
+    const goldBand = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.08, 0.18), wallTopGoldMat);
+    goldBand.position.set(w.leftX, 1.77, jz);
+    leftWallDriveThru.add(goldBand);
+  }
+
+  const westAo = new THREE.Mesh(new THREE.PlaneGeometry(0.42, h2.depth), contactAoMat);
+  westAo.rotation.x = -Math.PI / 2;
+  westAo.position.set(h2.minX + 0.21, 0.024, h2.centerZ);
+  root.add(westAo);
+
+  // South Low Parapet Wall (Z = +8.2, continuous across Hall 2)
+  addWallSeg(root, backCenterX, w.frontZ, backW, w.frontParapetHeight, wallT);
+
+  const southAo = new THREE.Mesh(new THREE.PlaneGeometry(h2.width, 0.36), contactAoMat);
+  southAo.rotation.x = -Math.PI / 2;
+  southAo.position.set(h2.centerX, 0.024, h2.maxZ - 0.18);
+  root.add(southAo);
+
+  // 3. Modern Brushed-Steel Wall Banners over Hall 2's 3 Expansion Factories (Right -> Left)
+  const bannerSpecs: Array<{ x: number; color: number }> = [
+    { x: SHOP_LAYOUT.factories.battleAxe.factoryX, color: 0x334155 }, // Right: Spear Honing (slate-steel)
+    { x: SHOP_LAYOUT.factories.royalBow.factoryX, color: 0x1e5245 }, // Center: Bow Workshop (deep emerald-teal)
+    { x: SHOP_LAYOUT.factories.arcaneStaff.factoryX, color: 0x163a5f }, // Left: Arcane Reactor (electric cobalt)
+  ];
+  for (const b of bannerSpecs) {
+    const bGroup = new THREE.Group();
+    bGroup.position.set(b.x, 2.25, w.backZ + wallT * 0.5 + 0.06);
+    const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 1.05, 8), transitionSteelMat);
+    rod.rotation.z = Math.PI / 2;
+    rod.position.y = 0.45;
+    bGroup.add(rod);
     const cloth = new THREE.Mesh(
-      new THREE.BoxGeometry(0.88, 1.08, 0.042),
-      new THREE.MeshStandardMaterial({ color: bannerColors[idx], roughness: 0.78 }),
+      new THREE.BoxGeometry(0.76, 0.88, 0.036),
+      new THREE.MeshStandardMaterial({ color: b.color, roughness: 0.72 }),
     );
     cloth.castShadow = true;
     bGroup.add(cloth);
-    const emblem = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), bronzeTrimMat);
+    const emblem = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), transitionSteelMat);
     emblem.scale.set(1, 1.2, 0.3);
-    emblem.position.z = 0.03;
+    emblem.position.z = 0.025;
     bGroup.add(emblem);
     root.add(bGroup);
-  });
-
-  // Decorative Round Royal Wall Shields between banners & on West wall
-  for (const sx of [-21.4, -27.8, -33.2]) {
-    const shield = createWallDecorativeShieldMesh(mats);
-    shield.position.set(sx, 2.28, -15.28);
-    shield.scale.setScalar(1.05);
-    root.add(shield);
-  }
-  for (const sz of [1.2, 5.4]) {
-    const westShield = createWallDecorativeShieldMesh(mats);
-    westShield.position.set(-34.9, 2.28, sz);
-    westShield.rotation.y = Math.PI / 2;
-    westShield.scale.setScalar(1.05);
-    root.add(westShield);
   }
 
-  // Banded Oak Barrels tucked cleanly in Hall 2 corners (zero pathfinding block)
-  const addOakBarrel = (bx: number, bz: number, scale = 1) => {
-    const barrel = new THREE.Group();
-    barrel.position.set(bx, 0, bz);
-    barrel.scale.setScalar(scale);
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.86, 12), mats.wood);
-    body.position.y = 0.43;
-    body.castShadow = true;
-    body.receiveShadow = true;
-    barrel.add(body);
-    for (const ry of [0.18, 0.43, 0.68]) {
-      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.315, 0.02, 6, 14), mats.forgedIron);
-      hoop.rotation.x = Math.PI / 2;
-      hoop.position.y = ry;
-      barrel.add(hoop);
-    }
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.04, 12), mats.darkWood);
-    lid.position.y = 0.85;
-    barrel.add(lid);
-    root.add(barrel);
-  };
-  addOakBarrel(-34.2, -14.45, 1.0);
-  addOakBarrel(-33.4, -14.6, 0.85);
-  addOakBarrel(-34.2, 7.85, 1.0);
-  addOakBarrel(-14.1, -14.45, 0.96);
-  addOakBarrel(-14.1, 7.85, 0.96);
-
-  // Alchemist Table with Glowing Potion Flasks beside Arcane Staff Factory (#6 at x=-31.0)
-  const alchemistGroup = new THREE.Group();
-  alchemistGroup.position.set(-33.85, 0, -11.5);
-  alchemistGroup.rotation.y = Math.PI / 2;
-  const tblTop = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.11, 0.92), mats.darkWood);
-  tblTop.position.y = 0.88;
-  tblTop.castShadow = true;
-  tblTop.receiveShadow = true;
-  alchemistGroup.add(tblTop);
-  const tblTrim = new THREE.Mesh(new THREE.BoxGeometry(2.14, 0.045, 0.96), bronzeTrimMat);
-  tblTrim.position.y = 0.82;
-  alchemistGroup.add(tblTrim);
-  for (const lx of [-0.88, 0.88]) {
-    for (const lz of [-0.34, 0.34]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.84, 0.11), mats.wood);
-      leg.position.set(lx, 0.42, lz);
-      leg.castShadow = true;
-      alchemistGroup.add(leg);
-    }
-  }
-  const tblShelf = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.06, 0.72), mats.wood);
-  tblShelf.position.y = 0.28;
-  alchemistGroup.add(tblShelf);
-  const book = new THREE.Mesh(
-    new THREE.BoxGeometry(0.46, 0.05, 0.34),
-    new THREE.MeshStandardMaterial({ color: 0x3b1d5e, roughness: 0.65 }),
-  );
-  book.position.set(-0.56, 0.96, 0.04);
-  book.rotation.y = 0.18;
-  alchemistGroup.add(book);
-  const pages = new THREE.Mesh(
-    new THREE.BoxGeometry(0.4, 0.055, 0.28),
-    new THREE.MeshStandardMaterial({ color: 0xf5efe2, roughness: 0.88 }),
-  );
-  pages.position.set(-0.56, 0.97, 0.04);
-  pages.rotation.y = 0.18;
-  alchemistGroup.add(pages);
-  const potionSpecs = [
-    { x: 0.05, z: -0.1, r: 0.11, color: 0x22d3ee, emissive: 0x06b6d4 },
-    { x: 0.38, z: 0.12, r: 0.095, color: 0x2eb872, emissive: 0x16804d },
-    { x: 0.66, z: -0.08, r: 0.105, color: 0xe05263, emissive: 0x9b2235 },
-    { x: -0.12, z: 0.18, r: 0.08, color: 0xa78bfa, emissive: 0x6d28d9 },
-  ];
-  for (const p of potionSpecs) {
-    const pMat = new THREE.MeshStandardMaterial({
-      color: p.color,
-      emissive: p.emissive,
-      emissiveIntensity: 0.85,
-      roughness: 0.2,
-      metalness: 0.08,
-    });
-    const flask = new THREE.Mesh(new THREE.SphereGeometry(p.r, 12, 10), pMat);
-    flask.position.set(p.x, 0.94 + p.r * 0.82, p.z);
-    flask.castShadow = true;
-    alchemistGroup.add(flask);
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.36, p.r * 0.44, 0.11, 8), pMat);
-    neck.position.set(p.x, 0.94 + p.r * 1.75, p.z);
-    alchemistGroup.add(neck);
-    const cork = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.026, 0.05, 8), mats.lightWood);
-    cork.position.set(p.x, 0.94 + p.r * 2.25, p.z);
-    alchemistGroup.add(cork);
-  }
-  root.add(alchemistGroup);
-
-  // 3. Dedicated Back Production Line Strip + Bronze Divider (seamlessly aligned with Hall 1 at Z = -7.86)
-  const mfgZoneMat = new THREE.MeshStandardMaterial({
-    color: 0xc5b394,
-    roughness: 0.92,
-    metalness: 0.0,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-  });
-  const hall2MfgStrip = new THREE.Mesh(new THREE.BoxGeometry(21.4, 0.014, 7.38), mfgZoneMat);
-  hall2MfgStrip.position.set(-24.2, 0.022, -11.55);
-  hall2MfgStrip.receiveShadow = true;
-  root.add(hall2MfgStrip);
-
-  const hall2ProdDivider = new THREE.Mesh(new THREE.BoxGeometry(21.6, 0.018, 0.14), bronzeTrimMat);
-  hall2ProdDivider.position.set(-24.2, 0.024, -7.86);
-  hall2ProdDivider.receiveShadow = true;
-  root.add(hall2ProdDivider);
-
-  // Warm Matte Royal Carpets beneath Hall 2's 3 Display Racks (battleAxe, royalBow, arcaneStaff)
-  const hall2RackCarpets: Array<{ x: number; z: number; color: number }> = [
-    { x: -18.2, z: 0.7, color: 0x7f3138 },
-    { x: -24.6, z: 0.7, color: 0x2b5d4a },
-    { x: -31.0, z: 0.7, color: 0x2b3e5e },
-  ];
-  for (const rc of hall2RackCarpets) {
-    const rugBorder = new THREE.Mesh(
-      new THREE.BoxGeometry(3.62, 0.014, 2.52),
-      bronzeTrimMat,
-    );
-    rugBorder.position.set(rc.x, 0.016, rc.z);
-    rugBorder.receiveShadow = true;
-    root.add(rugBorder);
-
-    const rugCloth = new THREE.Mesh(
-      new THREE.BoxGeometry(3.42, 0.018, 2.32),
-      new THREE.MeshStandardMaterial({
-        color: rc.color,
-        roughness: 0.9,
-        metalness: 0.0,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-      }),
-    );
-    rugCloth.position.set(rc.x, 0.02, rc.z);
-    rugCloth.receiveShadow = true;
-    root.add(rugCloth);
-  }
-
-  const cashierZoneMat = new THREE.MeshStandardMaterial({
-    color: 0x2a664d,
-    roughness: 0.88,
-    metalness: 0.0,
-    transparent: true,
-    opacity: 0.36,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-  });
-  const cashier2FloorMat = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.016, 3.6), cashierZoneMat);
-  cashier2FloorMat.position.set(-19.8, 0.023, CASHIER_2_PAD_POS.z);
-  cashier2FloorMat.receiveShadow = true;
-  root.add(cashier2FloorMat);
-
-  const cashier2FloorBorder = new THREE.Mesh(
-    new THREE.BoxGeometry(8.38, 0.012, 3.78),
-    bronzeTrimMat,
-  );
-  cashier2FloorBorder.position.set(-19.8, 0.016, CASHIER_2_PAD_POS.z);
-  cashier2FloorBorder.receiveShadow = true;
-  root.add(cashier2FloorBorder);
-
-  // 4. Polished Royal 2nd Checkout Counter Rig (hidden until checkout_counter_2 is built)
+  // Legacy cashier2CounterGroup retained as hidden stub (Unified Counter #2 owns the standalone cashier)
   const cashier2CounterGroup = new THREE.Group();
-  cashier2CounterGroup.position.set(CASHIER_2_PAD_POS.x, 0, CASHIER_2_PAD_POS.z);
   cashier2CounterGroup.visible = false;
   root.add(cashier2CounterGroup);
 
-  const royalCounterOak = new THREE.MeshStandardMaterial({
-    color: 0x5c3720,
-    roughness: 0.58,
-    metalness: 0.06,
-  });
-  const royalCounterVelvet = new THREE.MeshStandardMaterial({
-    color: 0x1e2538,
-    roughness: 0.72,
-    metalness: 0.05,
-  });
-  const warmStoneTopMat = new THREE.MeshStandardMaterial({
-    color: 0xf0e7d6,
-    roughness: 0.62,
-    metalness: 0.04,
-  });
-
-  const counterPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.38, 0.16, 2.74), mats.carvedStone);
-  counterPlinth.position.y = 0.08;
-  counterPlinth.castShadow = true;
-  counterPlinth.receiveShadow = true;
-  cashier2CounterGroup.add(counterPlinth);
-
-  const counterBody = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.84, 2.56), royalCounterOak);
-  counterBody.position.y = 0.56;
-  counterBody.castShadow = true;
-  counterBody.receiveShadow = true;
-  cashier2CounterGroup.add(counterBody);
-
-  // Matte-gold corner pilasters on Counter #2
-  for (const px of [-0.58, 0.58]) {
-    for (const pz of [-1.24, 1.24]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.86, 0.14), mats.darkWood);
-      post.position.set(px, 0.56, pz);
-      cashier2CounterGroup.add(post);
-      const collar = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.07, 0.16), bronzeTrimMat);
-      collar.position.set(px, 0.92, pz);
-      cashier2CounterGroup.add(collar);
-    }
-  }
-
-  // Recessed slate-navy & matte-gold front panels + embossed gold coin emblem facing customers (-X)
-  for (const pz of [-0.62, 0.62]) {
-    const panel = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.52, 0.96), royalCounterVelvet);
-    panel.position.set(-0.62, 0.55, pz);
-    cashier2CounterGroup.add(panel);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.6, 1.04), bronzeTrimMat);
-    frame.position.set(-0.61, 0.55, pz);
-    cashier2CounterGroup.add(frame);
-  }
-  const frontCoin2 = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.04, 16), bronzeTrimMat);
-  frontCoin2.rotation.z = Math.PI / 2;
-  frontCoin2.position.set(-0.64, 0.55, 0);
-  cashier2CounterGroup.add(frontCoin2);
-
-  const counterTop = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.12, 2.76), warmStoneTopMat);
-  counterTop.position.y = 1.03;
-  counterTop.castShadow = true;
-  cashier2CounterGroup.add(counterTop);
-
-  const counterTrim = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.055, 2.8), bronzeTrimMat);
-  counterTrim.position.y = 0.96;
-  cashier2CounterGroup.add(counterTrim);
-
-  // Gilded medieval cash register + glowing lantern + ledger book on Counter #2
-  const regBase = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.32, 0.5), bronzeTrimMat);
-  regBase.position.set(0, 1.24, -0.35);
-  regBase.castShadow = true;
-  cashier2CounterGroup.add(regBase);
-
-  const regScreen = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.2, 0.08),
-    new THREE.MeshStandardMaterial({ color: 0x1e2538, emissive: 0x2eb872, emissiveIntensity: 0.45 }),
-  );
-  regScreen.position.set(0, 1.46, -0.35);
-  cashier2CounterGroup.add(regScreen);
-
-  const counterLedger = new THREE.Mesh(
-    new THREE.BoxGeometry(0.36, 0.06, 0.46),
-    new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.65 }),
-  );
-  counterLedger.position.set(0.04, 1.12, 0.48);
-  counterLedger.rotation.y = 0.16;
-  cashier2CounterGroup.add(counterLedger);
-
-  const lamp2Base = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.08, 10), bronzeTrimMat);
-  lamp2Base.position.set(-0.24, 1.12, -1.08);
-  cashier2CounterGroup.add(lamp2Base);
-  const lamp2Glow = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.075, 0.085, 0.18, 10),
-    new THREE.MeshStandardMaterial({ color: 0xffe8a3, emissive: 0xe0b354, emissiveIntensity: 1.25 }),
-  );
-  lamp2Glow.position.set(-0.24, 1.24, -1.08);
-  cashier2CounterGroup.add(lamp2Glow);
-
-  // Calm olive-emerald queue tiles in front of Cashier #2
-  for (const qSlot of CASHIER_2_QUEUE_SLOTS) {
-    const qTile = new THREE.Mesh(
-      new THREE.BoxGeometry(0.82, 0.02, 0.82),
-      new THREE.MeshStandardMaterial({
-        color: 0x2eb872,
-        roughness: 0.82,
-        transparent: true,
-        opacity: 0.34,
-      }),
-    );
-    qTile.position.set(qSlot.x - CASHIER_2_PAD_POS.x, 0.028, qSlot.z - CASHIER_2_PAD_POS.z);
-    cashier2CounterGroup.add(qTile);
-  }
-
-  // 5. Cash Pile #2 beside Cashier #2
+  // Organized Cash Pile #2 beside Standalone Cashier #2
   const cashPile2 = createCashPileAt(CASHIER_2_CASH_PILE_POS.x, CASHIER_2_CASH_PILE_POS.z);
   root.add(cashPile2.group);
 
@@ -1969,8 +2007,8 @@ export function createHall2RoyalWingRig(
     cashier2CounterGroup,
     cashPile2,
     setArmyDriveThruOpen: (open: boolean) => {
-      westWallClosed.visible = !open;
-      westWallDriveThru.visible = open;
+      leftWallClosed.visible = !open;
+      leftWallDriveThru.visible = open;
     },
   };
 }

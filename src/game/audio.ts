@@ -521,6 +521,68 @@ class MedievalAudioEngine {
     osc.start(now);
     osc.stop(now + 0.09);
   }
+
+  /**
+   * Ascending melodic flame-ignition chime when a Hype Torch (1, 2, or 3) ignites at the Drive-Thru gate.
+   */
+  playHypeTorchIgnite(torchIndex: number) {
+    if (this.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const tier = Math.max(1, Math.min(3, torchIndex));
+    const baseNotes =
+      tier === 1
+        ? [440.0, 554.37, 659.25]
+        : tier === 2
+          ? [523.25, 659.25, 783.99]
+          : [587.33, 739.99, 880.0, 1174.66];
+    baseNotes.forEach((freq, idx) => {
+      const t = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.03, t + 0.2);
+      gain.gain.setValueAtTime(0.095 * this.sfxVolume, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+  }
+
+  /**
+   * Warm medieval brass horn fanfare when all 3 Hype Torches blaze gold (or Military Banner levels up).
+   */
+  playRoyalHornFanfare() {
+    if (this.sfxVolume <= 0.01) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes = [293.66, 440.0, 587.33, 880.0];
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.09;
+      const dur = idx === notes.length - 1 ? 0.55 : 0.22;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(1450, t);
+      osc.frequency.setValueAtTime(freq * 0.98, t);
+      osc.frequency.linearRampToValueAtTime(freq, t + 0.04);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.11 * this.sfxVolume, t + 0.035);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    });
+  }
 }
 
 export const soundEngine = new MedievalAudioEngine();
