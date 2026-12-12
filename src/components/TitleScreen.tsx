@@ -1,6 +1,8 @@
 import React from 'react';
+import { Play, RotateCw, Settings, Sparkles } from 'lucide-react';
 import { STRINGS } from '../game/i18n';
 import { LanguageCode } from '../game/types';
+import { ArcadeCoin, formatCompact } from './ArcadeUI';
 
 interface TitleScreenProps {
   language: LanguageCode;
@@ -18,7 +20,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   hasSavedProgress,
   savedGold,
   savedServed,
-  showHints,
   onPlay,
   onContinue,
   onOpenSettings,
@@ -28,102 +29,114 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   return (
     <div
       dir={t.dir}
-      className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-hud-padding px-4 py-5 sm:px-8 sm:py-7"
+      className="fixed inset-0 z-20 pointer-events-none flex flex-col justify-between safe-hud-padding px-4 py-5 sm:px-8 sm:py-7 font-game"
       style={{
         background:
-          'linear-gradient(180deg, rgba(16, 10, 7, 0.82) 0%, rgba(16, 10, 7, 0.14) 36%, rgba(16, 10, 7, 0.14) 62%, rgba(16, 10, 7, 0.88) 100%)',
+          'linear-gradient(180deg, rgba(26, 62, 138, 0.72) 0%, rgba(26, 62, 138, 0.14) 36%, rgba(15, 23, 48, 0.08) 64%, rgba(15, 23, 48, 0.62) 100%)',
       }}
     >
-      {/* TOP: Original Medieval Crest Emblem & Title Lockup */}
-      <div className="flex flex-col items-center text-center pt-1 sm:pt-3 animate-modal-pop">
-        <div className="flex flex-col items-center gap-2">
+      {/* TOP: Bright Casual-Arcade Royal Crest & Glossy Title Lockup */}
+      <div className="anim-panel-in flex flex-col items-center text-center pt-1 sm:pt-3">
+        <div className="anim-float relative mb-2 flex h-20 w-20 sm:h-24 sm:w-24 items-center justify-center rounded-[26px] border-[3.5px] border-white bg-gradient-to-b from-[#6cb6ff] via-[#2f73e6] to-[#1a4596] shadow-[0_6px_0_#1d2747,0_16px_30px_rgba(10,14,30,0.45)]">
+          <div className="pointer-events-none absolute inset-x-2.5 top-1.5 h-5 rounded-full bg-white/35" />
           <svg
             viewBox="0 0 88 88"
-            className="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-[0_6px_16px_rgba(0,0,0,0.75)]"
+            className="h-16 w-16 sm:h-20 sm:w-20 drop-shadow-[0_3px_0_rgba(29,39,71,0.8)]"
             aria-hidden="true"
           >
-            {/* Outer golden crown finials */}
+            {/* Golden Crown */}
             <path
-              d="M28 14L35 6L44 12L53 6L60 14H28Z"
-              fill="#f3c45d"
-              stroke="#4d2c0b"
+              d="M27 17L34 8L44 15L54 8L61 17H27Z"
+              fill="#ffd84d"
+              stroke="#1d2747"
+              strokeWidth="3"
+              strokeLinejoin="round"
+            />
+            {/* Royal Shield */}
+            <path
+              d="M44 18L19 26V45C19 60.5 29.5 72 44 78C58.5 72 69 60.5 69 45V26L44 18Z"
+              fill="#ffb92e"
+              stroke="#1d2747"
+              strokeWidth="3.5"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M44 24L25 30V45C25 56.5 33 65.5 44 70.5C55 65.5 63 56.5 63 45V30L44 24Z"
+              fill="#2f73e6"
+              stroke="#fff4c4"
               strokeWidth="2"
-              strokeLinejoin="round"
             />
-            {/* Guild Shield */}
-            <path
-              d="M44 14L16 23V44C16 61.5 28 74.5 44 81C60 74.5 72 61.5 72 44V23L44 14Z"
-              fill="#2a1b12"
-              stroke="#e5b34b"
-              strokeWidth="3.2"
-              strokeLinejoin="round"
-            />
-            <path
-              d="M44 20L22 27V44C22 57.5 31.5 68 44 73.5C56.5 68 66 57.5 66 44V27L44 20Z"
-              fill="#3d271a"
-              stroke="#9a6827"
-              strokeWidth="1.5"
-            />
-            {/* Crossed Broadswords */}
-            <path d="M29 55L57 27" stroke="#e2e8f0" strokeWidth="3.6" strokeLinecap="round" />
-            <path d="M59 55L31 27" stroke="#e2e8f0" strokeWidth="3.6" strokeLinecap="round" />
-            <path d="M28 49L35 56" stroke="#f3c45d" strokeWidth="3" strokeLinecap="round" />
-            <path d="M60 49L53 56" stroke="#f3c45d" strokeWidth="3" strokeLinecap="round" />
-            {/* Anvil Emblem Centerpiece */}
-            <path
-              d="M34 57H54L56.5 53H31.5L34 57Z"
-              fill="#f3c45d"
-              stroke="#24160d"
-              strokeWidth="1.2"
-            />
-            <rect x="39" y="57" width="10" height="5" rx="1" fill="#c9922c" />
+            {/* Crossed Swords */}
+            <path d="M31 55L57 29" stroke="#ffffff" strokeWidth="4.2" strokeLinecap="round" />
+            <path d="M57 55L31 29" stroke="#ffffff" strokeWidth="4.2" strokeLinecap="round" />
+            <path d="M29 49L37 57" stroke="#ffd84d" strokeWidth="3.4" strokeLinecap="round" />
+            <path d="M59 49L51 57" stroke="#ffd84d" strokeWidth="3.4" strokeLinecap="round" />
+            {/* Center Gold Emblem */}
+            <circle cx="44" cy="43" r="6" fill="#ffd84d" stroke="#1d2747" strokeWidth="2.4" />
           </svg>
+        </div>
 
-          <div>
-            <h1
-              className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[#fdf5e6] leading-tight"
-              style={{ textShadow: '0 3px 14px rgba(0, 0, 0, 0.9)' }}
-            >
-              {t.gameTitle}
-            </h1>
-            <p
-              className="font-display text-xs sm:text-sm font-bold text-[#f3c45d] tracking-[0.18em] mt-0.5"
-              style={{ textShadow: '0 2px 8px rgba(0, 0, 0, 0.95)' }}
-            >
-              MEDIEVAL WEAPON EMPIRE
-            </p>
-          </div>
+        {/* Bold Outlined Game Title */}
+        <h1 className="txt-stroke stroke-blue text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
+          {t.gameTitle}
+        </h1>
+
+        <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border-[2.5px] border-[#1d2747] bg-gradient-to-b from-[#ffe27a] to-[#f2b01e] px-4 py-1 shadow-[0_3px_0_#1d2747]">
+          <Sparkles className="h-3.5 w-3.5 text-[#1d2747]" strokeWidth={2.8} />
+          <span className="text-[11px] sm:text-xs font-extrabold tracking-[0.14em] text-[#1d2747]">
+            MEDIEVAL WEAPON EMPIRE
+          </span>
         </div>
       </div>
 
-      {/* BOTTOM: Clean 3-Button Mobile-First Menu Stack (PLAY Dominant, CONTINUE, SETTINGS) */}
-      <div className="flex flex-col items-center gap-3 pb-1 sm:pb-2">
-        <div className="pointer-events-auto w-full max-w-[330px] sm:max-w-[360px] flex flex-col gap-2.5">
-          {/* 1. Primary PLAY CTA (Most visually prominent) */}
+      {/* BOTTOM: Clean Chunky 3D Arcade Action Buttons */}
+      <div className="flex flex-col items-center pb-2 sm:pb-3">
+        <div className="pointer-events-auto flex w-full max-w-[330px] sm:max-w-[356px] flex-col gap-2.5">
+          {/* 1. Giant Glossy Green PLAY CTA */}
           <button
             type="button"
             data-start="true"
             data-testid="menu-play-btn"
             onClick={onPlay}
-            className="btn-medieval-gold animate-gold-pulse min-h-[56px] w-full px-6 py-3.5 rounded-2xl font-extrabold text-lg sm:text-xl tracking-wide flex items-center justify-center gap-2.5 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#fdf5e6]"
+            className="abtn abtn-green h-[58px] w-full !rounded-[20px] !border-[3px] px-6 font-game"
+            style={{
+              borderColor: '#1d2747',
+              boxShadow: 'inset 0 3px 0 rgba(255,255,255,0.48), 0 6px 0 #1d2747, 0 14px 26px rgba(10,14,30,0.4)',
+            }}
           >
-            <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current shrink-0" aria-hidden="true">
-              <path d="M8 5.14v14l11-7-11-7z" />
-            </svg>
-            <span>{t.playBtn}</span>
+            <Play className="h-6 w-6 fill-white text-white drop-shadow-[0_2px_0_#1f6e1c]" />
+            <span className="txt-stroke stroke-green text-xl sm:text-2xl font-extrabold">
+              {t.playBtn}
+            </span>
           </button>
 
-          {/* 2. CONTINUE CTA (Only when saved progress exists) */}
+          {/* 2. CONTINUE CTA (when save exists) */}
           {hasSavedProgress && (
             <button
               type="button"
               data-testid="menu-continue-btn"
               onClick={onContinue}
-              className="btn-medieval-bronze min-h-[48px] w-full px-5 py-2.5 rounded-xl font-bold text-sm sm:text-base flex items-center justify-between gap-2 cursor-pointer"
+              className="abtn abtn-blue h-[50px] w-full justify-between !rounded-[18px] !border-[3px] px-4 font-game"
+              style={{
+                borderColor: '#1d2747',
+                boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.42), 0 5px 0 #1d2747',
+              }}
             >
-              <span>{t.continueBtn}</span>
-              <span className="text-xs font-mono-num text-[#f3c45d]">
-                {Math.round(savedGold)} · {savedServed} {t.servedLabel}
+              <span className="inline-flex items-center gap-1.5">
+                <RotateCw className="h-4 w-4 text-white drop-shadow-[0_1px_0_#173f8f]" strokeWidth={3} />
+                <span className="txt-stroke-sm stroke-blue text-base font-extrabold">
+                  {t.continueBtn}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border-2 border-[#1d2747] bg-[#1d2747]/65 px-2.5 py-0.5 text-xs font-extrabold text-white">
+                <ArcadeCoin className="h-4 w-4" />
+                <span dir="ltr" className="tabular-nums">
+                  {formatCompact(savedGold)}
+                </span>
+                <span className="text-white/50">•</span>
+                <span dir="ltr" className="tabular-nums text-[#a4f56f]">
+                  {savedServed}
+                </span>
               </span>
             </button>
           )}
@@ -133,20 +146,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             type="button"
             data-testid="menu-settings-btn"
             onClick={onOpenSettings}
-            className="btn-medieval-bronze min-h-[46px] w-full px-5 py-2.5 rounded-xl font-bold text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer"
+            className="abtn abtn-orange h-[46px] w-full !rounded-[16px] !border-[3px] px-5 font-game"
+            style={{
+              borderColor: '#1d2747',
+              boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.42), 0 4px 0 #1d2747',
+            }}
           >
-            <svg
-              viewBox="0 0 24 24"
-              className="w-4 h-4 text-[#f3c45d]"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.79 1.02 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-            <span>{t.settingsBtn}</span>
+            <Settings className="h-5 w-5 text-white drop-shadow-[0_1px_0_#8a4300]" strokeWidth={2.8} />
+            <span className="txt-stroke-sm stroke-orange text-base font-extrabold">
+              {t.settingsBtn}
+            </span>
           </button>
         </div>
       </div>

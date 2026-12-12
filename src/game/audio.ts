@@ -93,29 +93,68 @@ class MedievalAudioEngine {
   startMusic() {
     if (this.muted || this.musicVolume <= 0.01 || typeof window === 'undefined') return;
     if (this.musicTimer !== null) return;
-    const notes = [293.66, 349.23, 392.0, 440.0, 523.25, 440.0, 392.0, 329.63]; // Warm D-Dorian medieval lute pattern
+    // Warm D-Dorian medieval lute pattern with alternating fifths & octave shimmer
+    const melody = [293.66, 349.23, 392.0, 440.0, 523.25, 440.0, 392.0, 329.63, 293.66, 329.63, 392.0, 440.0];
+    const bassDrone = [146.83, 220.0, 146.83, 196.0]; // D3, A3, D3, G3
     const tickNote = () => {
       if (this.muted || this.musicVolume <= 0.01) return;
       const ctx = this.ensureContext();
       if (!ctx) return;
       const now = ctx.currentTime;
-      const freq = notes[this.musicStep % notes.length];
+      const step = this.musicStep;
+      const freq = melody[step % melody.length];
       this.musicStep += 1;
 
+      // Plucked lute voice with gentle lowpass filter
       const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
       const gain = ctx.createGain();
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(freq, now);
-      const vol = 0.032 * this.musicVolume;
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(freq * 4.2, now);
+      filter.frequency.exponentialRampToValueAtTime(freq * 1.4, now + 0.65);
+
+      const vol = 0.036 * this.musicVolume;
       gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(vol, now + 0.05);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.9);
-      osc.connect(gain);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.85);
+      osc.connect(filter);
+      filter.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.95);
+      osc.stop(now + 0.9);
+
+      // Subtle harmonic overtone for medieval harp/lute sparkle
+      const shimmer = ctx.createOscillator();
+      const shimmerGain = ctx.createGain();
+      shimmer.type = 'sine';
+      shimmer.frequency.setValueAtTime(freq * 2, now);
+      shimmerGain.gain.setValueAtTime(0.0001, now);
+      shimmerGain.gain.linearRampToValueAtTime(vol * 0.28, now + 0.02);
+      shimmerGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+      shimmer.connect(shimmerGain);
+      shimmerGain.connect(ctx.destination);
+      shimmer.start(now);
+      shimmer.stop(now + 0.5);
+
+      // Warm fifth bass drone every 3rd step
+      if (step % 3 === 0) {
+        const bassFreq = bassDrone[Math.floor(step / 3) % bassDrone.length];
+        const bassOsc = ctx.createOscillator();
+        const bassGain = ctx.createGain();
+        bassOsc.type = 'sine';
+        bassOsc.frequency.setValueAtTime(bassFreq, now);
+        bassGain.gain.setValueAtTime(0.0001, now);
+        bassGain.gain.linearRampToValueAtTime(0.024 * this.musicVolume, now + 0.12);
+        bassGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.1);
+        bassOsc.connect(bassGain);
+        bassGain.connect(ctx.destination);
+        bassOsc.start(now);
+        bassOsc.stop(now + 2.15);
+      }
     };
-    this.musicTimer = window.setInterval(tickNote, 950);
+    this.musicTimer = window.setInterval(tickNote, 780);
   }
 
   stopMusic() {
@@ -130,17 +169,29 @@ class MedievalAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(420 * pitchShift, now);
-    osc.frequency.exponentialRampToValueAtTime(220 * pitchShift, now + 0.055);
-    gain.gain.setValueAtTime(0.08 * this.sfxVolume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.065);
+    // Crisp wood-and-brass tap
+    const wood = ctx.createOscillator();
+    const woodGain = ctx.createGain();
+    wood.type = 'triangle';
+    wood.frequency.setValueAtTime(520 * pitchShift, now);
+    wood.frequency.exponentialRampToValueAtTime(210 * pitchShift, now + 0.045);
+    woodGain.gain.setValueAtTime(0.085 * this.sfxVolume, now);
+    woodGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    wood.connect(woodGain);
+    woodGain.connect(ctx.destination);
+    wood.start(now);
+    wood.stop(now + 0.06);
+
+    const brass = ctx.createOscillator();
+    const brassGain = ctx.createGain();
+    brass.type = 'sine';
+    brass.frequency.setValueAtTime(1240 * pitchShift, now);
+    brassGain.gain.setValueAtTime(0.03 * this.sfxVolume, now);
+    brassGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    brass.connect(brassGain);
+    brassGain.connect(ctx.destination);
+    brass.start(now);
+    brass.stop(now + 0.04);
   }
 
   playForgeStrike(heavyIron = false) {
@@ -148,22 +199,44 @@ class MedievalAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const jitter = 0.93 + Math.random() * 0.14;
+    const jitter = 0.94 + Math.random() * 0.12;
 
-    const partials = heavyIron ? [520, 1180, 2140] : [680, 1490];
+    // Crisp hammer-on-anvil noise transient
+    const bufferSize = Math.floor(ctx.sampleRate * 0.035);
+    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i += 1) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuffer;
+    const bandpass = ctx.createBiquadFilter();
+    bandpass.type = 'bandpass';
+    bandpass.frequency.setValueAtTime(heavyIron ? 1600 : 2300, now);
+    bandpass.Q.setValueAtTime(1.8, now);
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime((heavyIron ? 0.14 : 0.1) * this.sfxVolume, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+    noise.connect(bandpass);
+    bandpass.connect(noiseGain);
+    noiseGain.connect(ctx.destination);
+    noise.start(now);
+
+    // Metallic anvil ring partials
+    const partials = heavyIron ? [480, 1140, 2080, 3120] : [660, 1480, 2460];
     partials.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = idx === 0 ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(freq * jitter, now);
-      osc.frequency.exponentialRampToValueAtTime(freq * jitter * 0.955, now + (heavyIron ? 0.36 : 0.24));
+      osc.frequency.exponentialRampToValueAtTime(freq * jitter * 0.96, now + (heavyIron ? 0.42 : 0.26));
       const amp = (idx === 0 ? 0.095 : idx === 1 ? 0.055 : 0.025) * this.sfxVolume;
       gain.gain.setValueAtTime(amp, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + (heavyIron ? 0.38 : idx === 0 ? 0.22 : 0.3));
+      gain.gain.exponentialRampToValueAtTime(0.001, now + (heavyIron ? 0.44 : idx === 0 ? 0.24 : 0.32));
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(now);
-      osc.stop(now + 0.4);
+      osc.stop(now + 0.46);
     });
   }
 
@@ -193,19 +266,20 @@ class MedievalAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const freqs = [987.77, 1318.51];
+    // Layered metallic gold coin clinks + bright sparkle
+    const freqs = [987.77, 1318.51, 1975.53];
     freqs.forEach((freq, idx) => {
-      const t = now + idx * 0.06;
+      const t = now + idx * 0.048;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'sine';
+      osc.type = idx === 2 ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.11 * this.sfxVolume, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
+      gain.gain.setValueAtTime((idx === 2 ? 0.065 : 0.11) * this.sfxVolume, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.28);
+      osc.stop(t + 0.26);
     });
   }
 
@@ -216,17 +290,19 @@ class MedievalAudioEngine {
     const now = ctx.currentTime;
     const clampedStep = Math.max(0, Math.min(12, stepIndex));
     const freq = 740 * Math.pow(1.06, clampedStep);
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq, now);
-    osc.frequency.exponentialRampToValueAtTime(freq * 1.18, now + 0.09);
-    gain.gain.setValueAtTime(0.085 * this.sfxVolume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.14);
+    [1, 2].forEach((mult, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq * mult, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * mult * 1.18, now + 0.085);
+      gain.gain.setValueAtTime((idx === 0 ? 0.085 : 0.032) * this.sfxVolume, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.14);
+    });
   }
 
   playDoorBell() {
@@ -251,19 +327,19 @@ class MedievalAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const chord = [440, 554.37, 659.25, 880];
+    const chord = [440, 554.37, 659.25, 880, 1108.73];
     chord.forEach((freq, idx) => {
-      const t = now + idx * 0.055;
+      const t = now + idx * 0.05;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      osc.type = 'triangle';
+      osc.type = idx >= 3 ? 'sine' : 'triangle';
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.1 * this.sfxVolume, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      gain.gain.setValueAtTime((idx === 4 ? 0.06 : 0.095) * this.sfxVolume, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.38);
+      osc.stop(t + 0.42);
     });
   }
 

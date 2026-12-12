@@ -25,12 +25,6 @@ export interface GameStrings {
   salaryCycleLabel: string;
   carryingLabel: string;
   manageShopBtn: string;
-  hideHudBtn: string;
-  showHudBtn: string;
-  cameraFirstPerson: string;
-  cameraThirdPerson: string;
-  switchCameraAria: string;
-  fpLookHint: string;
   // Shop Open / Close Door system
   openShopTooltip: string;
   closeShopTooltip: string;
@@ -348,12 +342,6 @@ export const STRINGS: Record<LanguageCode, GameStrings> = {
     salaryCycleLabel: 'الرواتب/دورة',
     carryingLabel: 'تحمل الآن',
     manageShopBtn: 'إدارة المتجر',
-    hideHudBtn: 'إخفاء الواجهة',
-    showHudBtn: 'إظهار الواجهة',
-    cameraFirstPerson: 'منظور أول',
-    cameraThirdPerson: 'منظور ثالث',
-    switchCameraAria: 'تبديل منظور الكاميرا',
-    fpLookHint: 'اسحب الشاشة للدوران · زر التفاعل أو المسافة للعمل',
     openShopTooltip: 'فتح المتجر',
     closeShopTooltip: 'إغلاق المتجر',
     shopOpenedToast: 'تم فتح أبواب المتجر لاستقبال الزبائن',
@@ -792,12 +780,6 @@ export const STRINGS: Record<LanguageCode, GameStrings> = {
     salaryCycleLabel: 'Wages/cycle',
     carryingLabel: 'Carrying',
     manageShopBtn: 'Manage Shop',
-    hideHudBtn: 'Hide UI',
-    showHudBtn: 'Show UI',
-    cameraFirstPerson: '1st Person',
-    cameraThirdPerson: '3rd Person',
-    switchCameraAria: 'Toggle Camera View',
-    fpLookHint: 'Drag to look around · Space / E to interact',
     openShopTooltip: 'Open Shop',
     closeShopTooltip: 'Close Shop',
     shopOpenedToast: 'Shop doors opened — customers may enter!',

@@ -1,24 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Award,
+  Castle,
+  ChevronsUp,
+  Coins,
   Factory,
-  Layers,
+  Film,
+  Gift,
   Lock,
-  Shield,
+  Menu,
+  ShoppingBag,
   Users,
+  Zap,
 } from 'lucide-react';
+import { formatBoostTimer } from '../game/adProvider';
 import { BLACKSMITH_UNLOCK_COSTS, OFFICE_UNLOCK_COST } from '../game/economy';
 import { STRINGS } from '../game/i18n';
 import { GameSettings } from '../game/settings';
 import {
   formatLocalDateKey,
+  getHall1ExpansionReadiness,
   getXpProgressForLevel,
   isFactoryAtMaxBuffer,
   TYCOON_FIRST_FACTORY_COST,
 } from '../game/tycoon';
 import { HudSnapshot, RackCategoryId } from '../game/types';
+import { ArcadeCoin, ArcadeStar } from './ArcadeUI';
 import { VirtualJoystick } from './VirtualJoystick';
-import { CoinSvg, ShopDoorIcon } from './WeaponIcons';
+import { ShopDoorIcon } from './WeaponIcons';
 import type { ManagementTab } from './ShopManagementSheet';
 import type { TycoonModalType } from './TycoonModals';
 
@@ -28,13 +36,18 @@ interface GameHudProps {
   activeTycoonModal?: TycoonModalType;
   upgradedBannerTier: 2 | 3 | null;
   goldFlyTrigger?: { id: number; amount: number; x: number; y: number } | null;
-  onToggleCameraMode?: () => void;
+  bannerVisible?: boolean;
+  income2xRemainingSec?: number;
+  speedTurboRemainingSec?: number;
   onToggleShopOpen: () => void;
   onUpgradeShopTier?: () => void;
   onOpenManageShop: (tab?: ManagementTab) => void;
   onOpenOrders: (initialTab?: 'active' | 'board') => void;
   onOpenGoldenOffer: () => void;
   onOpenTycoonModal?: (modal: Exclude<TycoonModalType, null>) => void;
+  onOpenAdShop?: () => void;
+  onWatchIncome2x?: () => void;
+  onWatchSpeedTurbo?: () => void;
   onJoystickChange: (dx: number, dy: number) => void;
   onPrimaryInteract: () => void;
   onPause: () => void;
@@ -45,11 +58,17 @@ export const GameHud: React.FC<GameHudProps> = ({
   settings,
   activeTycoonModal = null,
   goldFlyTrigger = null,
+  bannerVisible = false,
+  income2xRemainingSec = 0,
+  speedTurboRemainingSec = 0,
   onToggleShopOpen,
   onOpenManageShop,
   onOpenOrders,
   onOpenGoldenOffer,
   onOpenTycoonModal,
+  onOpenAdShop,
+  onWatchIncome2x,
+  onWatchSpeedTurbo,
   onJoystickChange,
   onPrimaryInteract,
   onPause,
@@ -285,12 +304,31 @@ export const GameHud: React.FC<GameHudProps> = ({
   const hrState = getNavButtonState('hr', !hrUnlocked);
   const rewardState = getNavButtonState('starter_daily', false);
 
+  const doorTone = hud.shopOpen ? 'green' : 'red';
+
+  // Next-goal objective pill (Pizza-Ready style top-center mission bar)
+  const hall2Gate =
+    tycoon && !tycoon.builtPads.hall_2_expansion && tycoon.builtPads.factory_wooden_sword
+      ? getHall1ExpansionReadiness(tycoon)
+      : null;
+  const objectiveSteps = hall2Gate
+    ? [
+        hall2Gate.factoriesBuilt >= hall2Gate.factoriesTotal,
+        hall2Gate.racksBuilt >= hall2Gate.racksTotal,
+        hall2Gate.factoriesUpgraded >= hall2Gate.factoriesTotal,
+        hall2Gate.racksUpgraded >= hall2Gate.factoriesTotal,
+        hall2Gate.cashierBuilt && hall2Gate.hrRoomBuilt,
+        hall2Gate.playerLevel >= hall2Gate.requiredPlayerLevel,
+      ]
+    : [];
+  const objectiveDone = objectiveSteps.filter(Boolean).length;
+
   return (
     <div
       dir={t.dir}
-      className="fixed inset-0 z-20 pointer-events-none safe-hud-padding flex flex-col justify-between p-2 sm:p-3"
+      className="fixed inset-0 z-20 pointer-events-none safe-hud-padding font-game"
     >
-      {/* 2D Flying Golden Coins arcing into the top-left HUD Gold Counter */}
+      {/* 2D Flying Golden Coins arcing into the HUD Gold Counter */}
       {flyingHudCoins.length > 0 && (
         <div className="pointer-events-none fixed inset-0 z-40 overflow-hidden">
           {flyingHudCoins.map((c) => (
@@ -309,85 +347,103 @@ export const GameHud: React.FC<GameHudProps> = ({
                 } as React.CSSProperties
               }
             >
-              <CoinSvg className="w-6 h-6 drop-shadow-[0_2px_4px_rgba(0,0,0,0.5)]" />
+              <ArcadeCoin className="w-7 h-7" />
             </div>
           ))}
         </div>
       )}
 
-      {/* SECTION 3: TOP BAR (LTR so Top-Left HUD is always anchored in the Top-Left corner) */}
-      <div className="flex flex-col gap-1.5 w-full">
-        <div dir="ltr" className="flex items-start justify-between gap-1.5 sm:gap-2 w-full">
-          {/* Top-Left Compact Modern Cartoon Tycoon HUD (Level + Gold only, tight auto-height) */}
-          <div
-            data-testid="hud-top-bar"
-            className="pointer-events-auto inline-flex items-center gap-1.5 sm:gap-2.5 rounded-2xl bg-[#1E2538]/95 px-2 py-1 sm:px-3 sm:py-2 border-2 border-[#E0B354]/70 shadow-[0_8px_22px_rgba(10,13,22,0.5)] min-w-0 shrink"
-          >
-            {/* 1. Player Avatar + LEVEL X + Animated XP Progress Bar */}
-            <div
-              data-testid="hud-player-level-card"
-              className="flex items-center gap-1.5 sm:gap-2 pr-1.5 sm:pr-2 border-r border-[#333E5A] min-w-0"
-            >
-              <div className="relative flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-xl border-2 border-[#E0B354]/80 bg-gradient-to-b from-[#3A5A8C] to-[#263C63] text-[#F5EFE2] shadow-md shrink-0">
-                <Shield className="h-4 w-4 sm:h-5 sm:w-5 text-[#E8C87A] drop-shadow" />
-                <span className="absolute -bottom-1 -right-1 flex h-3.5 sm:h-4 min-w-[14px] sm:min-w-[16px] items-center justify-center rounded-md bg-[#E0B354] px-0.5 sm:px-1 text-[8px] sm:text-[9px] font-black text-[#1A1F2E] border border-[#1E2538]">
-                  {xpProgress.level}
-                </span>
-              </div>
-              <div className="flex flex-col min-w-[74px] sm:min-w-[116px]">
-                <div className="flex items-center justify-between gap-1 sm:gap-1.5">
-                  <span
-                    data-testid="hud-player-level"
-                    className="text-[11px] sm:text-sm font-black tracking-wide text-[#F5EFE2] leading-none whitespace-nowrap"
-                  >
-                    المستوى {xpProgress.level}
-                  </span>
-                  <span
-                    data-testid="hud-player-xp"
-                    className="text-[9px] sm:text-[11px] font-extrabold text-[#E0B354] font-mono-num leading-none whitespace-nowrap"
-                  >
-                    {xpProgress.isMaxLevel
-                      ? 'أقصى'
-                      : `${xpProgress.xpIntoLevel}/${xpProgress.xpRequiredForNextLevel}`}
-                  </span>
-                </div>
-                <div
-                  className={`mt-1 sm:mt-1.5 h-2 sm:h-2.5 w-full rounded-full bg-[#131826] overflow-hidden border transition-all duration-200 ${
-                    xpGainPulse
-                      ? 'border-[#2EB872] shadow-[0_0_8px_rgba(46,184,114,0.65)] scale-[1.02]'
-                      : 'border-[#333E5A]'
-                  }`}
-                >
-                  <div
-                    data-testid="hud-player-xp-bar"
-                    className="h-full bg-gradient-to-r from-[#2EB872] via-[#5AC784] to-[#E0B354] transition-all duration-300 ease-out"
-                    style={{ width: `${xpPercent}%` }}
-                  />
-                </div>
-              </div>
-            </div>
+      {/* Soft royal-blue top fade band (like casual tycoon HUDs) */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#1a3e8a]/65 via-[#1a3e8a]/22 to-transparent" />
 
-            {/* 2. Current Money Balance (Gold Coins) with scale-pop bounce */}
+      <div
+        dir="ltr"
+        className={`relative flex h-full w-full flex-col p-2 sm:p-3 ${
+          bannerVisible ? 'pb-[62px] sm:pb-[64px]' : ''
+        }`}
+      >
+        {/* ===================== TOP ROW: Level star + XP bar | Gold ===================== */}
+        <div data-testid="hud-top-bar" className="flex items-start justify-between gap-2">
+          <div
+            data-testid="hud-player-level-card"
+            className="pointer-events-auto flex items-center"
+          >
+            <ArcadeStar className="relative z-10 h-11 w-11 sm:h-12 sm:w-12">
+              <span data-testid="hud-player-level">{xpProgress.level}</span>
+            </ArcadeStar>
             <div
-              ref={goldPillRef}
-              key={goldPopKey > 0 ? `gold-pop-${goldPopKey}` : 'gold-static'}
-              className={`flex items-center gap-1 sm:gap-1.5 rounded-xl bg-[#141928] border border-[#E0B354]/45 px-1.5 py-0.5 sm:px-2.5 sm:py-1 shrink-0 ${
-                goldPopKey > 0 ? 'animate-hud-gold-pop' : ''
+              className={`relative -ml-3 h-[22px] w-[112px] sm:w-[148px] overflow-hidden rounded-full border-[2.5px] border-[#1d2747] bg-[#1d2747]/80 shadow-[0_2px_0_rgba(10,14,30,0.4)] transition-transform duration-200 ${
+                xpGainPulse ? 'scale-[1.06]' : ''
               }`}
             >
-              <CoinSvg className="w-3.5 h-3.5 sm:w-5 sm:h-5 shrink-0" />
               <div
-                data-testid="hud-gold"
-                className="text-xs sm:text-base font-black text-[#E8C87A] font-mono-num leading-tight whitespace-nowrap"
+                data-testid="hud-player-xp-bar"
+                className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-b from-[#a4f56f] to-[#3fbb33] transition-all duration-300 ease-out"
+                style={{ width: `${Math.max(8, xpPercent)}%` }}
               >
-                {Math.round(hud.gold).toLocaleString('en-US')}
+                <div className="absolute inset-x-1.5 top-[2px] h-[35%] rounded-full bg-white/50" />
               </div>
+              <span
+                data-testid="hud-player-xp"
+                dir="ltr"
+                className="absolute inset-0 flex items-center justify-center pl-2 txt-stroke-sm text-[11px] sm:text-[12px] font-extrabold leading-none tabular-nums"
+              >
+                {xpProgress.isMaxLevel
+                  ? 'أقصى'
+                  : `${xpProgress.xpIntoLevel}/${xpProgress.xpRequiredForNextLevel}`}
+              </span>
             </div>
           </div>
 
-          {/* Top-Right Controls */}
-          <div className="pointer-events-auto flex items-start gap-1.5 shrink-0">
-            <div className="relative flex flex-col items-center">
+          <div
+            ref={goldPillRef}
+            key={goldPopKey > 0 ? `gold-pop-${goldPopKey}` : 'gold-static'}
+            className={`pointer-events-auto flex items-center ${goldPopKey > 0 ? 'animate-hud-gold-pop' : ''}`}
+          >
+            <ArcadeCoin className="relative z-10 h-9 w-9 drop-shadow-[0_2px_0_rgba(10,14,30,0.4)]" />
+            <div className="-ml-4 flex h-[26px] min-w-[104px] items-center justify-end rounded-full border-[2.5px] border-[#1d2747] bg-[#1d2747]/80 pl-5 pr-3 shadow-[0_2px_0_rgba(10,14,30,0.4)]">
+              <span
+                data-testid="hud-gold"
+                dir="ltr"
+                className="txt-stroke-sm text-[14px] sm:text-[15px] font-extrabold leading-none tabular-nums"
+              >
+                {Math.round(hud.gold).toLocaleString('en-US')}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* ===================== MIDDLE: side icon columns + center goal pills ===================== */}
+        <div className="mt-2.5 flex flex-1 items-start justify-between gap-2">
+          {/* Left column: Menu + SHOP/VIP + Shop Door + Rewarded Boosters (Pizza-Ready style) */}
+          <div className="pointer-events-auto flex flex-col items-center gap-2">
+            <SideButton
+              testId="pause-btn"
+              ariaLabel={t.pauseGame}
+              tone="blue"
+              label="القائمة"
+              onClick={onPause}
+            >
+              <Menu className="h-6 w-6 text-white drop-shadow-[0_2px_0_rgba(26,69,150,0.9)]" strokeWidth={3.2} />
+            </SideButton>
+
+            {onOpenAdShop && (
+              <SideButton
+                testId="open-ad-shop-btn"
+                tone="gold"
+                label="العروض"
+                onClick={onOpenAdShop}
+                badge={
+                  <span className="anim-badge absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-[#e2392d] text-[11px] font-extrabold txt-stroke-sm stroke-red">
+                    !
+                  </span>
+                }
+              >
+                <ShoppingBag className="h-6 w-6 text-white drop-shadow-[0_2px_0_rgba(154,100,0,0.9)]" strokeWidth={2.8} />
+              </SideButton>
+            )}
+
+            <div className="relative flex flex-col items-center gap-0.5">
               <button
                 type="button"
                 tabIndex={-1}
@@ -410,89 +466,243 @@ export const GameHud: React.FC<GameHudProps> = ({
                   setDoorTooltipVisible(false);
                   onToggleShopOpen();
                 }}
-                className={`min-w-[38px] min-h-[38px] sm:min-w-[42px] sm:min-h-[42px] w-[38px] h-[38px] sm:w-[42px] sm:h-[42px] rounded-xl flex items-center justify-center cursor-pointer transition active:scale-95 ${
-                  hud.shopOpen
-                    ? 'btn-medieval-bronze border-[#7fd18b]/55'
-                    : 'bg-[#4f221c] border border-[#e58478]/65 hover:bg-[#612a22]'
-                }`}
+                className={`hud-sq abtn-${doorTone}`}
               >
-                <ShopDoorIcon open={hud.shopOpen} className="w-5 h-5" />
+                <ShopDoorIcon open={hud.shopOpen} className="h-7 w-7 drop-shadow-[0_2px_0_rgba(0,0,0,0.35)]" />
+                <span
+                  className={`absolute -bottom-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full border-2 border-white px-1.5 text-[9px] font-extrabold leading-[14px] txt-stroke-sm ${
+                    hud.shopOpen ? 'bg-[#3fbb33] stroke-green' : 'bg-[#e2392d] stroke-red'
+                  }`}
+                >
+                  {hud.shopOpen ? 'مفتوح' : 'مغلق'}
+                </span>
               </button>
+              <span className="mt-1 txt-stroke-sm text-[11px] font-extrabold leading-none">المتجر</span>
 
               {doorTooltipVisible && (
                 <div
                   role="tooltip"
                   data-testid="shop-door-tooltip"
-                  className="pointer-events-none absolute top-full mt-1.5 z-40 px-2.5 py-1 rounded-lg border border-[#d9a243]/60 text-xs font-extrabold text-[#fdf5e6] whitespace-nowrap shadow-xl animate-modal-pop"
-                  style={{ backgroundColor: 'rgba(20, 14, 10, 0.96)' }}
+                  className="pointer-events-none absolute left-full top-1 ml-2 z-40 whitespace-nowrap rounded-xl border-[2.5px] border-[#1d2747] bg-white px-2.5 py-1 text-xs font-extrabold text-[#26304d] shadow-[0_3px_0_#1d2747] anim-panel-in"
                 >
                   {doorAriaLabel}
                 </div>
               )}
             </div>
 
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="pause-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onPause();
-              }}
-              aria-label={t.pauseGame}
-              className="btn-medieval-bronze min-w-[38px] min-h-[38px] sm:min-w-[42px] sm:min-h-[42px] px-2 rounded-xl flex items-center justify-center cursor-pointer active:scale-95"
-            >
-              <svg viewBox="0 0 24 24" className="w-4 h-4 text-[#f3c45d]" fill="currentColor" aria-hidden="true">
-                <rect x="6" y="5" width="4" height="14" rx="1" />
-                <rect x="14" y="5" width="4" height="14" rx="1" />
-              </svg>
-            </button>
-          </div>
-        </div>
+            {/* Compact Floating Rewarded Ad Boosters (2x Income & Speed Turbo) */}
+            {onWatchIncome2x && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-ad-income2x-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onWatchIncome2x();
+                }}
+                className={`abtn ${income2xRemainingSec > 0 ? 'abtn-green' : 'abtn-orange'} h-8 min-w-[66px] !rounded-full !border-2 px-2 font-game`}
+                style={{ borderColor: '#ffffff' }}
+              >
+                {income2xRemainingSec > 0 ? (
+                  <>
+                    <Coins className="h-3.5 w-3.5 text-white shrink-0" />
+                    <span dir="ltr" className="txt-stroke-sm stroke-green text-[11px] font-extrabold tabular-nums">
+                      {formatBoostTimer(income2xRemainingSec)}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Film className="h-3.5 w-3.5 text-white shrink-0" />
+                    <span dir="ltr" className="txt-stroke-sm stroke-orange text-[11px] font-extrabold">
+                      2x
+                    </span>
+                  </>
+                )}
+              </button>
+            )}
 
-        {/* QUICK ACTION PILLS (Zero Text Toasts, Zero Floating Earnings Pill, Zero Carry Counter) */}
-        <div className="flex flex-col items-center gap-1.5 pointer-events-none">
-          {tycoon && !tycoon.starterBonusClaimed && onOpenTycoonModal && (
-            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2">
+            {onWatchSpeedTurbo && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="hud-ad-speed-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onWatchSpeedTurbo();
+                }}
+                className={`abtn ${speedTurboRemainingSec > 0 ? 'abtn-green' : 'abtn-purple'} h-8 min-w-[66px] !rounded-full !border-2 px-2 font-game`}
+                style={{ borderColor: '#ffffff' }}
+              >
+                {speedTurboRemainingSec > 0 ? (
+                  <>
+                    <Zap className="h-3.5 w-3.5 fill-white text-white shrink-0" />
+                    <span dir="ltr" className="txt-stroke-sm stroke-green text-[11px] font-extrabold tabular-nums">
+                      {formatBoostTimer(speedTurboRemainingSec)}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Film className="h-3.5 w-3.5 text-white shrink-0" />
+                    <span className="txt-stroke-sm stroke-purple text-[11px] font-extrabold">
+                      توربو
+                    </span>
+                  </>
+                )}
+              </button>
+            )}
+          </div>
+
+          {/* Center: next goal + quick reward pills */}
+          <div className="flex min-w-0 flex-col items-center gap-2 pt-0.5">
+            {hall2Gate && onOpenTycoonModal && (
+              <button
+                type="button"
+                tabIndex={-1}
+                dir="rtl"
+                data-testid="hud-objective-pill"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenTycoonModal('carry_build');
+                }}
+                className="pointer-events-auto anim-float flex max-w-[236px] items-center gap-2 rounded-full border-[3px] border-[#2f5fc4] bg-white/95 py-1 pl-3 pr-1 shadow-[0_3px_0_#1a4596,0_8px_16px_rgba(10,14,30,0.28)] active:translate-y-0.5 cursor-pointer"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[2.5px] border-[#1a4596] bg-gradient-to-b from-[#6cb6ff] to-[#2f73e6]">
+                  <Castle className="h-5 w-5 text-white drop-shadow-[0_1px_0_#1a4596]" strokeWidth={2.6} />
+                </span>
+                <span className="flex min-w-0 flex-col items-stretch">
+                  <span className="truncate text-right text-[12px] font-extrabold leading-tight text-[#26304d]">
+                    {hall2Gate.ready ? 'افتح القاعة الثانية!' : 'جهّز القاعة الثانية'}
+                  </span>
+                  <span className="mt-0.5 flex items-center gap-1.5">
+                    <span className="relative h-[10px] w-[96px] overflow-hidden rounded-full border-[1.5px] border-[#1d2747] bg-[#dfe6f3]">
+                      <span
+                        className="absolute inset-y-0 right-0 rounded-full bg-gradient-to-b from-[#a4f56f] to-[#3fbb33]"
+                        style={{ width: `${Math.round((objectiveDone / 6) * 100)}%` }}
+                      />
+                    </span>
+                    <span dir="ltr" className="text-[11px] font-extrabold leading-none text-[#26304d] tabular-nums">
+                      {objectiveDone}/6
+                    </span>
+                  </span>
+                </span>
+              </button>
+            )}
+
+            {tycoon && !tycoon.starterBonusClaimed && onOpenTycoonModal && (
               <button
                 type="button"
                 data-testid="hud-claim-starter-pill"
                 onClick={() => onOpenTycoonModal('starter_daily')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-xl bg-gradient-to-b from-[#3AC47D] to-[#2EB872] text-[#141A29] text-xs font-black border-2 border-[#96E2BA]/70 shadow-md cursor-pointer transition active:scale-95"
+                className="pointer-events-auto abtn abtn-green anim-float h-9 px-3"
               >
-                <span>مكافأة</span>
-                <span dir="ltr" className="font-mono-num">+50</span>
-                <CoinSvg className="w-3.5 h-3.5 shrink-0" />
+                <Gift className="h-4 w-4 text-white drop-shadow-[0_1px_0_#237a1f]" strokeWidth={3} />
+                <span className="txt-stroke-sm stroke-green text-[13px] font-extrabold">مكافأة</span>
+                <span dir="ltr" className="txt-stroke-sm stroke-green text-[13px] font-extrabold">+50</span>
+                <ArcadeCoin className="h-5 w-5" />
               </button>
-            </div>
-          )}
+            )}
 
-          {hud.goldenOffer && (
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="golden-offer-banner-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                onOpenGoldenOffer();
+            {hud.goldenOffer && (
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="golden-offer-banner-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenGoldenOffer();
+                }}
+                className="pointer-events-auto abtn abtn-gold animate-gold-pulse h-10 px-4"
+              >
+                <ArcadeCoin className="h-5 w-5" />
+                <span className="txt-stroke-sm stroke-gold text-[13px] font-extrabold">{t.goldenBannerWaiting}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Right column: compact floating arcade icon buttons (replaces wide bottom dock) */}
+          <nav
+            aria-label="Main Navigation"
+            data-testid="hud-bottom-dock-desktop"
+            className="pointer-events-auto flex flex-col items-center gap-2.5"
+          >
+            <SideButton
+              testId="open-factory-modal-btn"
+              navState={factoryState}
+              tone="orange"
+              label="المصانع"
+              onClick={() => {
+                if (onOpenTycoonModal) onOpenTycoonModal('factory');
+                else onOpenManageShop('craft');
               }}
-              className="pointer-events-auto btn-medieval-gold animate-gold-pulse min-h-[40px] px-4 py-1.5 rounded-xl font-extrabold text-xs sm:text-sm shadow-xl cursor-pointer flex items-center gap-2"
+              badge={
+                tycoon && (!factoryBuilt || factoryIsMaxPaused) ? (
+                  <span className="anim-badge absolute -right-2 -top-2 flex h-5 min-w-[20px] items-center justify-center rounded-full border-2 border-white bg-[#e2392d] px-1 text-[10px] font-extrabold txt-stroke-sm stroke-red">
+                    {!factoryBuilt ? TYCOON_FIRST_FACTORY_COST : '!'}
+                  </span>
+                ) : null
+              }
             >
-              <CoinSvg className="w-4 h-4 shrink-0 text-[#1A1F2E]" />
-              <span>{t.goldenBannerWaiting}</span>
-            </button>
-          )}
-        </div>
-      </div>
+              <Factory className="h-6 w-6 text-white drop-shadow-[0_2px_0_rgba(161,79,0,0.9)]" strokeWidth={2.8} />
+            </SideButton>
 
-      {/* SECTION 4: MAIN BOTTOM NAVIGATION BAR & THUMB ZONE */}
-      <div className="flex flex-col gap-2 w-full">
-        <div
-          dir="ltr"
-          className="flex items-end justify-between gap-2 w-full sm:grid sm:grid-cols-[auto_1fr_auto] sm:items-end sm:gap-4"
-        >
-          {/* Left: Virtual Joystick */}
-          <div className="shrink-0">
+            <SideButton
+              testId="open-carry-modal-btn"
+              navState={upgradeState}
+              tone="green"
+              label="التطوير"
+              onClick={() => {
+                if (onOpenTycoonModal) onOpenTycoonModal('carry_build');
+                else onOpenManageShop('upgrades');
+              }}
+            >
+              <ChevronsUp className="h-7 w-7 text-white drop-shadow-[0_2px_0_rgba(35,122,31,0.9)]" strokeWidth={3.2} />
+            </SideButton>
+
+            <SideButton
+              testId="open-hr-modal-btn"
+              navState={hrState}
+              tone="purple"
+              label="الموظفين"
+              onClick={() => {
+                if (onOpenTycoonModal) onOpenTycoonModal('hr');
+                else onOpenManageShop('staff');
+              }}
+              badge={
+                !hrUnlocked ? (
+                  <span className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-[#26304d]">
+                    <Lock className="h-2.5 w-2.5 text-[#ffd34d]" strokeWidth={3.5} />
+                  </span>
+                ) : null
+              }
+            >
+              <Users className="h-6 w-6 text-white drop-shadow-[0_2px_0_rgba(74,40,150,0.9)]" strokeWidth={2.8} />
+            </SideButton>
+
+            <SideButton
+              testId="open-rewards-modal-btn"
+              navState={rewardState}
+              tone="gold"
+              label="المكافآت"
+              onClick={() => {
+                if (onOpenTycoonModal) onOpenTycoonModal('starter_daily');
+                else onOpenOrders('active');
+              }}
+              badge={
+                hasRewardAvailable ? (
+                  <span className="anim-badge absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-[#e2392d] text-[11px] font-extrabold txt-stroke-sm stroke-red">
+                    !
+                  </span>
+                ) : null
+              }
+            >
+              <Gift className="h-6 w-6 text-white drop-shadow-[0_2px_0_rgba(154,100,0,0.9)]" strokeWidth={2.8} />
+            </SideButton>
+          </nav>
+        </div>
+
+        {/* ===================== BOTTOM: joystick | contextual action ===================== */}
+        <div className="flex items-end justify-between gap-2">
+          <div className="pointer-events-auto shrink-0">
             <VirtualJoystick
               onChange={onJoystickChange}
               size={settings.joystickSize}
@@ -500,166 +710,9 @@ export const GameHud: React.FC<GameHudProps> = ({
             />
           </div>
 
-          {/* Center Desktop Tycoon Navigation Bar (Factory, Upgrade, HR, Reward) */}
-          <div
-            dir="ltr"
-            className="hidden sm:flex pointer-events-auto flex-col items-center justify-end gap-1.5 min-w-0"
-          >
-            <nav
-              aria-label="Main Bottom Navigation"
-              data-testid="hud-bottom-dock-desktop"
-              className="rounded-2xl bg-[#1E2538]/95 p-1.5 flex items-center gap-2 border-2 border-[#E0B354]/70 shadow-[0_10px_24px_rgba(10,13,22,0.58)]"
-            >
-              {/* 1. المصانع */}
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="open-factory-modal-btn"
-                data-nav-state={factoryState}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  if (onOpenTycoonModal) onOpenTycoonModal('factory');
-                  else onOpenManageShop('craft');
-                }}
-                className={`relative min-h-[48px] px-4 py-1.5 rounded-xl border-b-4 flex items-center gap-2 text-xs font-black tracking-wide cursor-pointer whitespace-nowrap transition-all active:translate-y-0.5 active:scale-95 ${
-                  factoryState === 'active'
-                    ? 'bg-gradient-to-b from-[#E8C06A] to-[#D4A443] text-[#1A1F2E] border-[#8E6A22]'
-                    : factoryState === 'locked'
-                      ? 'bg-[#262E44] text-[#B8C0D4] border-[#131826] hover:bg-[#2F3954]'
-                      : 'bg-gradient-to-b from-[#2A334B] to-[#1E2538] text-[#F5EFE2] border-[#131826] hover:border-[#E0B354]/60 hover:from-[#333E5A] hover:to-[#242C42]'
-                }`}
-              >
-                <Factory
-                  className={`w-4 h-4 shrink-0 ${
-                    factoryState === 'active' ? 'text-slate-950' : 'text-amber-400'
-                  }`}
-                />
-                <span>المصانع</span>
-                {tycoon && (
-                  <span
-                    className={`inline-flex items-center gap-0.5 font-mono-num text-[10px] font-black px-1.5 py-0.5 rounded-md ${
-                      factoryIsMaxPaused
-                        ? 'bg-rose-600 text-white'
-                        : factoryState === 'active'
-                          ? 'bg-slate-950/25 text-slate-950'
-                          : factoryBuilt
-                            ? 'bg-amber-400/20 text-amber-300'
-                            : 'bg-slate-700 text-amber-200'
-                    }`}
-                  >
-                    {!factoryBuilt ? (
-                      <>
-                        <span>{TYCOON_FIRST_FACTORY_COST}</span>
-                        <CoinSvg className="w-3 h-3 shrink-0" />
-                      </>
-                    ) : factoryIsMaxPaused ? (
-                      'ممتلئ'
-                    ) : (
-                      `م${tycoon.factory.level}`
-                    )}
-                  </span>
-                )}
-              </button>
-
-              {/* 2. التطوير */}
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="open-carry-modal-btn"
-                data-nav-state={upgradeState}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  if (onOpenTycoonModal) onOpenTycoonModal('carry_build');
-                  else onOpenManageShop('upgrades');
-                }}
-                className={`relative min-h-[48px] px-4 py-1.5 rounded-xl border-b-4 flex items-center gap-2 text-xs font-black tracking-wide cursor-pointer whitespace-nowrap transition-all active:translate-y-0.5 active:scale-95 ${
-                  upgradeState === 'active'
-                    ? 'bg-gradient-to-b from-[#3AC47D] to-[#2EB872] text-[#141A29] border-[#1A6B41]'
-                    : 'bg-gradient-to-b from-[#2A334B] to-[#1E2538] text-[#F5EFE2] border-[#131826] hover:border-[#2EB872]/60 hover:from-[#333E5A] hover:to-[#242C42]'
-                }`}
-              >
-                <Layers
-                  className={`w-4 h-4 shrink-0 ${
-                    upgradeState === 'active' ? 'text-[#141A29]' : 'text-[#52CC8D]'
-                  }`}
-                />
-                <span>التطوير</span>
-              </button>
-
-              {/* 3. الموظفين */}
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="open-hr-modal-btn"
-                data-nav-state={hrState}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  if (onOpenTycoonModal) onOpenTycoonModal('hr');
-                  else onOpenManageShop('staff');
-                }}
-                className={`relative min-h-[48px] px-4 py-1.5 rounded-xl border-b-4 flex items-center gap-2 text-xs font-black tracking-wide cursor-pointer whitespace-nowrap transition-all active:translate-y-0.5 active:scale-95 ${
-                  hrState === 'active'
-                    ? 'bg-gradient-to-b from-[#9B89D9] to-[#7D6AC4] text-[#141A29] border-[#4B3D82]'
-                    : hrState === 'locked'
-                      ? 'bg-[#262E44] text-[#B8C0D4] border-[#131826] hover:bg-[#2F3954]'
-                      : 'bg-gradient-to-b from-[#2A334B] to-[#1E2538] text-[#F5EFE2] border-[#131826] hover:border-[#9B89D9]/60 hover:from-[#333E5A] hover:to-[#242C42]'
-                }`}
-              >
-                {hrUnlocked ? (
-                  <Users
-                    className={`w-4 h-4 shrink-0 ${
-                      hrState === 'active' ? 'text-[#141A29]' : 'text-[#A99BE0]'
-                    }`}
-                  />
-                ) : (
-                  <Lock className="w-4 h-4 shrink-0 text-[#E0B354]" />
-                )}
-                <span>الموظفين</span>
-                {!hrUnlocked && (
-                  <span className="text-[10px] font-black px-1.5 py-0.5 rounded-md bg-[#141928] text-[#E0B354]">
-                    مغلق
-                  </span>
-                )}
-              </button>
-
-              {/* 4. المكافآت */}
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="open-rewards-modal-btn"
-                data-nav-state={rewardState}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  if (onOpenTycoonModal) onOpenTycoonModal('starter_daily');
-                  else onOpenOrders('active');
-                }}
-                className={`relative min-h-[48px] px-4 py-1.5 rounded-xl border-b-4 flex items-center gap-2 text-xs font-black tracking-wide cursor-pointer whitespace-nowrap transition-all active:translate-y-0.5 active:scale-95 ${
-                  rewardState === 'active'
-                    ? 'bg-gradient-to-b from-[#E8C06A] to-[#D4A443] text-[#1A1F2E] border-[#8E6A22]'
-                    : hasRewardAvailable
-                      ? 'bg-gradient-to-b from-[#E0B354] to-[#C9963A] text-[#1A1F2E] border-[#8E6A22] shadow-md'
-                      : 'bg-gradient-to-b from-[#2A334B] to-[#1E2538] text-[#F5EFE2] border-[#131826] hover:border-[#E0B354]/60 hover:from-[#333E5A] hover:to-[#242C42]'
-                }`}
-              >
-                <Award
-                  className={`w-4 h-4 shrink-0 ${
-                    rewardState === 'active' || hasRewardAvailable
-                      ? 'text-[#1A1F2E]'
-                      : 'text-[#E0B354]'
-                  }`}
-                />
-                <span>المكافآت</span>
-                {hasRewardAvailable && (
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#D95B5B] border border-[#F5EFE2]" />
-                )}
-              </button>
-            </nav>
-          </div>
-
-          {/* Right: Contextual Primary Interact CTA */}
           <div
             dir={t.dir}
-            className="shrink-0 min-w-[104px] sm:min-w-[140px] flex flex-col items-end justify-end gap-1.5"
+            className="shrink-0 min-w-[96px] flex flex-col items-end justify-end"
           >
             {interactInfo && (
               <button
@@ -670,138 +723,52 @@ export const GameHud: React.FC<GameHudProps> = ({
                   e.currentTarget.blur();
                   onPrimaryInteract();
                 }}
-                className={`pointer-events-auto animate-modal-pop min-w-[104px] sm:min-w-[140px] min-h-[52px] sm:min-h-[60px] px-3 sm:px-4 py-2 rounded-2xl flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-95 ${
-                  interactInfo.highlight ? 'btn-medieval-gold' : 'btn-medieval-bronze'
-                }`}
+                className={`pointer-events-auto anim-panel-in abtn ${
+                  interactInfo.highlight ? 'abtn-green' : 'abtn-blue'
+                } min-h-[50px] min-w-[116px] max-w-[200px] px-4 py-1.5`}
               >
-                <span className="text-xs sm:text-sm font-extrabold leading-tight text-center">
+                <span
+                  className={`txt-stroke-sm ${interactInfo.highlight ? 'stroke-green' : 'stroke-blue'} text-center text-[13px] font-extrabold leading-tight`}
+                >
                   {interactInfo.label}
                 </span>
               </button>
             )}
           </div>
         </div>
-
-        {/* Mobile Bottom Navigation Bar (المصانع، التطوير، الموظفين، المكافآت) */}
-        <nav
-          dir="ltr"
-          aria-label="شريط التنقل السفلي"
-          data-testid="hud-bottom-dock-mobile"
-          className="sm:hidden pointer-events-auto rounded-2xl bg-[#1E2538]/95 w-full p-1.5 grid grid-cols-4 gap-1.5 border-2 border-[#E0B354]/70 shadow-[0_8px_22px_rgba(10,13,22,0.58)]"
-        >
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="open-factory-modal-btn-mobile"
-            data-nav-state={factoryState}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              if (onOpenTycoonModal) onOpenTycoonModal('factory');
-              else onOpenManageShop('craft');
-            }}
-            className={`min-h-[48px] px-1.5 py-1 rounded-xl border-b-4 flex flex-col items-center justify-center gap-0.5 cursor-pointer min-w-0 transition-all active:translate-y-0.5 active:scale-95 ${
-              factoryState === 'active'
-                ? 'bg-gradient-to-b from-[#E8C06A] to-[#D4A443] text-[#1A1F2E] border-[#8E6A22]'
-                : 'bg-[#2A334B] text-[#F5EFE2] border-[#131826]'
-            }`}
-          >
-            <Factory
-              className={`w-4 h-4 shrink-0 ${
-                factoryState === 'active' ? 'text-slate-950' : 'text-amber-400'
-              }`}
-            />
-            <span className="text-[11px] font-black leading-none">
-              المصانع
-            </span>
-          </button>
-
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="open-carry-modal-btn-mobile"
-            data-nav-state={upgradeState}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              if (onOpenTycoonModal) onOpenTycoonModal('carry_build');
-              else onOpenManageShop('upgrades');
-            }}
-            className={`min-h-[48px] px-1.5 py-1 rounded-xl border-b-4 flex flex-col items-center justify-center gap-0.5 cursor-pointer min-w-0 transition-all active:translate-y-0.5 active:scale-95 ${
-              upgradeState === 'active'
-                ? 'bg-gradient-to-b from-emerald-300 to-emerald-500 text-slate-950 border-emerald-700'
-                : 'bg-slate-800/95 text-white border-slate-950'
-            }`}
-          >
-            <Layers
-              className={`w-4 h-4 shrink-0 ${
-                upgradeState === 'active' ? 'text-slate-950' : 'text-emerald-400'
-              }`}
-            />
-            <span className="text-[11px] font-black leading-none">
-              التطوير
-            </span>
-          </button>
-
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="open-hr-modal-btn-mobile"
-            data-nav-state={hrState}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              if (onOpenTycoonModal) onOpenTycoonModal('hr');
-              else onOpenManageShop('staff');
-            }}
-            className={`min-h-[48px] px-1.5 py-1 rounded-xl border-b-4 flex flex-col items-center justify-center gap-0.5 cursor-pointer min-w-0 transition-all active:translate-y-0.5 active:scale-95 ${
-              hrState === 'active'
-                ? 'bg-gradient-to-b from-purple-300 to-purple-500 text-slate-950 border-purple-700'
-                : hrState === 'locked'
-                  ? 'bg-slate-800/80 text-slate-300 border-slate-950'
-                  : 'bg-slate-800/95 text-white border-slate-950'
-            }`}
-          >
-            {hrUnlocked ? (
-              <Users
-                className={`w-4 h-4 shrink-0 ${
-                  hrState === 'active' ? 'text-slate-950' : 'text-purple-400'
-                }`}
-              />
-            ) : (
-              <Lock className="w-4 h-4 shrink-0 text-amber-400" />
-            )}
-            <span className="text-[11px] font-black leading-none">
-              الموظفين
-            </span>
-          </button>
-
-          <button
-            type="button"
-            tabIndex={-1}
-            data-testid="open-rewards-modal-btn-mobile"
-            data-nav-state={rewardState}
-            onClick={(e) => {
-              e.currentTarget.blur();
-              if (onOpenTycoonModal) onOpenTycoonModal('starter_daily');
-              else onOpenOrders('active');
-            }}
-            className={`min-h-[48px] px-1.5 py-1 rounded-xl border-b-4 flex flex-col items-center justify-center gap-0.5 cursor-pointer min-w-0 transition-all active:translate-y-0.5 active:scale-95 ${
-              rewardState === 'active' || hasRewardAvailable
-                ? 'bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 border-amber-700'
-                : 'bg-slate-800/95 text-white border-slate-950'
-            }`}
-          >
-            <Award
-              className={`w-4 h-4 shrink-0 ${
-                rewardState === 'active' || hasRewardAvailable
-                  ? 'text-slate-950'
-                  : 'text-amber-400'
-              }`}
-            />
-            <span className="text-[11px] font-black leading-none">
-              المكافآت
-            </span>
-          </button>
-        </nav>
       </div>
     </div>
   );
 };
+
+/** Chunky square side-HUD icon button with an outlined label underneath. */
+const SideButton: React.FC<{
+  testId: string;
+  tone: 'green' | 'orange' | 'blue' | 'purple' | 'red' | 'gold';
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+  navState?: 'active' | 'locked' | 'normal';
+  badge?: React.ReactNode;
+  ariaLabel?: string;
+}> = ({ testId, tone, label, onClick, children, navState, badge, ariaLabel }) => (
+  <div className="flex flex-col items-center gap-1">
+    <button
+      type="button"
+      tabIndex={-1}
+      data-testid={testId}
+      data-nav-state={navState}
+      data-active={navState === 'active' ? 'true' : 'false'}
+      aria-label={ariaLabel ?? label}
+      onClick={(e) => {
+        e.currentTarget.blur();
+        onClick();
+      }}
+      className={`hud-sq abtn-${navState === 'locked' ? 'gray' : tone}`}
+    >
+      {children}
+      {badge}
+    </button>
+    <span className="txt-stroke-sm text-[11px] font-extrabold leading-none">{label}</span>
+  </div>
+);

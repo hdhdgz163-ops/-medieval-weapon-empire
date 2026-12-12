@@ -10,22 +10,22 @@ interface VirtualJoystickProps {
 
 const SIZE_CONFIG: Record<JoystickSize, { boxClass: string; ringClass: string; knobClass: string; maxRadius: number }> = {
   small: {
-    boxClass: 'w-[86px] h-[86px]',
+    boxClass: 'w-[84px] h-[84px]',
     ringClass: 'w-[54px] h-[54px]',
     knobClass: 'w-9 h-9',
-    maxRadius: 27,
+    maxRadius: 26,
   },
   medium: {
-    boxClass: 'w-[106px] h-[106px]',
-    ringClass: 'w-[68px] h-[68px]',
+    boxClass: 'w-[100px] h-[100px]',
+    ringClass: 'w-[64px] h-[64px]',
     knobClass: 'w-11 h-11',
-    maxRadius: 34,
+    maxRadius: 32,
   },
   large: {
-    boxClass: 'w-[126px] h-[126px]',
-    ringClass: 'w-[82px] h-[82px]',
+    boxClass: 'w-[118px] h-[118px]',
+    ringClass: 'w-[76px] h-[76px]',
     knobClass: 'w-12 h-12',
-    maxRadius: 42,
+    maxRadius: 40,
   },
 };
 
@@ -99,36 +99,30 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
       className={`pointer-events-auto relative ${cfg.boxClass} rounded-full flex items-center justify-center touch-none select-none cursor-grab active:cursor-grabbing transition-transform duration-100`}
       style={{
         opacity,
-        background: 'radial-gradient(circle at 50% 42%, rgba(44, 31, 22, 0.92), rgba(18, 12, 8, 0.96))',
-        border: active ? '2px solid rgba(243, 196, 93, 0.85)' : '2px solid rgba(217, 162, 67, 0.48)',
+        background: 'radial-gradient(circle at 50% 42%, rgba(255, 255, 255, 0.34), rgba(29, 39, 71, 0.26))',
+        border: active ? '3px solid #ffffff' : '3px solid rgba(255, 255, 255, 0.82)',
         boxShadow: active
-          ? 'inset 0 2px 6px rgba(0,0,0,0.65), 0 0 18px rgba(243, 196, 93, 0.32)'
-          : 'inset 0 2px 6px rgba(0,0,0,0.65), 0 8px 22px rgba(0,0,0,0.55)',
+          ? 'inset 0 2px 6px rgba(29, 39, 71, 0.28), 0 0 0 3px rgba(47, 115, 230, 0.4), 0 6px 14px rgba(10, 14, 30, 0.32)'
+          : 'inset 0 2px 6px rgba(29, 39, 71, 0.25), 0 4px 12px rgba(10, 14, 30, 0.28)',
       }}
     >
-      {/* Inner compass guide ring */}
+      {/* Inner clean guide ring */}
       <div
-        className={`${cfg.ringClass} rounded-full border border-dashed border-[#d9a243]/30 pointer-events-none`}
+        className={`${cfg.ringClass} rounded-full border-2 border-dashed border-white/55 pointer-events-none`}
       />
 
-      {/* Directional brass pips */}
-      <span className="absolute top-1.5 text-[8px] text-[#d9a243]/70 pointer-events-none">▲</span>
-      <span className="absolute bottom-1.5 text-[8px] text-[#d9a243]/70 pointer-events-none">▼</span>
-      <span className="absolute left-2 text-[8px] text-[#d9a243]/70 pointer-events-none">◀</span>
-      <span className="absolute right-2 text-[8px] text-[#d9a243]/70 pointer-events-none">▶</span>
-
-      {/* Raised Golden Medallion Thumb Knob */}
+      {/* Glossy Arcade Thumb Knob */}
       <div
         className={`absolute ${cfg.knobClass} rounded-full pointer-events-none flex items-center justify-center`}
         style={{
-          background: 'linear-gradient(180deg, #f3c45d 0%, #c68526 100%)',
-          border: '2px solid #ffe7a8',
-          boxShadow: 'inset 0 2px 2px rgba(255,255,255,0.45), 0 4px 10px rgba(0,0,0,0.65)',
-          transform: `translate(${knobOffset.x}px, ${knobOffset.y}px) scale(${active ? 1.06 : 1})`,
+          background: 'linear-gradient(180deg, #6cb6ff 0%, #2f73e6 100%)',
+          border: '3px solid #ffffff',
+          boxShadow: 'inset 0 2px 2px rgba(255,255,255,0.55), 0 3px 0 #1a4596, 0 6px 12px rgba(10,14,30,0.35)',
+          transform: `translate(${knobOffset.x}px, ${knobOffset.y}px) scale(${active ? 1.07 : 1})`,
           transition: active ? 'none' : 'transform 120ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
       >
-        <div className="w-3.5 h-3.5 rounded-full border border-[#7a4b10]/50 bg-[#fff2c2]/35" />
+        <div className="w-3.5 h-2 rounded-full bg-white/55 -translate-y-1.5" />
       </div>
     </div>
   );

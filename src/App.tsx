@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  ActiveAdRequest,
+  AdBannerBar,
+  AdBreakWarningToast,
+  AdOverlayModal,
+} from './components/AdOverlayModal';
+import { AdShopModal } from './components/AdShopModal';
 import { GameHud } from './components/GameHud';
 import { GoldenCustomerModal } from './components/GoldenCustomerModal';
 import { PauseModal } from './components/PauseModal';
@@ -7,6 +14,22 @@ import { ManagementTab, ShopManagementSheet } from './components/ShopManagementS
 import { SpecialOrdersModal } from './components/SpecialOrdersModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TycoonModals, TycoonModalType } from './components/TycoonModals';
+import {
+  AD_PACING,
+  AdMonetizationState,
+  canTriggerInterstitial,
+  computeFreeCashAdReward,
+  getRemainingSeconds,
+  InterstitialPlacementId,
+  isRealRewardedAdAvailable,
+  loadAdMonetizationState,
+  RewardedPlacementId,
+  saveAdMonetizationState,
+  showRealInterstitialAd,
+  showRealRewardedAd,
+  syncNativeBannerVisibility,
+  triggerNativeRemoveAdsPurchase,
+} from './game/adProvider';
 import { soundEngine } from './game/audio';
 import {
   clearGameState,
@@ -36,6 +59,7 @@ import {
   EmployeeId,
   ensureTycoonModeState,
   ensureTycoonRackLevelsMap,
+  getBuiltFactoryWeaponIds,
   getPlayerCarryCapacity,
   TycoonPadId,
 } from './game/tycoon';
@@ -176,13 +200,250 @@ export default function App() {
     y: number;
   } | null>(null);
 
+  // Hybrid-casual Ad Monetization state (Banner + Smart Interstitials + Rewarded Boosts + VIP)
+  const [adState, setAdState] = useState<AdMonetizationState>(() => loadAdMonetizationState());
+  const [adShopOpen, setAdShopOpen] = useState(false);
+  const [activeAd, setActiveAd] = useState<ActiveAdRequest | null>(null);
+  const [adBreakWarningSec, setAdBreakWarningSec] = useState(0);
+  const [adNowMs, setAdNowMs] = useState(() => Date.now());
+  const sessionStartRef = useRef<number>(Date.now());
+  const adBreakTimerRef = useRef<number | null>(null);
+
   const anyModalOpenRef = useRef(false);
   anyModalOpenRef.current =
     Boolean(tycoonModal) ||
+    adShopOpen ||
+    Boolean(activeAd) ||
     goldenModalOpen ||
     ordersModal.open ||
     managementSheet.open ||
     settingsOpen;
+
+  const income2xRemainingSec = getRemainingSeconds(adState.income2xEndsAt, adNowMs);
+  const speedTurboRemainingSec = getRemainingSeconds(adState.speedTurboEndsAt, adNowMs);
+  const freeCashCooldownSec = getRemainingSeconds(
+    adState.lastFreeCashAt + AD_PACING.freeCashCooldownSec * 1000,
+    adNowMs,
+  );
+  const builtFactoriesCount = hud.tycoon ? getBuiltFactoryWeaponIds(hud.tycoon).length : 1;
+  const freeCashReward = computeFreeCashAdReward(
+    hud.tycoon?.playerLevel ?? 1,
+    Math.max(1, builtFactoriesCount),
+  );
+
+  // Tick boost countdowns every second & keep ShopSceneController multipliers synced
+  useEffect(() => {
+    if (screenState !== 'playing') return;
+    const id = window.setInterval(() => setAdNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [screenState]);
+
+  useEffect(() => {
+    saveAdMonetizationState(adState);
+  }, [adState]);
+
+  useEffect(() => {
+    controllerRef.current?.setAdBoostMultipliers(
+      income2xRemainingSec > 0 ? AD_PACING.incomeBoostMultiplier : 1,
+      speedTurboRemainingSec > 0 ? AD_PACING.speedBoostMultiplier : 1,
+    );
+  }, [income2xRemainingSec, speedTurboRemainingSec]);
+
+  useEffect(() => {
+    return () => {
+      if (adBreakTimerRef.current !== null) {
+        window.clearInterval(adBreakTimerRef.current);
+      }
+    };
+  }, []);
+
+  const launchRewardedAd = useCallback(
+    async (
+      placement: RewardedPlacementId,
+      rewardTitle: string,
+      rewardSubtext: string,
+      onGranted: () => void,
+    ) => {
+      if (activeAd) return;
+      if (isRealRewardedAdAvailable()) {
+        const outcome = await showRealRewardedAd(placement);
+        if (outcome === 'success') {
+          setAdState((prev) => ({ ...prev, rewardedViewsCount: prev.rewardedViewsCount + 1 }));
+          onGranted();
+        }
+        return;
+      }
+
+      setActiveAd({
+        kind: 'rewarded',
+        placement,
+        rewardTitle,
+        rewardSubtext,
+        onComplete: () => {
+          setActiveAd(null);
+          setAdState((prev) => ({ ...prev, rewardedViewsCount: prev.rewardedViewsCount + 1 }));
+          onGranted();
+        },
+        onCancel: () => {
+          setActiveAd(null);
+        },
+      });
+    },
+    [activeAd],
+  );
+
+  const triggerInterstitialNow = useCallback(
+    async (placement: InterstitialPlacementId = 'modal_close_break') => {
+      if (activeAd) return;
+      const now = Date.now();
+      const nativeRes = await showRealInterstitialAd(placement);
+      if (nativeRes !== 'unavailable') {
+        if (nativeRes === 'shown') {
+          setAdState((prev) => ({
+            ...prev,
+            lastInterstitialAt: now,
+            interstitialViewsCount: prev.interstitialViewsCount + 1,
+          }));
+        }
+        return;
+      }
+
+      setActiveAd({
+        kind: 'interstitial',
+        placement,
+        onComplete: () => {
+          setActiveAd(null);
+          setAdState((prev) => ({
+            ...prev,
+            lastInterstitialAt: Date.now(),
+            interstitialViewsCount: prev.interstitialViewsCount + 1,
+          }));
+        },
+      });
+    },
+    [activeAd],
+  );
+
+  /** Triggers a Pizza-Ready style friendly 3s Ad Break countdown on natural modal closes when eligible. */
+  const maybeTriggerInterstitialBreak = useCallback(() => {
+    if (activeAd || adBreakWarningSec > 0) return;
+    if (!canTriggerInterstitial(adState, sessionStartRef.current, Date.now())) return;
+    let remaining = AD_PACING.interstitialWarningSec;
+    setAdBreakWarningSec(remaining);
+    if (adBreakTimerRef.current !== null) {
+      window.clearInterval(adBreakTimerRef.current);
+    }
+    adBreakTimerRef.current = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        if (adBreakTimerRef.current !== null) {
+          window.clearInterval(adBreakTimerRef.current);
+          adBreakTimerRef.current = null;
+        }
+        setAdBreakWarningSec(0);
+        void triggerInterstitialNow('modal_close_break');
+      } else {
+        setAdBreakWarningSec(remaining);
+      }
+    }, 1000);
+  }, [activeAd, adBreakWarningSec, adState, triggerInterstitialNow]);
+
+  const handleWatchIncome2x = useCallback(() => {
+    void launchRewardedAd(
+      'income_2x',
+      'أرباح مضاعفة ×2',
+      'ضاعف جميع أرباح المبيعات في المتجر لمدة 3 دقائق!',
+      () => {
+        const now = Date.now();
+        setAdNowMs(now);
+        setAdState((prev) => {
+          const base = Math.max(now, prev.income2xEndsAt);
+          return {
+            ...prev,
+            income2xEndsAt: base + AD_PACING.incomeBoostDurationSec * 1000,
+          };
+        });
+        soundEngine.playUpgradeFanfare();
+      },
+    );
+  }, [launchRewardedAd]);
+
+  const handleWatchSpeedTurbo = useCallback(() => {
+    void launchRewardedAd(
+      'speed_turbo',
+      'توربو السرعة +40%',
+      'سرعة حركة فائقة لمدة دقيقتين لجمع الأسلحة والذهب بسرعة!',
+      () => {
+        const now = Date.now();
+        setAdNowMs(now);
+        setAdState((prev) => {
+          const base = Math.max(now, prev.speedTurboEndsAt);
+          return {
+            ...prev,
+            speedTurboEndsAt: base + AD_PACING.speedBoostDurationSec * 1000,
+          };
+        });
+        soundEngine.playUpgradeFanfare();
+      },
+    );
+  }, [launchRewardedAd]);
+
+  const handleWatchFreeCash = useCallback(() => {
+    if (freeCashCooldownSec > 0) return;
+    const reward = freeCashReward;
+    void launchRewardedAd(
+      'free_cash_drop',
+      `كيس ذهب مجاني (+${reward.toLocaleString('en-US')})`,
+      'أكمل المشاهدة لاستلام الذهب الفوري مباشرة في خزينتك!',
+      () => {
+        const now = Date.now();
+        setAdNowMs(now);
+        setAdState((prev) => ({ ...prev, lastFreeCashAt: now }));
+        controllerRef.current?.grantAdBonusGold(reward);
+        setGoldFlyTrigger({
+          id: now + Math.random(),
+          amount: reward,
+          x: window.innerWidth * 0.5,
+          y: window.innerHeight * 0.5,
+        });
+      },
+    );
+  }, [freeCashCooldownSec, freeCashReward, launchRewardedAd]);
+
+  const handleWatchOffline2x = useCallback(() => {
+    const pending = hud.tycoon?.pendingOfflineGold ?? 0;
+    if (pending <= 0) return;
+    void launchRewardedAd(
+      'offline_2x',
+      `مضاعفة أرباح الغياب (+${(pending * 2).toLocaleString('en-US')})`,
+      'اضرب أرباح غيابك ×2 فور انتهاء الإعلان!',
+      () => {
+        const claimed = controllerRef.current?.triggerClaimOfflineReward(2) ?? 0;
+        setTycoonModal(null);
+        if (claimed > 0) {
+          setGoldFlyTrigger({
+            id: Date.now() + Math.random(),
+            amount: claimed,
+            x: window.innerWidth * 0.5,
+            y: window.innerHeight * 0.48,
+          });
+        }
+      },
+    );
+  }, [hud.tycoon?.pendingOfflineGold, launchRewardedAd]);
+
+  const handleToggleRemoveAdsVip = useCallback(async () => {
+    const nativePurchase = await triggerNativeRemoveAdsPurchase();
+    if (nativePurchase !== 'unavailable') {
+      if (nativePurchase) {
+        setAdState((prev) => ({ ...prev, adsRemoved: true }));
+        soundEngine.playGoldenRewardChime();
+      }
+      return;
+    }
+    setAdState((prev) => ({ ...prev, adsRemoved: !prev.adsRemoved }));
+    soundEngine.playUpgradeFanfare();
+  }, []);
 
   const hasSavedProgress =
     Boolean(hud.tycoon?.builtPads.factory_wooden_sword) ||
@@ -224,7 +485,6 @@ export default function App() {
     controllerRef.current?.setGraphicsQuality(settings.graphicsQuality);
     controllerRef.current?.setTargetFps(settings.targetFps);
     controllerRef.current?.setMoveSensitivity(settings.moveSensitivity);
-    controllerRef.current?.setCameraMode(settings.cameraMode);
     saveSettings(settings);
   }, [settings]);
 
@@ -288,7 +548,6 @@ export default function App() {
     controller.setGraphicsQuality(settings.graphicsQuality);
     controller.setTargetFps(settings.targetFps);
     controller.setMoveSensitivity(settings.moveSensitivity);
-    controller.setCameraMode(settings.cameraMode);
     controllerRef.current = controller;
 
     return () => {
@@ -493,6 +752,13 @@ export default function App() {
     controllerRef.current?.triggerBuildPad(padId);
   }, []);
 
+  const showBottomBanner =
+    screenState === 'playing' && !isHrRoomStageOpen && !adState.adsRemoved && !activeAd;
+
+  useEffect(() => {
+    syncNativeBannerVisibility(showBottomBanner);
+  }, [showBottomBanner]);
+
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#cce2eb]">
       <div
@@ -521,16 +787,14 @@ export default function App() {
           activeTycoonModal={tycoonModal}
           upgradedBannerTier={upgradedBannerTier}
           goldFlyTrigger={goldFlyTrigger}
-          onToggleCameraMode={() =>
-            setSettings((prev) => ({
-              ...prev,
-              cameraMode: prev.cameraMode === 'first' ? 'third' : 'first',
-            }))
-          }
+          bannerVisible={showBottomBanner}
+          income2xRemainingSec={income2xRemainingSec}
+          speedTurboRemainingSec={speedTurboRemainingSec}
           onToggleShopOpen={handleToggleShopOpen}
           onUpgradeShopTier={handleUpgradeShopTier}
           onOpenManageShop={(tab?: ManagementTab) => {
             setGoldenModalOpen(false);
+            setAdShopOpen(false);
             setTycoonModal(null);
             setOrdersModal((prev) => ({ ...prev, open: false }));
             setManagementSheet((prev) => ({
@@ -541,26 +805,39 @@ export default function App() {
           }}
           onOpenOrders={(tab) => {
             setGoldenModalOpen(false);
+            setAdShopOpen(false);
             setTycoonModal(null);
             setManagementSheet((prev) => ({ ...prev, open: false }));
             setOrdersModal({ open: true, tab: tab ?? 'active' });
           }}
           onOpenGoldenOffer={() => {
             setTycoonModal(null);
+            setAdShopOpen(false);
             setOrdersModal((prev) => ({ ...prev, open: false }));
             setManagementSheet((prev) => ({ ...prev, open: false }));
             setGoldenModalOpen(true);
           }}
           onOpenTycoonModal={(modal) => {
             setGoldenModalOpen(false);
+            setAdShopOpen(false);
             setOrdersModal((prev) => ({ ...prev, open: false }));
             setManagementSheet((prev) => ({ ...prev, open: false }));
             setTycoonModal(modal);
           }}
+          onOpenAdShop={() => {
+            setTycoonModal(null);
+            setGoldenModalOpen(false);
+            setOrdersModal((prev) => ({ ...prev, open: false }));
+            setManagementSheet((prev) => ({ ...prev, open: false }));
+            setAdShopOpen(true);
+          }}
+          onWatchIncome2x={handleWatchIncome2x}
+          onWatchSpeedTurbo={handleWatchSpeedTurbo}
           onJoystickChange={handleJoystickChange}
           onPrimaryInteract={handlePrimaryInteract}
           onPause={() => {
             setTycoonModal(null);
+            setAdShopOpen(false);
             setGoldenModalOpen(false);
             setOrdersModal((prev) => ({ ...prev, open: false }));
             setManagementSheet((prev) => ({ ...prev, open: false }));
@@ -574,7 +851,15 @@ export default function App() {
           hud={hud}
           language={settings.language}
           activeModal={tycoonModal}
-          onClose={() => setTycoonModal(null)}
+          freeCashReward={freeCashReward}
+          freeCashCooldownSec={freeCashCooldownSec}
+          onClose={() => {
+            const closing = tycoonModal;
+            setTycoonModal(null);
+            if (closing === 'factory' || closing === 'carry_build' || closing === 'hr') {
+              maybeTriggerInterstitialBreak();
+            }
+          }}
           onClaimStarterBonus={() => {
             controllerRef.current?.triggerClaimStarterBonus();
           }}
@@ -582,9 +867,11 @@ export default function App() {
             controllerRef.current?.triggerClaimDailyReward();
           }}
           onClaimOfflineReward={() => {
-            controllerRef.current?.triggerClaimOfflineReward();
+            controllerRef.current?.triggerClaimOfflineReward(1);
             setTycoonModal(null);
           }}
+          onWatchOffline2x={handleWatchOffline2x}
+          onWatchFreeCash={handleWatchFreeCash}
           onBuildPad={handleBuildPad}
           onUpgradeFactory={(weaponId) => {
             controllerRef.current?.triggerUpgradeFactory(weaponId);
@@ -625,6 +912,35 @@ export default function App() {
         />
       )}
 
+      {screenState === 'playing' && adShopOpen && (
+        <AdShopModal
+          gold={hud.gold}
+          adState={adState}
+          freeCashReward={freeCashReward}
+          nowMs={adNowMs}
+          onWatchIncome2x={() => {
+            setAdShopOpen(false);
+            handleWatchIncome2x();
+          }}
+          onWatchSpeedTurbo={() => {
+            setAdShopOpen(false);
+            handleWatchSpeedTurbo();
+          }}
+          onWatchFreeCash={() => {
+            setAdShopOpen(false);
+            handleWatchFreeCash();
+          }}
+          onToggleRemoveAdsVip={() => {
+            void handleToggleRemoveAdsVip();
+          }}
+          onTestInterstitial={() => {
+            setAdShopOpen(false);
+            void triggerInterstitialNow('manual_preview');
+          }}
+          onClose={() => setAdShopOpen(false)}
+        />
+      )}
+
       {screenState === 'playing' && goldenModalOpen && hud.goldenOffer && (
         <GoldenCustomerModal
           offer={hud.goldenOffer}
@@ -656,6 +972,15 @@ export default function App() {
                 y: window.innerHeight * 0.45,
               });
             }
+          }}
+          onWatchRewardedAd={(onSuccess) => {
+            setGoldenModalOpen(false);
+            void launchRewardedAd(
+              'golden_customer',
+              'مكافأة العميل الذهبي',
+              'أكمل المشاهدة لبيع السلاح بالسعر المضاعف للعميل الذهبي!',
+              onSuccess,
+            );
           }}
           onAdFailed={() => {}}
           onClose={() => setGoldenModalOpen(false)}
@@ -738,9 +1063,46 @@ export default function App() {
         <SettingsModal
           settings={settings}
           fpsStatus={controllerRef.current?.getDisplayFpsStatus()}
+          adsRemoved={adState.adsRemoved}
+          sandboxBoostActive={Boolean(hud.tycoon?.sandboxBoostBackup)}
+          sandboxBackup={hud.tycoon?.sandboxBoostBackup ?? null}
+          onToggleSandboxBoost={(enabled) => {
+            controllerRef.current?.setSandboxTestBoost(enabled);
+          }}
+          onOpenVipShop={
+            screenState === 'playing'
+              ? () => {
+                  setTycoonModal(null);
+                  setAdShopOpen(true);
+                }
+              : undefined
+          }
           onUpdateSettings={handleUpdateSettings}
           onRestoreDefaults={handleRestoreDefaults}
           onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      {/* Fixed Bottom AdMob Banner Slot (Pizza-Ready Style) */}
+      <AdBannerBar
+        visible={showBottomBanner}
+        onOpenVipShop={() => {
+          setTycoonModal(null);
+          setAdShopOpen(true);
+        }}
+      />
+
+      {/* Friendly 3-Second Ad Break Countdown Pill before Forced Interstitial */}
+      <AdBreakWarningToast secondsLeft={adBreakWarningSec} />
+
+      {/* Fullscreen Rewarded / Forced Interstitial Ad Player */}
+      {activeAd && (
+        <AdOverlayModal
+          request={activeAd}
+          onOpenVipShop={() => {
+            setTycoonModal(null);
+            setAdShopOpen(true);
+          }}
         />
       )}
     </main>

@@ -1,4 +1,4 @@
-import { CameraViewMode, LanguageCode } from './types';
+import { LanguageCode } from './types';
 import { DEFAULT_TARGET_FPS, sanitizeTargetFps, TargetFps } from './framePacer';
 
 export type { TargetFps };
@@ -16,7 +16,6 @@ export interface GameSettings {
   moveSensitivity: number; // 0.7..1.4
   showHints: boolean;
   language: LanguageCode;
-  cameraMode: CameraViewMode;
 }
 
 export const GAME_VERSION = '2.4.0';
@@ -33,7 +32,6 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   moveSensitivity: 1.0,
   showHints: true,
   language: 'ar',
-  cameraMode: 'third',
 };
 
 export function sanitizeSettings(raw: unknown): GameSettings {
@@ -59,11 +57,6 @@ export function sanitizeSettings(raw: unknown): GameSettings {
       ? obj.joystickSize
       : DEFAULT_GAME_SETTINGS.joystickSize;
 
-  const cameraMode: CameraViewMode =
-    obj.cameraMode === 'first' || obj.cameraMode === 'third'
-      ? obj.cameraMode
-      : DEFAULT_GAME_SETTINGS.cameraMode;
-
   return {
     musicVolume: clampNum(obj.musicVolume, DEFAULT_GAME_SETTINGS.musicVolume, 0, 1),
     sfxVolume: clampNum(obj.sfxVolume, DEFAULT_GAME_SETTINGS.sfxVolume, 0, 1),
@@ -75,7 +68,6 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     moveSensitivity: clampNum(obj.moveSensitivity, DEFAULT_GAME_SETTINGS.moveSensitivity, 0.7, 1.4),
     showHints: typeof obj.showHints === 'boolean' ? obj.showHints : DEFAULT_GAME_SETTINGS.showHints,
     language: obj.language === 'en' ? 'en' : obj.language === 'ar' ? 'ar' : DEFAULT_GAME_SETTINGS.language,
-    cameraMode,
   };
 }
 

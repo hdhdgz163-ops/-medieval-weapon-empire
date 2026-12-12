@@ -34,6 +34,7 @@ import {
   ExtraDisplayShelvesState,
 } from './armyDriveThru';
 import {
+  getUnifiedCounterBayLayout,
   SHOP_LAYOUT,
   SHOP_LAYOUT_VERSION,
   migrateSaveToUnifiedLayout,
@@ -184,6 +185,14 @@ export interface TycoonSaveExtension {
   lastActiveTimestampMs: number;
   pendingOfflineGold: number;
   pendingOfflineSeconds: number;
+  /** Temporary Sandbox/Test Boost backup storing ONLY pre-boost gold & player level/XP */
+  sandboxBoostBackup?: SandboxBoostBackup;
+}
+
+export interface SandboxBoostBackup {
+  gold: number;
+  playerXp: number;
+  playerLevel: number;
 }
 
 // ============================================================================
@@ -195,6 +204,17 @@ export const TYCOON_DAILY_LOGIN_REWARD = 75;
 export const TYCOON_FIRST_FACTORY_COST = WEAPON_CATALOG.woodenSword.factoryPadCost;
 
 export const TYCOON_STORE_EXPANSION_FACTOR = 1.2; // +20% physical 3D store expansion
+
+function getRackPadFootprint(
+  weaponId: TycoonWeaponId,
+  rackSlot: 1 | 2,
+): { width: number; depth: number } {
+  const bay = getUnifiedCounterBayLayout(weaponId, rackSlot);
+  if (bay.orientation === 'wall_east' || bay.orientation === 'wall_west') {
+    return { width: 1.45, depth: 2.2 };
+  }
+  return { width: 2.15, depth: 1.35 };
+}
 
 export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
   factory_wooden_sword: {
@@ -214,8 +234,7 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.woodenSword.rackPadCost, // 75 gold
     x: WEAPON_CATALOG.woodenSword.rackPadPos.x,
     z: WEAPON_CATALOG.woodenSword.rackPadPos.z,
-    width: 1.45,
-    depth: 2.2,
+    ...getRackPadFootprint('woodenSword', 1),
     titleAr: 'رف السيوف الخشبية (1)',
     titleEn: 'Wooden Sword Rack #1',
     prerequisitePad: 'factory_wooden_sword',
@@ -265,8 +284,7 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.ironSword.rackPadCost,
     x: WEAPON_CATALOG.ironSword.rackPadPos.x,
     z: WEAPON_CATALOG.ironSword.rackPadPos.z,
-    width: 2.15,
-    depth: 1.35,
+    ...getRackPadFootprint('ironSword', 1),
     titleAr: 'رف السيوف الحديدية (1)',
     titleEn: 'Iron Sword Rack #1',
     prerequisitePad: 'factory_iron_sword',
@@ -293,8 +311,7 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.knightShield.rackPadCost,
     x: WEAPON_CATALOG.knightShield.rackPadPos.x,
     z: WEAPON_CATALOG.knightShield.rackPadPos.z,
-    width: 2.15,
-    depth: 1.35,
+    ...getRackPadFootprint('knightShield', 1),
     titleAr: 'رف دروع الفرسان (1)',
     titleEn: 'Knight Shield Rack #1',
     prerequisitePad: 'factory_knight_shield',
@@ -302,14 +319,13 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     weaponId: 'knightShield',
     hall: 1,
   },
-  // Hall 1 Secondary Plaza Racks (Racks 4, 5, 6 — sequential after Racks 1–3)
+  // Hall 1 Secondary Racks (2nd rack per Hall 1 factory — sequential after Racks 1–3)
   rack_wooden_sword_2: {
     id: 'rack_wooden_sword_2',
     cost: WEAPON_CATALOG.woodenSword.secondaryRackPadCost,
     x: WEAPON_CATALOG.woodenSword.secondaryRackPadPos.x,
     z: WEAPON_CATALOG.woodenSword.secondaryRackPadPos.z,
-    width: 2.15,
-    depth: 1.35,
+    ...getRackPadFootprint('woodenSword', 2),
     titleAr: 'رف السيوف الخشبية (2)',
     titleEn: 'Wooden Sword Rack #2',
     prerequisitePads: ['rack_wooden_sword', 'rack_iron_sword', 'rack_knight_shield'],
@@ -322,8 +338,7 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.ironSword.secondaryRackPadCost,
     x: WEAPON_CATALOG.ironSword.secondaryRackPadPos.x,
     z: WEAPON_CATALOG.ironSword.secondaryRackPadPos.z,
-    width: 2.15,
-    depth: 1.35,
+    ...getRackPadFootprint('ironSword', 2),
     titleAr: 'رف السيوف الحديدية (2)',
     titleEn: 'Iron Sword Rack #2',
     prerequisitePads: ['rack_wooden_sword_2', 'rack_iron_sword'],
@@ -336,8 +351,7 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.knightShield.secondaryRackPadCost,
     x: WEAPON_CATALOG.knightShield.secondaryRackPadPos.x,
     z: WEAPON_CATALOG.knightShield.secondaryRackPadPos.z,
-    width: 2.15,
-    depth: 1.35,
+    ...getRackPadFootprint('knightShield', 2),
     titleAr: 'رف دروع الفرسان (2)',
     titleEn: 'Knight Shield Rack #2',
     prerequisitePads: ['rack_iron_sword_2', 'rack_knight_shield'],
@@ -390,8 +404,7 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.battleAxe.rackPadCost,
     x: WEAPON_CATALOG.battleAxe.rackPadPos.x,
     z: WEAPON_CATALOG.battleAxe.rackPadPos.z,
-    width: 1.45,
-    depth: 2.2,
+    ...getRackPadFootprint('battleAxe', 1),
     titleAr: 'رف الرماح الملكية (1)',
     titleEn: 'Royal Spear Rack #1',
     prerequisitePad: 'factory_battle_axe',
@@ -431,8 +444,7 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.royalBow.rackPadCost,
     x: WEAPON_CATALOG.royalBow.rackPadPos.x,
     z: WEAPON_CATALOG.royalBow.rackPadPos.z,
-    width: 2.15,
-    depth: 1.35,
+    ...getRackPadFootprint('royalBow', 1),
     titleAr: 'رف الأقواس الملكية (1)',
     titleEn: 'Royal Bow Rack #1',
     prerequisitePad: 'factory_royal_bow',
@@ -459,8 +471,7 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.arcaneStaff.rackPadCost,
     x: WEAPON_CATALOG.arcaneStaff.rackPadPos.x,
     z: WEAPON_CATALOG.arcaneStaff.rackPadPos.z,
-    width: 2.15,
-    depth: 1.35,
+    ...getRackPadFootprint('arcaneStaff', 1),
     titleAr: 'رف العصي السحرية (1)',
     titleEn: 'Arcane Staff Rack #1',
     prerequisitePad: 'factory_arcane_staff',
@@ -468,14 +479,13 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     weaponId: 'arcaneStaff',
     hall: 2,
   },
-  // Hall 2 Secondary Royal Plaza Racks (Racks 4, 5, 6 — sequential after primary Royal Racks 1–3)
+  // Hall 2 Secondary Royal Racks (2nd rack per Hall 2 factory — sequential after Racks 1–3)
   rack_battle_axe_2: {
     id: 'rack_battle_axe_2',
     cost: WEAPON_CATALOG.battleAxe.secondaryRackPadCost,
     x: WEAPON_CATALOG.battleAxe.secondaryRackPadPos.x,
     z: WEAPON_CATALOG.battleAxe.secondaryRackPadPos.z,
-    width: 2.15,
-    depth: 1.35,
+    ...getRackPadFootprint('battleAxe', 2),
     titleAr: 'رف الرماح الملكية (2)',
     titleEn: 'Royal Spear Rack #2',
     prerequisitePads: ['hall_2_expansion', 'rack_battle_axe', 'rack_royal_bow', 'rack_arcane_staff'],
@@ -488,8 +498,7 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.royalBow.secondaryRackPadCost,
     x: WEAPON_CATALOG.royalBow.secondaryRackPadPos.x,
     z: WEAPON_CATALOG.royalBow.secondaryRackPadPos.z,
-    width: 2.15,
-    depth: 1.35,
+    ...getRackPadFootprint('royalBow', 2),
     titleAr: 'رف الأقواس الملكية (2)',
     titleEn: 'Royal Bow Rack #2',
     prerequisitePads: ['rack_battle_axe_2', 'rack_royal_bow'],
@@ -502,8 +511,7 @@ export const TYCOON_BUILD_PADS: Record<TycoonPadId, TycoonPadDef> = {
     cost: WEAPON_CATALOG.arcaneStaff.secondaryRackPadCost,
     x: WEAPON_CATALOG.arcaneStaff.secondaryRackPadPos.x,
     z: WEAPON_CATALOG.arcaneStaff.secondaryRackPadPos.z,
-    width: 2.15,
-    depth: 1.35,
+    ...getRackPadFootprint('arcaneStaff', 2),
     titleAr: 'رف العصي السحرية (2)',
     titleEn: 'Arcane Staff Rack #2',
     prerequisitePads: ['rack_royal_bow_2', 'rack_arcane_staff'],
@@ -1596,6 +1604,73 @@ export function getRackCapacityForWeapon(
   return Math.max(1, builtCount) * perRack;
 }
 
+/**
+ * Resolves whether a given 0-based weapon inventory slot resides on Rack #1 or Rack #2.
+ */
+export function resolveRackSlotForInventoryIndex(
+  ext: TycoonSaveExtension | undefined,
+  weaponId: TycoonWeaponId,
+  slotIndex: number,
+): 1 | 2 {
+  if (!ext?.builtPads) return 1;
+  const cfg = WEAPON_CATALOG[weaponId];
+  const primaryBuilt = Boolean(ext.builtPads[cfg.rackPadId]);
+  const secondaryBuilt = Boolean(ext.builtPads[cfg.secondaryRackPadId]);
+  if (!primaryBuilt && secondaryBuilt) return 2;
+  if (!secondaryBuilt) return 1;
+  const perRackCap = getPerRackCapacityForWeapon(ext, weaponId);
+  return slotIndex >= perRackCap ? 2 : 1;
+}
+
+/**
+ * Chooses which of a weapon's 2 racks (Rack #1 or Rack #2) a delivery worker should
+ * walk toward, factoring in both current displayed stock and incoming deliveries so
+ * staff naturally fill Rack #1 first and route overflow cleanly to Rack #2.
+ */
+export function resolveTargetRackSlotForDeposit(
+  ext: TycoonSaveExtension | undefined,
+  weaponId: TycoonWeaponId,
+  currentInventory: number,
+  incomingReserved = 0,
+): 1 | 2 {
+  if (!ext?.builtPads) return 1;
+  const cfg = WEAPON_CATALOG[weaponId];
+  const primaryBuilt = Boolean(ext.builtPads[cfg.rackPadId]);
+  const secondaryBuilt = Boolean(ext.builtPads[cfg.secondaryRackPadId]);
+  if (!primaryBuilt && secondaryBuilt) return 2;
+  if (!secondaryBuilt) return 1;
+  const perRackCap = getPerRackCapacityForWeapon(ext, weaponId);
+  return currentInventory + Math.max(0, incomingReserved) >= perRackCap ? 2 : 1;
+}
+
+/**
+ * Chooses which of a weapon's 2 racks a customer should browse:
+ * - Always picks a rack that actually has visible weapons when only Rack #1 is stocked.
+ * - Splits traffic evenly across both racks once Rack #2 also holds visible weapons
+ *   (or spreads waiting browsers cleanly when both racks are empty).
+ */
+export function resolveTargetRackSlotForCustomer(
+  ext: TycoonSaveExtension | undefined,
+  weaponId: TycoonWeaponId,
+  currentInventory: number,
+  roll01 = 0.5,
+): 1 | 2 {
+  if (!ext?.builtPads) return 1;
+  const cfg = WEAPON_CATALOG[weaponId];
+  const primaryBuilt = Boolean(ext.builtPads[cfg.rackPadId]);
+  const secondaryBuilt = Boolean(ext.builtPads[cfg.secondaryRackPadId]);
+  if (!primaryBuilt && secondaryBuilt) return 2;
+  if (!secondaryBuilt) return 1;
+  const perRackCap = getPerRackCapacityForWeapon(ext, weaponId);
+  if (currentInventory > perRackCap) {
+    return roll01 < 0.5 ? 2 : 1;
+  }
+  if (currentInventory <= 0) {
+    return roll01 < 0.4 ? 2 : 1;
+  }
+  return 1;
+}
+
 export function canUpgradeWeaponRack(
   state: Pick<ShopSaveState, 'gold'>,
   ext: TycoonSaveExtension,
@@ -1758,7 +1833,10 @@ export function isFactoryAtMaxBuffer(factory: TycoonFactoryInstance): boolean {
 export function getBuiltWeaponLines(ext: TycoonSaveExtension): TycoonWeaponId[] {
   return TYCOON_WEAPON_ORDER.filter((wid) => {
     const cfg = WEAPON_CATALOG[wid];
-    return Boolean(ext.builtPads?.[cfg.factoryPadId] && ext.builtPads?.[cfg.rackPadId]);
+    return Boolean(
+      ext.builtPads?.[cfg.factoryPadId] &&
+        (ext.builtPads?.[cfg.rackPadId] || ext.builtPads?.[cfg.secondaryRackPadId]),
+    );
   });
 }
 
@@ -2768,6 +2846,20 @@ export function ensureTycoonModeState(
   }
   state.officeUnlocked = Boolean(ext.builtPads.hr_room);
 
+  if (ext.sandboxBoostBackup) {
+    const bGold = Number.isFinite(ext.sandboxBoostBackup.gold)
+      ? Math.max(0, ext.sandboxBoostBackup.gold)
+      : 0;
+    const bXp = Number.isFinite(ext.sandboxBoostBackup.playerXp)
+      ? Math.max(0, Math.floor(ext.sandboxBoostBackup.playerXp))
+      : 0;
+    ext.sandboxBoostBackup = {
+      gold: bGold,
+      playerXp: bXp,
+      playerLevel: getPlayerLevelFromXp(bXp),
+    };
+  }
+
   // Calculate offline earnings if away >= 60s
   const offline = calculateOfflineEarnings(state, ext, nowMs);
   if (offline.gold > 0) {
@@ -2778,3 +2870,66 @@ export function ensureTycoonModeState(
   migrateSaveToUnifiedLayout(state);
   return ext;
 }
+
+// ============================================================================
+// SANDBOX / TEST BOOST MODE (TEMPORARY SETTINGS TOGGLE)
+// ============================================================================
+export const SANDBOX_TEST_GOLD = 10_000_000;
+export const SANDBOX_TEST_LEVEL = MAX_PLAYER_LEVEL;
+export const SANDBOX_TEST_XP = PLAYER_LEVEL_XP_TABLE[MAX_PLAYER_LEVEL];
+
+export function isSandboxTestBoostActive(ext?: TycoonSaveExtension | null): boolean {
+  return Boolean(ext?.sandboxBoostBackup);
+}
+
+/**
+ * Enables Sandbox/Test Boost:
+ * 1) Backs up ONLY current gold and current player XP/level.
+ * 2) Sets gold to 10,000,000 and player level to 50.
+ * 3) Never buys, builds, or upgrades any factory, rack, employee, or pad automatically.
+ */
+export function enableSandboxTestBoost(
+  state: ShopSaveState,
+  ext: TycoonSaveExtension,
+): boolean {
+  if (ext.sandboxBoostBackup) return false;
+  const safeXp = Math.max(0, Math.floor(Number.isFinite(ext.playerXp) ? ext.playerXp : 0));
+  ext.sandboxBoostBackup = {
+    gold: Math.max(0, Number.isFinite(state.gold) ? state.gold : 0),
+    playerXp: safeXp,
+    playerLevel: getPlayerLevelFromXp(safeXp),
+  };
+  state.gold = SANDBOX_TEST_GOLD;
+  ext.playerXp = SANDBOX_TEST_XP;
+  ext.playerLevel = SANDBOX_TEST_LEVEL;
+  return true;
+}
+
+/**
+ * Disables Sandbox/Test Boost:
+ * 1) Restores ONLY the backed-up gold and player XP/level from real play.
+ * 2) Preserves all factories, racks, employees, and upgrades built or upgraded manually while active.
+ */
+export function disableSandboxTestBoost(
+  state: ShopSaveState,
+  ext: TycoonSaveExtension,
+): boolean {
+  const backup = ext.sandboxBoostBackup;
+  if (!backup) return false;
+  state.gold = Math.max(0, Number.isFinite(backup.gold) ? backup.gold : 0);
+  const restoredXp = Math.max(0, Math.floor(Number.isFinite(backup.playerXp) ? backup.playerXp : 0));
+  ext.playerXp = restoredXp;
+  ext.playerLevel = getPlayerLevelFromXp(restoredXp);
+  delete ext.sandboxBoostBackup;
+  return true;
+}
+
+export function toggleSandboxTestBoost(
+  state: ShopSaveState,
+  ext: TycoonSaveExtension,
+  enabled?: boolean,
+): boolean {
+  const target = enabled ?? !isSandboxTestBoostActive(ext);
+  return target ? enableSandboxTestBoost(state, ext) : disableSandboxTestBoost(state, ext);
+}
+

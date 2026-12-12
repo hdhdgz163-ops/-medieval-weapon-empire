@@ -1039,14 +1039,6 @@ export interface ShopWorldRefs {
   interactables: THREE.Object3D[];
 }
 
-export interface FirstPersonViewmodelRig {
-  root: THREE.Group;
-  leftHand: THREE.Group;
-  rightHand: THREE.Group;
-  hammerGroup: THREE.Group;
-  carryAnchor: THREE.Group;
-}
-
 export function createShopWorld(mats: ShopMaterials, isSoftwareGl: boolean): ShopWorldRefs {
   const root = new THREE.Group();
   const interactables: THREE.Object3D[] = [];
@@ -5508,78 +5500,4 @@ function createBookshelfWithProps(mats: ShopMaterials, width: number): THREE.Gro
   jar.position.set(-width * 0.28, 1.59, 0.03);
   g.add(jar);
   return g;
-}
-
-export function createFirstPersonViewmodel(mats: ShopMaterials): FirstPersonViewmodelRig {
-  const root = new THREE.Group();
-  const gloveMat = createTintedLeatherMaterial(mats, 0x3a2d24, 0.68, 0.06);
-  const sleeveMat = createTintedFabricMaterial(mats, 0x69593b, 0.88, 0.03);
-
-  const buildHand = (side: -1 | 1): THREE.Group => {
-    const hand = new THREE.Group();
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.056, 0.16, 8), sleeveMat);
-    cuff.rotation.x = Math.PI / 2;
-    cuff.position.set(0, -0.02, 0.09);
-    hand.add(cuff);
-
-    const bracer = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 0.09, 8), mats.leather);
-    bracer.rotation.x = Math.PI / 2;
-    bracer.position.set(0, -0.01, 0.01);
-    hand.add(bracer);
-
-    const ironTrim = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.036, 0.055), mats.iron);
-    ironTrim.position.set(0, 0.028, 0.0);
-    hand.add(ironTrim);
-
-    const palm = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.056, 0.095), gloveMat);
-    palm.position.set(0, 0, -0.055);
-    hand.add(palm);
-
-    const thumb = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.026, 0.058), gloveMat);
-    thumb.position.set(-side * 0.044, 0.014, -0.068);
-    thumb.rotation.y = side * 0.42;
-    hand.add(thumb);
-
-    for (let f = 0; f < 3; f++) {
-      const finger = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.022, 0.055), gloveMat);
-      finger.position.set((f - 1) * 0.024, 0.008, -0.112);
-      finger.rotation.x = 0.48;
-      hand.add(finger);
-    }
-    return hand;
-  };
-
-  const leftHand = buildHand(-1);
-  leftHand.position.set(-0.19, -0.28, -0.44);
-  leftHand.rotation.set(0.08, 0.28, -0.22);
-  root.add(leftHand);
-
-  const rightHand = buildHand(1);
-  rightHand.position.set(0.19, -0.28, -0.44);
-  rightHand.rotation.set(0.08, -0.28, 0.22);
-  root.add(rightHand);
-
-  const hammerGroup = new THREE.Group();
-  hammerGroup.position.set(-0.02, 0.02, -0.06);
-  hammerGroup.rotation.set(-0.62, 0.12, -0.15);
-  const hShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.36, 8), mats.wood);
-  hShaft.position.y = 0.12;
-  hammerGroup.add(hShaft);
-  const hCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.04, 8), mats.brass);
-  hCollar.position.y = 0.25;
-  hammerGroup.add(hCollar);
-  const hHead = new THREE.Mesh(createBeveledBoxGeometry(0.088, 0.082, 0.175, 0.012), mats.honedSteel);
-  hHead.position.y = 0.295;
-  hammerGroup.add(hHead);
-  hammerGroup.visible = false;
-  rightHand.add(hammerGroup);
-
-  const carryAnchor = new THREE.Group();
-  carryAnchor.position.set(-0.07, -0.18, -0.49);
-  carryAnchor.rotation.set(0.24, 0.14, -Math.PI / 2 + 0.16);
-  carryAnchor.scale.setScalar(0.38);
-  carryAnchor.visible = false;
-  root.add(carryAnchor);
-
-  return { root, leftHand, rightHand, hammerGroup, carryAnchor };
 }

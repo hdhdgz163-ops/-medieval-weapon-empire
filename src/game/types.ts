@@ -29,8 +29,6 @@ export type LanguageCode = 'ar' | 'en';
 
 export type GameScreenState = 'title' | 'playing' | 'paused';
 
-export type CameraViewMode = 'third' | 'first';
-
 export type BlacksmithVisualTier = 1 | 2 | 3 | 4;
 
 export type WeaponVisualTier = 1 | 2 | 3 | 4;
@@ -242,6 +240,7 @@ export interface CustomerAgent {
   browsedRacksCount?: number;
   maxBrowseRacks?: number;
   rackSlotIndex?: number;
+  targetRackSlot?: 1 | 2;
   targetExtraShelfHall?: 1 | 2;
   paymentCompleted?: boolean;
   leftEmptyHanded?: boolean;

@@ -406,18 +406,17 @@ export const SHOP_LAYOUT = {
         { x: 15.6, z: 4.68 },
         { x: 15.6, z: 5.6 },
       ],
-      // 6 Unified Warm Honey-Oak Racks in Hall 1:
-      // 1) Rack 1 (woodenSword) flush against East HR-side wall in front of Cashier #1
-      // 2) Rack 2 (ironSword) flush against South wall facing Cashier #1
-      // 3) Rack 3 (knightShield) flush against South wall beside Rack 2 (leaving door wide open)
-      // 4-6) Secondary racks neatly distributed in the center sandy plaza
+      // 6 Unified Workshop Racks in Hall 1 (2 per factory, Left-to-Right matching factories):
+      // Row 1 (North Plaza Z = 2.55, facing factories): Wooden Sword #1 -> Iron Sword #1
+      // Row 2 (South Wall Z = 7.25, leaving 3.6m promenade & open Entrance Foyer): Wooden Sword #2 -> Iron Sword #2
+      // East Wall Pair (X = 18.28, wide clear of Cashier #1 queue at X = 15.6): Knight Shield #1 & #2
       bays: [
-        makeStandaloneRack('rack_wooden_sword', 'woodenSword', 1, 1, 0, 'wall_east', 18.28, 3.65),
-        makeStandaloneRack('rack_iron_sword', 'ironSword', 1, 1, 1, 'wall_south', 15.8, 7.28),
-        makeStandaloneRack('rack_knight_shield', 'knightShield', 1, 1, 2, 'wall_south', 11.4, 7.28),
-        makeStandaloneRack('rack_wooden_sword_2', 'woodenSword', 1, 2, 3, 'center', 8.6, 2.55),
-        makeStandaloneRack('rack_iron_sword_2', 'ironSword', 1, 2, 4, 'center', 12.4, 2.55),
-        makeStandaloneRack('rack_knight_shield_2', 'knightShield', 1, 2, 5, 'center', 10.5, 4.75),
+        makeStandaloneRack('rack_wooden_sword', 'woodenSword', 1, 1, 0, 'center', 7.2, 2.55),
+        makeStandaloneRack('rack_iron_sword', 'ironSword', 1, 1, 1, 'center', 11.4, 2.55),
+        makeStandaloneRack('rack_knight_shield', 'knightShield', 1, 1, 2, 'wall_east', 18.28, 2.65),
+        makeStandaloneRack('rack_wooden_sword_2', 'woodenSword', 1, 2, 3, 'wall_south', 9.0, 7.25),
+        makeStandaloneRack('rack_iron_sword_2', 'ironSword', 1, 2, 4, 'wall_south', 12.6, 7.25),
+        makeStandaloneRack('rack_knight_shield_2', 'knightShield', 1, 2, 5, 'wall_east', 18.28, 6.25),
       ],
     } satisfies StandaloneCashierLayout,
 
@@ -452,19 +451,17 @@ export const SHOP_LAYOUT = {
         { x: -6.8, z: 4.68 },
         { x: -6.8, z: 5.6 },
       ],
-      // 6 Refined Obsidian/Blue/Violet Racks in Hall 2 aligned strictly Right-to-Left
-      // matching Hall 2 factories (from Hall 1 divider toward Drive-Thru):
-      // 1) Rack 1 (battleAxe / Royal Spear, Right) flush against South wall under Spear Forge
-      // 2) Rack 2 (royalBow, Center) flush against South wall under Bow Workshop
-      // 3) Rack 3 (arcaneStaff, Left) flush against West side wall near Arcane Reactor
-      // 4-6) Secondary center-plaza racks also ordered strictly Right-to-Left (Spear -> Bow -> Staff)
+      // 6 Unified Royal Stone & Gold Racks in Hall 2 (2 per factory, strict Right-to-Left mirror of Hall 1):
+      // Row 1 (North Plaza Z = 2.55, facing factories): Royal Spear #1 -> Royal Bow #1
+      // Row 2 (South Wall Z = 7.25, directly paired across 3.6m promenade): Royal Spear #2 -> Royal Bow #2
+      // West Wall Pair (X = -10.28, wide clear of Cashier #2 queue at X = -6.8 & Army Drive-Thru): Arcane Staff #1 & #2
       bays: [
-        makeStandaloneRack('rack_battle_axe', 'battleAxe', 2, 1, 0, 'wall_south', 1.2, 7.28),
-        makeStandaloneRack('rack_royal_bow', 'royalBow', 2, 1, 1, 'wall_south', -3.4, 7.28),
-        makeStandaloneRack('rack_arcane_staff', 'arcaneStaff', 2, 1, 2, 'wall_west', -10.28, 3.65),
-        makeStandaloneRack('rack_battle_axe_2', 'battleAxe', 2, 2, 3, 'center', 1.2, 2.55),
-        makeStandaloneRack('rack_royal_bow_2', 'royalBow', 2, 2, 4, 'center', -2.4, 2.55),
-        makeStandaloneRack('rack_arcane_staff_2', 'arcaneStaff', 2, 2, 5, 'center', -3.8, 4.85),
+        makeStandaloneRack('rack_battle_axe', 'battleAxe', 2, 1, 0, 'center', 1.4, 2.55),
+        makeStandaloneRack('rack_royal_bow', 'royalBow', 2, 1, 1, 'center', -2.8, 2.55),
+        makeStandaloneRack('rack_arcane_staff', 'arcaneStaff', 2, 1, 2, 'wall_west', -10.28, 2.65),
+        makeStandaloneRack('rack_battle_axe_2', 'battleAxe', 2, 2, 3, 'wall_south', 1.4, 7.25),
+        makeStandaloneRack('rack_royal_bow_2', 'royalBow', 2, 2, 4, 'wall_south', -2.8, 7.25),
+        makeStandaloneRack('rack_arcane_staff_2', 'arcaneStaff', 2, 2, 5, 'wall_west', -10.28, 6.25),
       ],
     } satisfies StandaloneCashierLayout,
   },

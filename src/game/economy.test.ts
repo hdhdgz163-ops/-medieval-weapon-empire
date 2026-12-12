@@ -546,7 +546,6 @@ test('settings sanitization, storage persistence, and default restoration behave
     moveSensitivity: 5.0,
     showHints: false,
     language: 'en',
-    cameraMode: 'invalid-cam',
   });
   assert.equal(sanitized.musicVolume, 1);
   assert.equal(sanitized.sfxVolume, 0);
@@ -558,8 +557,6 @@ test('settings sanitization, storage persistence, and default restoration behave
   assert.equal(sanitized.moveSensitivity, 1.4);
   assert.equal(sanitized.showHints, false);
   assert.equal(sanitized.language, 'en');
-  assert.equal(sanitized.cameraMode, 'third');
-  assert.equal(sanitizeSettings({ cameraMode: 'first' }).cameraMode, 'first');
   assert.equal(sanitizeSettings({ targetFps: 30 }).targetFps, 30);
   assert.equal(sanitizeSettings({ targetFps: 90 }).targetFps, 90);
   assert.equal(sanitizeSettings({ targetFps: 120 }).targetFps, 120);
@@ -580,7 +577,6 @@ test('settings sanitization, storage persistence, and default restoration behave
       targetFps: 120,
       joystickSize: 'large',
       language: 'en',
-      cameraMode: 'first',
     },
     mockStorage,
   );
@@ -590,14 +586,12 @@ test('settings sanitization, storage persistence, and default restoration behave
   assert.equal(reloaded.targetFps, 120);
   assert.equal(reloaded.joystickSize, 'large');
   assert.equal(reloaded.language, 'en');
-  assert.equal(reloaded.cameraMode, 'first');
 
   const restored = resetDefaultSettings('en', mockStorage);
   assert.equal(restored.musicVolume, DEFAULT_GAME_SETTINGS.musicVolume);
   assert.equal(restored.graphicsQuality, DEFAULT_GAME_SETTINGS.graphicsQuality);
   assert.equal(restored.targetFps, DEFAULT_GAME_SETTINGS.targetFps);
   assert.equal(restored.joystickSize, DEFAULT_GAME_SETTINGS.joystickSize);
-  assert.equal(restored.cameraMode, 'third');
   assert.equal(restored.language, 'en');
   assert.equal(loadSettings(mockStorage).language, 'en');
 

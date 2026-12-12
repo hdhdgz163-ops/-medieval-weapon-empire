@@ -20,10 +20,12 @@ import {
   claimStarterBonus,
   createInitialTycoonExtension,
   depositOneSwordFromStackToRack,
+  disableSandboxTestBoost,
   EMPLOYEE_HIRE_TABLE,
   EMPLOYEE_IDS,
   EMPLOYEE_UPGRADE_COSTS_TABLE,
   EMPLOYEE_UPGRADE_STATS_TABLE,
+  enableSandboxTestBoost,
   ensureTycoonModeState,
   FACTORY_LEVEL_TABLE,
   getEffectiveFactoryBufferCapacity,
@@ -41,12 +43,16 @@ import {
   hireEmployee,
   isFactoryAtMaxBuffer,
   isPadVisibleForPurchase,
+  isSandboxTestBoostActive,
   MAX_PLAYER_LEVEL,
   MECHANICAL_LANE2_SPEED_MULTIPLIER,
   pickupFactorySwordsToStack,
   PLAYER_CARRY_TIER_TABLE,
   PLAYER_LEVEL_XP_TABLE,
   PLAYER_SPEED_UPGRADE_TABLE,
+  SANDBOX_TEST_GOLD,
+  SANDBOX_TEST_LEVEL,
+  SANDBOX_TEST_XP,
   TYCOON_BUILD_PADS,
   TYCOON_FIRST_FACTORY_COST,
   TYCOON_FIRST_LOGIN_BONUS,
@@ -645,4 +651,77 @@ test('Phase 5: Backward-compatible save migration preserves legacy progress and 
   assert.equal(getRackCapacityForWeapon(migrated, 'woodenSword'), 4);
   assert.equal(state.inventory.woodenSword, 4);
 });
+
+test('Sandbox / Test Boost: ON backs up gold & level/XP only, sets 10M gold + Lv.50 without auto-buying anything; OFF restores gold & level/XP while preserving manual builds/upgrades', () => {
+  const state = createInitialShopState();
+  const ext = ensureTycoonModeState(state);
+  state.gold = 345;
+  awardTycoonXp(ext, 500); // Level 4 (450 <= 500 < 700)
+  const realXpBefore = ext.playerXp;
+  const realLevelBefore = ext.playerLevel;
+  assert.equal(realLevelBefore, 4);
+  assert.equal(ext.builtPads.factory_wooden_sword, false);
+  assert.equal(ext.employees[1].hired, false);
+  assert.equal(isSandboxTestBoostActive(ext), false);
+
+  // 1. Enable Sandbox ON
+  const enabled = enableSandboxTestBoost(state, ext);
+  assert.equal(enabled, true);
+  assert.equal(isSandboxTestBoostActive(ext), true);
+  assert.equal(state.gold, SANDBOX_TEST_GOLD);
+  assert.equal(state.gold, 10_000_000);
+  assert.equal(ext.playerLevel, SANDBOX_TEST_LEVEL);
+  assert.equal(ext.playerLevel, 50);
+  assert.equal(ext.playerXp, SANDBOX_TEST_XP);
+
+  // Must NOT auto-buy, build, or upgrade any factory, rack, employee, or pad
+  assert.equal(ext.builtPads.factory_wooden_sword, false);
+  assert.equal(ext.builtPads.rack_wooden_sword, false);
+  assert.equal(ext.builtPads.checkout_counter, false);
+  assert.equal(ext.builtPads.hr_room, false);
+  assert.equal(ext.factory.built, false);
+  assert.equal(ext.factory.level, 1);
+  assert.equal(ext.playerCarryLevel, 1);
+  assert.equal(ext.playerSpeedLevel, 0);
+  assert.equal(ext.employees[1].hired, false);
+
+  // Calling enable again when already ON must NOT overwrite the backup
+  state.gold = 9_999_500;
+  assert.equal(enableSandboxTestBoost(state, ext), false);
+  assert.equal(ext.sandboxBoostBackup?.gold, 345);
+  assert.equal(ext.sandboxBoostBackup?.playerXp, realXpBefore);
+
+  // 2. Player manually builds & hires during Sandbox mode
+  assert.equal(buildTycoonPad(state, ext, 'factory_wooden_sword'), true);
+  assert.equal(buildTycoonPad(state, ext, 'rack_wooden_sword'), true);
+  assert.equal(buildTycoonPad(state, ext, 'checkout_counter'), true);
+  assert.equal(buildTycoonPad(state, ext, 'hr_room'), true);
+  assert.equal(hireEmployee(state, ext, 1), true);
+  assert.equal(upgradePlayerCarry(state, ext), true);
+
+  // Ensure reload/migration keeps backup intact while ON
+  const migratedWhileOn = ensureTycoonModeState(state);
+  assert.equal(isSandboxTestBoostActive(migratedWhileOn), true);
+  assert.equal(migratedWhileOn.sandboxBoostBackup?.gold, 345);
+
+  // 3. Turn Sandbox OFF -> restores ONLY saved gold & XP/level; keeps manual shop progress!
+  const disabled = disableSandboxTestBoost(state, ext);
+  assert.equal(disabled, true);
+  assert.equal(isSandboxTestBoostActive(ext), false);
+  assert.equal(state.gold, 345);
+  assert.equal(ext.playerXp, realXpBefore);
+  assert.equal(ext.playerLevel, realLevelBefore);
+
+  // Manual builds/hires/upgrades made during Sandbox MUST remain intact!
+  assert.equal(ext.builtPads.factory_wooden_sword, true);
+  assert.equal(ext.builtPads.rack_wooden_sword, true);
+  assert.equal(ext.builtPads.checkout_counter, true);
+  assert.equal(ext.builtPads.hr_room, true);
+  assert.equal(ext.employees[1].hired, true);
+  assert.equal(ext.playerCarryLevel, 2);
+
+  // Turning OFF when already OFF is a no-op
+  assert.equal(disableSandboxTestBoost(state, ext), false);
+});
+
 

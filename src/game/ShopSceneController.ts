@@ -84,14 +84,12 @@ import { STRINGS } from './i18n';
 import {
   CharacterRig,
   createCustomerCharacter,
-  createFirstPersonViewmodel,
   createGoldenCustomerCharacter,
   createShopMaterials,
   createShopWorld,
   createSpecialCustomerCharacter,
   createWeaponMeshById,
   drawCustomerBadge,
-  FirstPersonViewmodelRig,
   freezeStaticSubtree,
   ShopMaterials,
   ShopWorldRefs,
@@ -177,7 +175,6 @@ import {
 } from './pathfinding';
 import { createShopTextures, disposeShopTextures, MaterialTextureSet } from './textures';
 import {
-  CameraViewMode,
   ContextualPrompt,
   CustomerAgent,
   CustomerKind,
@@ -245,8 +242,12 @@ import {
   pickupFromWeaponFactoryToStack,
   PLAYER_LEVEL_XP_TABLE,
   resetToEmptyTycoonShop,
+  resolveRackSlotForInventoryIndex,
+  resolveTargetRackSlotForCustomer,
+  resolveTargetRackSlotForDeposit,
   tickAllTycoonFactories,
   tickTycoonFactory,
+  toggleSandboxTestBoost,
   TYCOON_BUILD_PADS,
   TYCOON_PAD_ORDER,
   TYCOON_STORE_EXPANSION_FACTOR,
@@ -409,7 +410,6 @@ const BASE_ISO_OFFSET = new THREE.Vector3(
   SHOP_LAYOUT.camera.isoOffset.z,
 );
 const PLAYER_EYE_Y = SHOP_LAYOUT.camera.eyeY;
-const FP_EYE_HEIGHT = 1.48;
 const PLAYER_RADIUS = 0.36;
 const PLAYER_SPEED = 3.65;
 
@@ -418,9 +418,6 @@ export class ShopSceneController {
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.OrthographicCamera;
-  private fpCamera: THREE.PerspectiveCamera;
-  private activeCamera: THREE.Camera;
-  private cameraMode: CameraViewMode = 'third';
   private controls: OrbitControls;
   private isSoftwareGl: boolean;
   private hemiLight: THREE.HemisphereLight;
@@ -430,7 +427,6 @@ export class ShopSceneController {
   private textures: MaterialTextureSet;
   private materials: ShopMaterials;
   private world: ShopWorldRefs;
-  private fpViewmodel: FirstPersonViewmodelRig;
   private particleMesh: THREE.InstancedMesh;
   private particles: ParticleSlot[] = [];
   private particleCursor = 0;
@@ -530,16 +526,6 @@ export class ShopSceneController {
   private keysDown = new Set<string>();
   private joystickVec = { x: 0, y: 0 };
   private moveSensitivity = 1.0;
-
-  // First-person camera state
-  private fpYaw = 0;
-  private fpPitch = -0.08;
-  private fpHeadBob = 0;
-  private fpLookPointerId: number | null = null;
-  private fpLastLookPos = { x: 0, y: 0 };
-  private fpDragTravel = 0;
-  private fpCarriedWeapon: WeaponId | null = null;
-  private fpCarriedTier: WeaponVisualTier = 1;
 
   // Stocker NPC state (Employee 2 primary reference + all 4 transport workers Employees 2..5)
   private stocker: StockerAgentState = {
@@ -653,6 +639,8 @@ export class ShopSceneController {
   private playerArmyDeliverTimer = 0;
   private playerExtraShelfTimer = 0;
   private armyCashPileCooldown = 0;
+  private adIncomeMultiplier = 1;
+  private adSpeedMultiplier = 1;
   private treasurerAgent: {
     phase: 'idle' | 'to_pile' | 'returning';
     x: number;
@@ -809,14 +797,6 @@ export class ShopSceneController {
     this.camera.position.copy(initialTarget).add(BASE_ISO_OFFSET);
     this.camera.lookAt(initialTarget);
 
-    // First-Person Perspective Camera attached to scene (for FP hands viewmodel)
-    this.fpCamera = new THREE.PerspectiveCamera(aspect < 0.75 ? 74 : 66, aspect, 0.5, 90);
-    this.fpCamera.rotation.order = 'YXZ';
-    this.fpCamera.position.set(this.playerX, FP_EYE_HEIGHT, this.playerZ);
-    this.fpCamera.rotation.set(this.fpPitch, this.fpYaw, 0, 'YXZ');
-    this.scene.add(this.fpCamera);
-    this.activeCamera = this.camera;
-
     // Fixed Isometric Follow Camera: disable manual zoom, rotation, and pan completely
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.copy(initialTarget);
@@ -917,10 +897,6 @@ export class ShopSceneController {
       this.checkout3dBars.push({ sprite, canvas, texture, lastStep: -1 });
     }
 
-    this.fpViewmodel = createFirstPersonViewmodel(this.materials);
-    this.fpViewmodel.root.visible = false;
-    this.fpCamera.add(this.fpViewmodel.root);
-
     // Pooled InstancedMesh Particle Ring Buffer (sparks & coins)
     const particleGeo = new THREE.OctahedronGeometry(0.055, 0);
     const particleMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -966,9 +942,7 @@ export class ShopSceneController {
     }
 
     this.renderer.domElement.addEventListener('pointerdown', this.onPointerDown);
-    this.renderer.domElement.addEventListener('pointermove', this.onPointerMove);
     this.renderer.domElement.addEventListener('pointerup', this.onPointerUp);
-    this.renderer.domElement.addEventListener('pointercancel', this.onPointerCancel);
     this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
@@ -987,19 +961,11 @@ export class ShopSceneController {
       activeCustomerCount: this.customers.length,
       tier2Eligible: getTier2UpgradeEligibility(this.state).eligible,
       tier3Eligible: getTier3UpgradeEligibility(this.state).eligible,
-      cameraMode: this.cameraMode,
       cameraPos: {
         x: Number(this.camera.position.x.toFixed(4)),
         y: Number(this.camera.position.y.toFixed(4)),
         z: Number(this.camera.position.z.toFixed(4)),
       },
-      fpCameraPos: {
-        x: Number(this.fpCamera.position.x.toFixed(4)),
-        y: Number(this.fpCamera.position.y.toFixed(4)),
-        z: Number(this.fpCamera.position.z.toFixed(4)),
-      },
-      fpYaw: Number(this.fpYaw.toFixed(4)),
-      fpPitch: Number(this.fpPitch.toFixed(4)),
       playerBodyVisible: this.world.playerRig.group.visible,
       playerCarrying: this.playerCarrying,
       playerCarryStack: [...this.playerCarryStack],
@@ -1352,10 +1318,6 @@ export class ShopSceneController {
     this.camera.bottom = -frustum / 2;
     this.camera.updateProjectionMatrix();
 
-    this.fpCamera.fov = aspect < 0.75 ? 74 : 66;
-    this.fpCamera.aspect = aspect;
-    this.fpCamera.updateProjectionMatrix();
-
     this.renderer.setSize(width, height);
     this.renderActiveView(0);
   }
@@ -1368,7 +1330,6 @@ export class ShopSceneController {
     this.keysDown.clear();
     this.joystickVec.x = 0;
     this.joystickVec.y = 0;
-    this.fpLookPointerId = null;
   };
 
   private onVisibilityChange = () => {
@@ -1421,48 +1382,11 @@ export class ShopSceneController {
   private onPointerDown = (e: PointerEvent) => {
     if (this.hrRoomActive) return;
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
-    if (this.cameraMode === 'first' && this.screenState === 'playing' && this.fpLookPointerId === null) {
-      this.fpLookPointerId = e.pointerId;
-      this.fpLastLookPos = { x: e.clientX, y: e.clientY };
-      this.fpDragTravel = 0;
-    }
-  };
-
-  private onPointerMove = (e: PointerEvent) => {
-    if (
-      this.hrRoomActive ||
-      this.cameraMode !== 'first' ||
-      this.screenState !== 'playing' ||
-      e.pointerId !== this.fpLookPointerId
-    ) {
-      return;
-    }
-    const dx = e.clientX - this.fpLastLookPos.x;
-    const dy = e.clientY - this.fpLastLookPos.y;
-    this.fpLastLookPos = { x: e.clientX, y: e.clientY };
-    this.fpDragTravel += Math.hypot(dx, dy);
-
-    const lookSens = e.pointerType === 'touch' ? 0.0052 : 0.0042;
-    this.fpYaw -= dx * lookSens;
-    this.fpPitch = THREE.MathUtils.clamp(this.fpPitch - dy * lookSens, -0.95, 0.72);
-    this.playerRotY = this.fpYaw + Math.PI;
-  };
-
-  private onPointerCancel = (e: PointerEvent) => {
-    if (e.pointerId === this.fpLookPointerId) {
-      this.fpLookPointerId = null;
-    }
   };
 
   private onPointerUp = (e: PointerEvent) => {
     if (this.hrRoomActive) return;
-    const isLookPointer = e.pointerId === this.fpLookPointerId;
-    const dist = isLookPointer
-      ? this.fpDragTravel
-      : Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
-    if (isLookPointer) {
-      this.fpLookPointerId = null;
-    }
+    const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
     if (this.screenState !== 'playing') return;
     if (dist > 8) return;
 
@@ -1470,7 +1394,7 @@ export class ShopSceneController {
     this.pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
-    this.raycaster.setFromCamera(this.pointerNdc, this.activeCamera);
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera);
     const hits = this.raycaster.intersectObjects(this.world.interactables, false);
     const validHit = hits.find((h) => {
       let cur: THREE.Object3D | null = h.object;
@@ -1572,27 +1496,12 @@ export class ShopSceneController {
     }
   };
 
-  public setCameraMode(_mode: CameraViewMode) {
-    // Section 10: First-Person view mode is permanently disabled; lock camera to elevated Tycoon view
-    this.cameraMode = 'third';
-    this.fpLookPointerId = null;
-    this.world.playerRig.group.visible = true;
-    this.fpViewmodel.root.visible = false;
-    this.controls.enabled = this.screenState === 'playing';
-    this.activeCamera = this.camera;
-    this.controls.target.set(this.playerX, PLAYER_EYE_Y, this.playerZ);
-    this.camera.position.copy(this.controls.target).add(BASE_ISO_OFFSET);
-    this.controls.update();
-    this.renderer.render(this.scene, this.activeCamera);
-  }
-
   public setScreenState(next: GameScreenState) {
     this.screenState = next;
-    this.controls.enabled = next === 'playing' && this.cameraMode === 'third';
+    this.controls.enabled = next === 'playing';
     if (next !== 'playing') {
       this.clearHeldInputs();
-    }
-    if (next === 'playing' && this.cameraMode === 'third') {
+    } else {
       this.cameraResetting = true;
     }
     soundEngine.setForgeAmbient(
@@ -1786,9 +1695,6 @@ export class ShopSceneController {
     this.playerX = nextState.playerPos?.x ?? WAYPOINTS.playerSpawn.x;
     this.playerZ = nextState.playerPos?.z ?? WAYPOINTS.playerSpawn.z;
     this.playerRotY = Math.PI;
-    this.fpYaw = 0;
-    this.fpPitch = -0.08;
-    this.fpHeadBob = 0;
     this.clearCarryMesh(this.world.playerRig);
     this.playerCarrying = null;
     this.playerCarryingOrderId = null;
@@ -1910,10 +1816,7 @@ export class ShopSceneController {
 
     this.world.playerRig.group.position.set(this.playerX, 0, this.playerZ);
     this.world.playerRig.group.rotation.y = this.playerRotY;
-    this.world.playerRig.group.visible = this.cameraMode === 'third';
-    this.fpViewmodel.root.visible = this.cameraMode === 'first';
-    this.fpCamera.position.set(this.playerX, FP_EYE_HEIGHT, this.playerZ);
-    this.fpCamera.rotation.set(this.fpPitch, this.fpYaw, 0, 'YXZ');
+    this.world.playerRig.group.visible = true;
     const resetTarget = clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
       hall2Open: Boolean(this.tycoon.builtPads.hall_2_expansion),
       armyDriveThruOpen: Boolean(this.tycoon.builtPads.army_drive_thru),
@@ -2420,8 +2323,41 @@ export class ShopSceneController {
     return reward;
   }
 
-  public triggerClaimOfflineReward(): number {
-    const claimed = claimOfflineEarnings(this.state, this.tycoon);
+  public setAdBoostMultipliers(incomeMultiplier: number, speedMultiplier: number): void {
+    this.adIncomeMultiplier = Math.max(1, Number.isFinite(incomeMultiplier) ? incomeMultiplier : 1);
+    this.adSpeedMultiplier = Math.max(1, Number.isFinite(speedMultiplier) ? speedMultiplier : 1);
+  }
+
+  public grantAdBonusGold(amount: number): number {
+    const safeAmount = Math.max(0, Math.round(amount));
+    if (safeAmount <= 0) return 0;
+    this.state.gold += safeAmount;
+    soundEngine.playGoldenRewardChime();
+    this.emitParticles(this.playerX, 1.4, this.playerZ, 26, true);
+    this.syncWorldUpgradesAndStaff();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return safeAmount;
+  }
+
+  public setSandboxTestBoost(enabled: boolean): boolean {
+    const changed = toggleSandboxTestBoost(this.state, this.tycoon, enabled);
+    if (!changed) return false;
+    soundEngine.playUiClick(enabled ? 1.15 : 0.9);
+    this.syncWorldUpgradesAndStaff();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerClaimOfflineReward(multiplier = 1): number {
+    const baseClaimed = claimOfflineEarnings(this.state, this.tycoon);
+    const mult = Math.max(1, Math.round(multiplier));
+    const bonus = baseClaimed > 0 && mult > 1 ? baseClaimed * (mult - 1) : 0;
+    if (bonus > 0) {
+      this.state.gold += bonus;
+    }
+    const claimed = baseClaimed + bonus;
     if (claimed > 0) {
       const msg =
         this.state.language === 'ar'
@@ -3078,21 +3014,22 @@ export class ShopSceneController {
       }
     }
     if (totalCollected <= 0) return 0;
-    this.state.gold += totalCollected;
+    const boostedTotal = Math.round(totalCollected * this.adIncomeMultiplier);
+    this.state.gold += boostedTotal;
     this.factoryVfx.emitSparkleBurst(originWorldX, 0.92, originWorldZ, 0xfef08a, 14);
     soundEngine.playCoinPickupRising(0);
 
     // Project cash pile position to 2D viewport coordinates for HUD flying gold coins + counter bounce
-    _vec3.set(originWorldX, 0.85, originWorldZ).project(this.activeCamera);
+    _vec3.set(originWorldX, 0.85, originWorldZ).project(this.camera);
     const rect = this.renderer.domElement.getBoundingClientRect();
     const screenX = rect.left + ((_vec3.x + 1) * 0.5) * rect.width;
     const screenY = rect.top + ((1 - _vec3.y) * 0.5) * rect.height;
-    this.callbacks.onGoldCollected?.(totalCollected, screenX, screenY);
+    this.callbacks.onGoldCollected?.(boostedTotal, screenX, screenY);
 
     this.syncWorldUpgradesAndStaff();
     saveGameState(this.state);
     this.emitHudSnapshot();
-    return totalCollected;
+    return boostedTotal;
   }
 
   private disposeChildGeometries(root: THREE.Object3D) {
@@ -3472,9 +3409,7 @@ export class ShopSceneController {
     if (!smith.unlocked || !smith.activeCraft) return false;
     const bay = SMITH_BAY_POSITIONS[smithIndex];
     this.playerWorkSwing = 0.25;
-    if (this.cameraMode === 'third') {
-      this.playerRotY = Math.atan2(bay.anvilX - this.playerX, bay.anvilZ - this.playerZ);
-    }
+    this.playerRotY = Math.atan2(bay.anvilX - this.playerX, bay.anvilZ - this.playerZ);
     const completed = advanceBlacksmithCrafting(this.state, smithIndex, boostSeconds);
     this.emitParticles(bay.anvilX, 1.15, bay.anvilZ, 6, false);
     soundEngine.playForgeStrike(this.state.shopTier >= 3);
@@ -3676,9 +3611,7 @@ export class ShopSceneController {
       return true;
     }
 
-    if (this.cameraMode === 'third') {
-      this.playerRotY = Math.atan2(front.agent.x - this.playerX, front.agent.z - this.playerZ);
-    }
+    this.playerRotY = Math.atan2(front.agent.x - this.playerX, front.agent.z - this.playerZ);
     if (outcome === 'started_paying') {
       this.playerWorkSwing = 0.25;
       soundEngine.playUiClick(1.15);
@@ -4551,22 +4484,10 @@ export class ShopSceneController {
     let inX = this.joystickVec.x;
     let inY = this.joystickVec.y;
 
-    if (this.cameraMode === 'first') {
-      const turnDir =
-        (this.keysDown.has('arrowleft') ? 1 : 0) - (this.keysDown.has('arrowright') ? 1 : 0);
-      if (turnDir !== 0) {
-        this.fpYaw += turnDir * 2.2 * dt;
-      }
-      if (this.keysDown.has('a')) inX -= 1;
-      if (this.keysDown.has('d')) inX += 1;
-      if (this.keysDown.has('w') || this.keysDown.has('arrowup')) inY += 1;
-      if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) inY -= 1;
-    } else {
-      if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) inX -= 1;
-      if (this.keysDown.has('d') || this.keysDown.has('arrowright')) inX += 1;
-      if (this.keysDown.has('w') || this.keysDown.has('arrowup')) inY += 1;
-      if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) inY -= 1;
-    }
+    if (this.keysDown.has('a') || this.keysDown.has('arrowleft')) inX -= 1;
+    if (this.keysDown.has('d') || this.keysDown.has('arrowright')) inX += 1;
+    if (this.keysDown.has('w') || this.keysDown.has('arrowup')) inY += 1;
+    if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) inY -= 1;
 
     const mag = Math.hypot(inX, inY);
     let movedDist = 0;
@@ -4575,16 +4496,11 @@ export class ShopSceneController {
       const nx = inX / mag;
       const ny = inY / mag;
 
-      if (this.cameraMode === 'first') {
-        _camFwd.set(-Math.sin(this.fpYaw), 0, -Math.cos(this.fpYaw));
-        _camRight.set(Math.cos(this.fpYaw), 0, -Math.sin(this.fpYaw));
-      } else {
-        this.camera.getWorldDirection(_camFwd);
-        _camFwd.y = 0;
-        if (_camFwd.lengthSq() < 1e-6) _camFwd.set(-1, 0, -1);
-        _camFwd.normalize();
-        _camRight.crossVectors(_camFwd, _up).normalize();
-      }
+      this.camera.getWorldDirection(_camFwd);
+      _camFwd.y = 0;
+      if (_camFwd.lengthSq() < 1e-6) _camFwd.set(-1, 0, -1);
+      _camFwd.normalize();
+      _camRight.crossVectors(_camFwd, _up).normalize();
 
       const worldDx = _camRight.x * nx + _camFwd.x * ny;
       const worldDz = _camRight.z * nx + _camFwd.z * ny;
@@ -4592,6 +4508,7 @@ export class ShopSceneController {
       const speed =
         PLAYER_SPEED *
         getPlayerSpeedMultiplier(this.tycoon.playerSpeedLevel) *
+        this.adSpeedMultiplier *
         this.moveSensitivity;
       const targetX = this.playerX + worldDx * speed * clampedMag * dt;
       const targetZ = this.playerZ + worldDz * speed * clampedMag * dt;
@@ -4611,7 +4528,7 @@ export class ShopSceneController {
       this.state.playerPos.x = Number(this.playerX.toFixed(3));
       this.state.playerPos.z = Number(this.playerZ.toFixed(3));
 
-      if (this.cameraMode === 'third' && Math.hypot(worldDx, worldDz) > 0.001) {
+      if (Math.hypot(worldDx, worldDz) > 0.001) {
         const targetRot = Math.atan2(worldDx, worldDz);
         let diff = targetRot - this.playerRotY;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -4625,14 +4542,6 @@ export class ShopSceneController {
         soundEngine.playFootstep(this.state.shopTier >= 2 || this.playerZ > 7.2);
         this.emitDustPuff(this.playerX, this.playerZ);
       }
-    }
-
-    if (this.cameraMode === 'first') {
-      this.playerRotY = this.fpYaw + Math.PI;
-      const targetBob = movedDist > 0.002 ? Math.sin(this.playerWalkCycle * 1.4) * 0.032 : 0;
-      this.fpHeadBob = THREE.MathUtils.lerp(this.fpHeadBob, targetBob, expSmoothingFactor(14, dt));
-    } else {
-      this.fpHeadBob = 0;
     }
 
     // 1. Stepping onto an active Ground Build Pad fills its live progress bar & streams 3D gold coins into it
@@ -4797,9 +4706,18 @@ export class ShopSceneController {
               slotPos.z,
             );
             const cId = getUnifiedCounterForWeapon(matchedRackWeapon);
-            const bayRig = matchedRackPadId
-              ? this.tycoonRigs.unifiedCounters[cId]?.bays[matchedRackPadId]
-              : this.tycoonRigs.unifiedCounters[cId]?.getBaysForWeapon(matchedRackWeapon)[0];
+            const receivingSlot = resolveRackSlotForInventoryIndex(
+              this.tycoon,
+              matchedRackWeapon,
+              targetSlotIdx,
+            );
+            const weaponBays =
+              this.tycoonRigs.unifiedCounters[cId]?.getBaysForWeapon(matchedRackWeapon) ?? [];
+            const bayRig =
+              weaponBays.find((b) => b.rackSlot === receivingSlot) ??
+              (matchedRackPadId
+                ? this.tycoonRigs.unifiedCounters[cId]?.bays[matchedRackPadId]
+                : weaponBays[0]);
             if (bayRig) {
               this.triggerElasticBounce(bayRig.bayGroup);
             }
@@ -5197,16 +5115,12 @@ export class ShopSceneController {
       this.state.shopTier,
       this.customers.map((c) => c.agent),
     );
-    const targetCfg = WEAPON_CATALOG[targetWeapon];
-    const secondaryRackBuilt = Boolean(this.tycoon.builtPads[targetCfg.secondaryRackPadId]);
-    const perRackCap = getPerRackCapacityForWeapon(this.tycoon, targetWeapon);
-    const chosenRackSlot: 1 | 2 =
-      secondaryRackBuilt &&
-      ((this.state.inventory[targetWeapon] ?? 0) > perRackCap
-        ? Math.random() < 0.55
-        : Math.random() < 0.35)
-        ? 2
-        : 1;
+    const chosenRackSlot: 1 | 2 = resolveTargetRackSlotForCustomer(
+      this.tycoon,
+      targetWeapon,
+      this.state.inventory[targetWeapon] ?? 0,
+      Math.random(),
+    );
     const basePath = buildTycoonEnterAndBrowsePath(
       side,
       targetWeapon,
@@ -5259,6 +5173,7 @@ export class ShopSceneController {
       browsedRacksCount: 0,
       maxBrowseRacks: 1,
       rackSlotIndex,
+      targetRackSlot: chosenRackSlot,
       targetExtraShelfHall,
       assignedCheckout: 1,
       paymentCompleted: false,
@@ -5552,10 +5467,11 @@ export class ShopSceneController {
               const p1 = getTycoonRackLookTarget(desired, 1);
               const p2 = getTycoonRackLookTarget(desired, 2);
               const use2 =
-                isTycoonWeaponId(desired) &&
-                Boolean(this.tycoon.builtPads[WEAPON_CATALOG[desired].secondaryRackPadId]) &&
-                Math.hypot(agent.x - p2.x, agent.z - p2.z) <
-                  Math.hypot(agent.x - p1.x, agent.z - p1.z);
+                agent.targetRackSlot === 2 ||
+                (isTycoonWeaponId(desired) &&
+                  Boolean(this.tycoon.builtPads[WEAPON_CATALOG[desired].secondaryRackPadId]) &&
+                  Math.hypot(agent.x - p2.x, agent.z - p2.z) <
+                    Math.hypot(agent.x - p1.x, agent.z - p1.z));
               const look = use2 ? p2 : p1;
               agent.rotY = Math.atan2(look.x - agent.x, look.z - agent.z);
             }
@@ -5579,10 +5495,11 @@ export class ShopSceneController {
             const p1 = getTycoonRackLookTarget(desired, 1);
             const p2 = getTycoonRackLookTarget(desired, 2);
             const use2 =
-              isTycoonWeaponId(desired) &&
-              Boolean(this.tycoon.builtPads[WEAPON_CATALOG[desired].secondaryRackPadId]) &&
-              Math.hypot(agent.x - p2.x, agent.z - p2.z) <
-                Math.hypot(agent.x - p1.x, agent.z - p1.z);
+              agent.targetRackSlot === 2 ||
+              (isTycoonWeaponId(desired) &&
+                Boolean(this.tycoon.builtPads[WEAPON_CATALOG[desired].secondaryRackPadId]) &&
+                Math.hypot(agent.x - p2.x, agent.z - p2.z) <
+                  Math.hypot(agent.x - p1.x, agent.z - p1.z));
             const look = use2 ? p2 : p1;
             const baseYaw = Math.atan2(look.x - agent.x, look.z - agent.z);
             agent.rotY = baseYaw + Math.sin(agent.phaseTimer * 3.6) * 0.16;
@@ -5635,16 +5552,23 @@ export class ShopSceneController {
 
             if (pickedWeapons.length > 0) {
               const mainW = pickedWeapons[0];
+              const pickupSlotIdx = (() => {
+                const remInv = Math.max(0, this.state.inventory[mainW] ?? 0);
+                if (isTycoonWeaponId(mainW)) {
+                  const perCap = getPerRackCapacityForWeapon(this.tycoon, mainW);
+                  if (agent.targetRackSlot === 2 && this.tycoon.builtPads[WEAPON_CATALOG[mainW].secondaryRackPadId]) {
+                    return Math.max(perCap, remInv);
+                  }
+                }
+                return remInv;
+              })();
               const originPos = pickedFromExtraHall
                 ? {
                     x: (pickedFromExtraHall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS).x,
                     y: 1.25,
                     z: (pickedFromExtraHall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS).z,
                   }
-                : this.getRackSlotWorldPosition(
-                    mainW,
-                    Math.max(0, this.state.inventory[mainW] ?? 0),
-                  );
+                : this.getRackSlotWorldPosition(mainW, pickupSlotIdx);
               this.spawnWeaponTransferArc(
                 mainW,
                 originPos.x,
@@ -5979,7 +5903,7 @@ export class ShopSceneController {
       rig.badgePlane.quaternion
         .copy(rig.group.quaternion)
         .invert()
-        .multiply(this.activeCamera.quaternion);
+        .multiply(this.camera.quaternion);
       if (rig.badgePlane.visible) {
         const baseCloudY = agent.kind === 'golden' ? 2.25 : 2.08;
         rig.badgePlane.position.y = baseCloudY + Math.sin(this.elapsed * 2.8 + i * 1.1) * 0.045;
@@ -6193,13 +6117,12 @@ export class ShopSceneController {
         if (dropTarget === 'extra_hall2') {
           return { x: EXTRA_RACK_HALL2_STAND_SPOT.x, z: EXTRA_RACK_HALL2_STAND_SPOT.z };
         }
-        const cfg = WEAPON_CATALOG[weaponId];
-        const perRackCap = getPerRackCapacityForWeapon(this.tycoon, weaponId);
-        const rackSlot: 1 | 2 =
-          Boolean(this.tycoon.builtPads[cfg.secondaryRackPadId]) &&
-          (this.state.inventory[weaponId] ?? 0) >= perRackCap
-            ? 2
-            : 1;
+        const rackSlot: 1 | 2 = resolveTargetRackSlotForDeposit(
+          this.tycoon,
+          weaponId,
+          this.state.inventory[weaponId] ?? 0,
+          reservedRackDeliveries[weaponId] ?? 0,
+        );
         return getTycoonRackWorkerDropSlot(weaponId, worker.slotIndex, rackSlot);
       };
 
@@ -6446,12 +6369,14 @@ export class ShopSceneController {
                   slotPos.z,
                 );
                 const cId = getUnifiedCounterForWeapon(targetW);
-                const perRackCap = getPerRackCapacityForWeapon(this.tycoon, targetW);
+                const receivingSlot = resolveRackSlotForInventoryIndex(
+                  this.tycoon,
+                  targetW,
+                  targetSlotIdx,
+                );
                 const weaponBays = this.tycoonRigs.unifiedCounters[cId]?.getBaysForWeapon(targetW) ?? [];
                 const bayRig =
-                  targetSlotIdx >= perRackCap && weaponBays[1]?.lastBuilt
-                    ? weaponBays[1]
-                    : weaponBays[0];
+                  weaponBays.find((b) => b.rackSlot === receivingSlot) ?? weaponBays[0];
                 if (bayRig) {
                   this.triggerElasticBounce(bayRig.bayGroup);
                 }
@@ -6806,28 +6731,29 @@ export class ShopSceneController {
     );
     this.emitParticles(originX, 0.85, originZ, 12, true);
 
+    const boostedPileGold = Math.round(pileGold * this.adIncomeMultiplier);
     if (which === 1) {
-      this.spawnFloatingProfitSprite(originX, 2.05, originZ, pileGold);
+      this.spawnFloatingProfitSprite(originX, 2.05, originZ, boostedPileGold);
     } else if (which === 2) {
-      this.spawnFloatingProfitSprite(originX, 2.05, originZ, pileGold);
+      this.spawnFloatingProfitSprite(originX, 2.05, originZ, boostedPileGold);
     } else {
-      this.spawnFloatingProfitSprite(ARMY_CASH_PILE_POS.x, 2.05, ARMY_CASH_PILE_POS.z, pileGold);
+      this.spawnFloatingProfitSprite(ARMY_CASH_PILE_POS.x, 2.05, ARMY_CASH_PILE_POS.z, boostedPileGold);
     }
 
-    this.state.gold += pileGold;
+    this.state.gold += boostedPileGold;
     soundEngine.playCoinPickupRising(0);
 
     if (!this.hrRoomActive) {
-      _vec3.set(originX, 0.85, originZ).project(this.activeCamera);
+      _vec3.set(originX, 0.85, originZ).project(this.camera);
       const rect = this.renderer.domElement.getBoundingClientRect();
       const screenX = rect.left + ((_vec3.x + 1) * 0.5) * rect.width;
       const screenY = rect.top + ((1 - _vec3.y) * 0.5) * rect.height;
-      this.callbacks.onGoldCollected?.(pileGold, screenX, screenY);
+      this.callbacks.onGoldCollected?.(boostedPileGold, screenX, screenY);
     }
 
     saveGameState(this.state);
     this.emitHudSnapshot();
-    return pileGold;
+    return boostedPileGold;
   }
 
   private updateTreasurer(dt: number, leanAlpha: number) {
@@ -7039,64 +6965,7 @@ export class ShopSceneController {
     }
   }
 
-  private updateFirstPersonViewmodel() {
-    if (this.cameraMode !== 'first') return;
-    const vm = this.fpViewmodel;
-    const desiredTier = this.playerCarrying
-      ? getWeaponVisualTier(this.state.productLevels[this.playerCarrying] ?? 1)
-      : 1;
-
-    if (this.fpCarriedWeapon !== this.playerCarrying || this.fpCarriedTier !== desiredTier) {
-      while (vm.carryAnchor.children.length > 0) {
-        const child = vm.carryAnchor.children[0];
-        vm.carryAnchor.remove(child);
-        this.disposeChildGeometries(child);
-      }
-      if (this.playerCarrying) {
-        const fpMesh = this.createGripPivotedWeapon(this.playerCarrying);
-        fpMesh.rotation.set(0.28, 0.14, -0.12);
-        vm.carryAnchor.add(fpMesh);
-      }
-      this.fpCarriedWeapon = this.playerCarrying;
-      this.fpCarriedTier = desiredTier;
-    }
-
-    const breathe = Math.sin(this.elapsed * 2.4) * 0.006;
-    const swayY = Math.sin(this.playerWalkCycle * 1.4) * 0.012;
-    const swayX = Math.cos(this.playerWalkCycle * 0.7) * 0.01;
-
-    if (this.playerCarrying) {
-      vm.carryAnchor.visible = true;
-      vm.hammerGroup.visible = false;
-      vm.leftHand.position.set(-0.16 + swayX, -0.21 + breathe + swayY, -0.43);
-      vm.rightHand.position.set(0.16 + swayX, -0.21 + breathe - swayY, -0.43);
-      vm.leftHand.rotation.set(0.2, 0.36, -0.24);
-      vm.rightHand.rotation.set(0.2, -0.36, 0.24);
-      vm.carryAnchor.position.set(-0.07 + swayX, -0.18 + breathe + swayY, -0.49);
-    } else {
-      vm.carryAnchor.visible = false;
-      vm.hammerGroup.visible = false;
-      vm.leftHand.position.set(-0.19 + swayX, -0.285 + breathe + swayY, -0.44);
-      vm.rightHand.position.set(0.19 + swayX, -0.285 + breathe - swayY, -0.43);
-      vm.leftHand.rotation.set(0.08, 0.28, -0.22);
-      vm.rightHand.rotation.set(0.08, -0.24, 0.22);
-    }
-  }
-
   private updateCameraFraming(dt: number) {
-    if (this.cameraMode === 'first') {
-      const followAlpha = 1 - Math.exp(-18.0 * dt);
-      this.fpCamera.position.x = THREE.MathUtils.lerp(this.fpCamera.position.x, this.playerX, followAlpha);
-      this.fpCamera.position.y = THREE.MathUtils.lerp(
-        this.fpCamera.position.y,
-        FP_EYE_HEIGHT + this.fpHeadBob,
-        followAlpha,
-      );
-      this.fpCamera.position.z = THREE.MathUtils.lerp(this.fpCamera.position.z, this.playerZ, followAlpha);
-      this.fpCamera.rotation.set(this.fpPitch, this.fpYaw, 0, 'YXZ');
-      return;
-    }
-
     // FIXED ISOMETRIC FOLLOW CAMERA (locked zoom & rotation, clamped neatly inside shop bounds)
     const hall2Open = Boolean(this.tycoon?.builtPads.hall_2_expansion);
     const armyDriveThruOpen = Boolean(this.tycoon?.builtPads.army_drive_thru);
@@ -7255,6 +7124,9 @@ export class ShopSceneController {
             },
             xpGrantedFlags: { ...this.tycoon.xpGrantedFlags },
             rackLevels: { ...ensureTycoonRackLevelsMap(this.tycoon) },
+            sandboxBoostBackup: this.tycoon.sandboxBoostBackup
+              ? { ...this.tycoon.sandboxBoostBackup }
+              : undefined,
           }
         : undefined,
       maxPerWeapon,
@@ -7346,7 +7218,6 @@ export class ShopSceneController {
 
     tickWorld1AnimatedProps(totalDt, this.elapsed);
 
-    this.updateFirstPersonViewmodel();
     this.updateCameraFraming(totalDt);
     this.renderActiveView(Math.min(totalDt, 0.05));
     this.scheduleNextFrame();
@@ -7398,7 +7269,7 @@ export class ShopSceneController {
       return;
     }
 
-    this.renderer.render(this.scene, this.activeCamera);
+    this.renderer.render(this.scene, this.camera);
   }
 
   private scheduleNextFrame() {
@@ -7444,9 +7315,7 @@ export class ShopSceneController {
     window.clearTimeout(this.frameId);
     this.resizeObserver.disconnect();
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDown);
-    this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove);
     this.renderer.domElement.removeEventListener('pointerup', this.onPointerUp);
-    this.renderer.domElement.removeEventListener('pointercancel', this.onPointerCancel);
     this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
