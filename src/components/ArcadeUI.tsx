@@ -73,13 +73,42 @@ export const IconTile: React.FC<{
   children: React.ReactNode;
   size?: 'sm' | 'md' | 'lg';
 }> = ({ tone, children, size = 'md' }) => {
-  const dim = size === 'lg' ? 'h-14 w-14 rounded-[16px]' : size === 'sm' ? 'h-9 w-9 rounded-[11px]' : 'h-11 w-11 rounded-[13px]';
+  const dim =
+    size === 'lg'
+      ? 'h-12 w-12 rounded-[14px]'
+      : size === 'sm'
+        ? 'h-8 w-8 rounded-[10px]'
+        : 'h-9 w-9 rounded-[11px]';
   return (
     <div
-      className={`abtn abtn-${tone} ${dim} pointer-events-none shrink-0 !cursor-default !gap-0 text-white`}
-      style={{ boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.45), 0 3px 0 var(--abtn-edge)' }}
+      className={`abtn abtn-${tone} ${dim} pointer-events-none shrink-0 !cursor-default !gap-0 !border-2 text-white`}
+      style={{ boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.45), 0 2.5px 0 var(--abtn-edge)' }}
     >
       {children}
+    </div>
+  );
+};
+
+const PROGRESS_FILL_CLASS: Record<ArcadeTone, string> = {
+  green: 'bg-gradient-to-b from-[#8ef060] to-[#3fbb33]',
+  orange: 'bg-gradient-to-b from-[#ffc955] to-[#f48a12]',
+  blue: 'bg-gradient-to-b from-[#6cb6ff] to-[#2f73e6]',
+  purple: 'bg-gradient-to-b from-[#c49bff] to-[#7e4ee0]',
+  red: 'bg-gradient-to-b from-[#ff7a6b] to-[#e2392d]',
+  gold: 'bg-gradient-to-b from-[#ffe27a] to-[#f2b01e]',
+  gray: 'bg-gradient-to-b from-[#c8ccd6] to-[#9aa0ae]',
+};
+
+/** Lightweight glossy progress bar used inside compact upgrade cards. */
+export const ArcadeProgressBar: React.FC<{
+  value01: number;
+  tone?: ArcadeTone;
+  className?: string;
+}> = ({ value01, tone = 'green', className = '' }) => {
+  const pct = Math.max(0, Math.min(100, Math.round(value01 * 100)));
+  return (
+    <div className={`aprogress-track ${className}`} role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+      <div className={`aprogress-fill ${PROGRESS_FILL_CLASS[tone]}`} style={{ width: `${pct}%` }} />
     </div>
   );
 };
@@ -97,15 +126,17 @@ export const LevelPips: React.FC<{ level: number; max: number; tone?: ArcadeTone
         ? 'bg-gradient-to-b from-[#ffc955] to-[#f48a12] border-[#a14f00]'
         : tone === 'purple'
           ? 'bg-gradient-to-b from-[#c49bff] to-[#7e4ee0] border-[#4a2896]'
-          : tone === 'gold'
-            ? 'bg-gradient-to-b from-[#ffe27a] to-[#f2b01e] border-[#9a6400]'
-            : 'bg-gradient-to-b from-[#8ef060] to-[#3fbb33] border-[#237a1f]';
+          : tone === 'red'
+            ? 'bg-gradient-to-b from-[#ff7a6b] to-[#e2392d] border-[#951f16]'
+            : tone === 'gold'
+              ? 'bg-gradient-to-b from-[#ffe27a] to-[#f2b01e] border-[#9a6400]'
+              : 'bg-gradient-to-b from-[#8ef060] to-[#3fbb33] border-[#237a1f]';
   return (
     <div className="inline-flex items-center gap-[3px]" aria-label={`${level}/${max}`}>
       {Array.from({ length: max }, (_, i) => (
         <span
           key={i}
-          className={`h-[9px] w-[18px] rounded-full border-[1.5px] ${
+          className={`h-[7px] w-[14px] rounded-full border-[1.5px] ${
             i < level ? fill : 'border-[#d8c7a4] bg-[#efe4cc]'
           }`}
         />
@@ -128,15 +159,15 @@ export const BuyButton: React.FC<{
   onClick?: () => void;
   wide?: boolean;
 }> = ({ state, cost = 0, lockLabel, maxLabel = 'الأقصى', label, tone = 'green', testId, onClick, wide = false }) => {
-  const size = wide ? 'h-12 w-full px-4' : 'h-11 min-w-[92px] px-2.5';
+  const size = wide ? 'h-10 w-full px-3.5' : 'h-9 min-w-[82px] px-2';
   if (state === 'max') {
     return (
       <div
         data-testid={testId}
-        className={`abtn abtn-gold ${size} pointer-events-none !cursor-default`}
+        className={`abtn abtn-gold ${size} pointer-events-none !cursor-default !rounded-[11px] !border-2`}
       >
-        <Star className="h-4 w-4 fill-white text-white drop-shadow-[0_1px_0_#7a4a00]" />
-        <span className="font-game txt-stroke-sm stroke-gold text-[14px] font-extrabold">{maxLabel}</span>
+        <Star className="h-3.5 w-3.5 fill-white text-white drop-shadow-[0_1px_0_#7a4a00]" />
+        <span className="whitespace-nowrap font-game txt-stroke-sm stroke-gold text-[12px] font-extrabold">{maxLabel}</span>
       </div>
     );
   }
@@ -151,24 +182,24 @@ export const BuyButton: React.FC<{
         e.stopPropagation();
         onClick?.();
       }}
-      className={`abtn abtn-${btnTone} ${size} font-game`}
+      className={`abtn abtn-${btnTone} ${size} !rounded-[11px] !border-2 font-game`}
     >
       {state === 'locked' ? (
         <>
-          <Lock className="h-4 w-4 text-white drop-shadow-[0_1px_0_#5b606b]" strokeWidth={3} />
-          <span className="txt-stroke-sm stroke-gray text-[13px] font-extrabold">{lockLabel}</span>
+          <Lock className="h-3.5 w-3.5 shrink-0 text-white drop-shadow-[0_1px_0_#5b606b]" strokeWidth={3} />
+          <span className="whitespace-nowrap txt-stroke-sm stroke-gray text-[12px] font-extrabold">{lockLabel}</span>
         </>
       ) : (
         <>
           {label && (
-            <span className={`txt-stroke-sm ${strokeFor(btnTone)} text-[15px] font-extrabold`}>{label}</span>
+            <span className={`whitespace-nowrap txt-stroke-sm ${strokeFor(btnTone)} text-[13px] font-extrabold`}>{label}</span>
           )}
           {cost > 0 && (
             <>
-              <ArcadeCoin className={wide ? 'h-6 w-6' : 'h-5 w-5'} />
+              <ArcadeCoin className={wide ? 'h-5 w-5' : 'h-4 w-4'} />
               <span
                 dir="ltr"
-                className={`txt-stroke-sm ${strokeFor(btnTone)} ${wide ? 'text-[17px]' : 'text-[15px]'} font-extrabold tabular-nums`}
+                className={`whitespace-nowrap txt-stroke-sm ${strokeFor(btnTone)} ${wide ? 'text-[15px]' : 'text-[13px]'} font-extrabold tabular-nums`}
               >
                 {formatCompact(cost)}
               </span>
@@ -197,7 +228,7 @@ export const StatChange: React.FC<{
 }> = ({ icon, from, to, testId }) => (
   <span
     data-testid={testId}
-    className="inline-flex items-center gap-1 rounded-lg bg-[#f4ead6] px-1.5 py-[1px] text-[11px] font-extrabold text-[#5b5f73]"
+    className="inline-flex items-center gap-1 rounded-md bg-[#f4ead6] px-1.5 py-[1px] text-[10.5px] font-extrabold leading-tight text-[#5b5f73]"
   >
     {icon}
     <span className="tabular-nums text-[#2b3150]">{from}</span>
@@ -210,7 +241,7 @@ export const StatChange: React.FC<{
   </span>
 );
 
-/** One compact upgrade row: [icon] title/pips/stats [buy]. */
+/** One compact upgrade row: [icon] title/pips/progress/stats [buy]. */
 export const UpgradeRow: React.FC<{
   testId?: string;
   icon: React.ReactNode;
@@ -218,19 +249,23 @@ export const UpgradeRow: React.FC<{
   title: React.ReactNode;
   badge?: React.ReactNode;
   pips?: { level: number; max: number; tone?: ArcadeTone };
+  progress01?: number;
   stats?: React.ReactNode;
   action: React.ReactNode;
-}> = ({ testId, icon, iconTone, title, badge, pips, stats, action }) => (
-  <div data-testid={testId} className="arow flex items-center gap-2.5 rounded-[16px] p-2">
-    <IconTile tone={iconTone}>{icon}</IconTile>
+}> = ({ testId, icon, iconTone, title, badge, pips, progress01, stats, action }) => (
+  <div data-testid={testId} className="arow flex items-center gap-2 rounded-[14px] px-2 py-1.5">
+    <IconTile tone={iconTone} size="md">{icon}</IconTile>
     <div className="min-w-0 flex-1">
-      <div className="flex items-center gap-1.5">
-        <span className="truncate font-game text-[14px] font-extrabold leading-tight text-[#26304d]">{title}</span>
+      <div className="flex flex-wrap items-center gap-1">
+        <span className="font-game text-[13px] font-extrabold leading-tight text-[#26304d]">{title}</span>
         {badge}
       </div>
-      {pips && (
-        <div className="mt-1">
-          <LevelPips level={pips.level} max={pips.max} tone={pips.tone ?? iconTone} />
+      {(pips || progress01 !== undefined) && (
+        <div className="mt-1 flex items-center gap-1.5">
+          {pips && <LevelPips level={pips.level} max={pips.max} tone={pips.tone ?? iconTone} />}
+          {progress01 !== undefined && (
+            <ArcadeProgressBar value01={progress01} tone={pips?.tone ?? iconTone} className="max-w-[96px]" />
+          )}
         </div>
       )}
       {stats && <div className="mt-1 flex flex-wrap items-center gap-1">{stats}</div>}
@@ -246,7 +281,7 @@ export const CloseButton: React.FC<{
   testId?: string;
 }> = ({
   onClose,
-  className = 'absolute -top-3 -left-3',
+  className = 'absolute -top-2.5 -left-2',
   testId = 'tycoon-modal-close',
 }) => (
   <button
@@ -254,24 +289,28 @@ export const CloseButton: React.FC<{
     onClick={onClose}
     data-testid={testId}
     aria-label="إغلاق"
-    className={`abtn abtn-red z-30 h-10 w-10 !rounded-full !border-[3px] ${className}`}
-    style={{ borderColor: '#ffffff', boxShadow: '0 3px 0 #951f16, 0 6px 12px rgba(0,0,0,0.3)' }}
+    className={`abtn abtn-red z-30 h-8 w-8 !rounded-full !border-[2.5px] ${className}`}
+    style={{ borderColor: '#ffffff', boxShadow: '0 2.5px 0 #951f16, 0 4px 10px rgba(0,0,0,0.28)' }}
   >
-    <X className="h-5 w-5 text-white drop-shadow-[0_1px_0_#951f16]" strokeWidth={4} />
+    <X className="h-4 w-4 text-white drop-shadow-[0_1px_0_#951f16]" strokeWidth={4} />
   </button>
 );
 
 /** Gold balance chip shown inside popups. */
 export const GoldChip: React.FC<{ gold: number }> = ({ gold }) => (
-  <div className="inline-flex items-center gap-1 rounded-full border-2 border-[#1d2747] bg-[#26304d] py-[1px] pl-2.5 pr-1 shadow-[0_2px_0_#1d2747]">
-    <ArcadeCoin className="h-5 w-5" />
-    <span dir="ltr" className="font-game txt-stroke-sm text-[13px] font-extrabold tabular-nums">
+  <div className="inline-flex items-center gap-1 rounded-full border-2 border-[#1d2747] bg-[#26304d] py-[1px] pl-2 pr-1 shadow-[0_2px_0_#1d2747]">
+    <ArcadeCoin className="h-4 w-4" />
+    <span dir="ltr" className="font-game txt-stroke-sm text-[12px] font-extrabold tabular-nums">
       {Math.round(gold).toLocaleString('en-US')}
     </span>
   </div>
 );
 
-/** Compact centered popup with colored ribbon header (Pizza-Ready style). */
+/**
+ * Compact Pizza-Ready style popup:
+ * - variant="sheet" (default): lightweight lower-half sheet leaving the live 3D shop clearly visible above.
+ * - variant="card": compact floating card for quick alerts (offline reward, golden customer, pause).
+ */
 export const ArcadePopup: React.FC<{
   title: string;
   tone: ArcadeTone;
@@ -280,6 +319,7 @@ export const ArcadePopup: React.FC<{
   onClose: () => void;
   children: React.ReactNode;
   maxWidth?: string;
+  variant?: 'sheet' | 'card';
   closeTestId?: string;
   dialogTestId?: string;
 }> = ({
@@ -289,43 +329,70 @@ export const ArcadePopup: React.FC<{
   gold,
   onClose,
   children,
-  maxWidth = 'max-w-[372px]',
+  maxWidth = 'max-w-[388px]',
+  variant = 'sheet',
   closeTestId = 'tycoon-modal-close',
   dialogTestId,
-}) => (
-  <div
-    className="anim-fade-in fixed inset-0 z-50 flex items-center justify-center bg-[#0a1020]/55 p-4"
-    dir="rtl"
-    onClick={onClose}
-  >
+}) => {
+  const isSheet = variant === 'sheet';
+  return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      data-testid={dialogTestId}
-      className={`anim-panel-in relative w-full ${maxWidth} pt-5`}
-      onClick={(e) => e.stopPropagation()}
+      className={`anim-fade-in fixed inset-0 z-50 flex justify-center ${
+        isSheet
+          ? 'items-end bg-gradient-to-t from-[#080d1a]/52 via-[#0a1020]/14 to-transparent px-2 pb-2 pt-16 sm:px-4 sm:pb-3'
+          : 'items-end bg-[#0a1020]/35 px-3 pb-5 pt-12 sm:items-center sm:p-4'
+      }`}
+      dir="rtl"
+      onClick={onClose}
     >
-      {/* Ribbon header */}
-      <div className="absolute inset-x-0 top-0 z-20 flex justify-center">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        data-testid={dialogTestId}
+        className={`${isSheet ? 'anim-sheet-in' : 'anim-panel-in'} relative w-full ${maxWidth} pt-4`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Compact Ribbon Header */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-3">
+          <div className="flex items-center gap-1.5">
+            {gold !== undefined && (
+              <div className="pointer-events-auto">
+                <GoldChip gold={gold} />
+              </div>
+            )}
+          </div>
+          <div
+            className={`abtn abtn-${tone} pointer-events-none !cursor-default h-9 !rounded-[13px] !border-[2.5px] px-3.5`}
+            style={{
+              borderColor: '#1d2747',
+              boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.45), 0 3px 0 #1d2747',
+            }}
+          >
+            {icon && <span className="text-white drop-shadow-[0_1.5px_0_rgba(29,39,71,0.8)]">{icon}</span>}
+            <h2 className={`whitespace-nowrap font-game txt-stroke-sm ${strokeFor(tone)} text-[16px] font-extrabold leading-none`}>
+              {title}
+            </h2>
+          </div>
+          <div className="w-8 shrink-0" />
+        </div>
+
+        <CloseButton onClose={onClose} testId={closeTestId} className="absolute top-0.5 left-1.5" />
+
         <div
-          className={`abtn abtn-${tone} pointer-events-none !cursor-default h-11 min-w-[62%] !rounded-[16px] !border-[3px] px-5`}
-          style={{ borderColor: '#1d2747', boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.45), 0 4px 0 #1d2747' }}
+          className={`${
+            isSheet ? 'apanel-sheet rounded-[22px]' : 'apanel-body rounded-[22px]'
+          } relative px-2.5 pb-2.5 pt-7`}
         >
-          {icon && <span className="text-white drop-shadow-[0_2px_0_rgba(29,39,71,0.8)]">{icon}</span>}
-          <h2 className={`font-game txt-stroke ${strokeFor(tone)} text-[20px] font-extrabold leading-none`}>{title}</h2>
+          <div
+            className={`no-scrollbar space-y-1.5 overflow-y-auto px-0.5 pb-0.5 pt-0.5 ${
+              isSheet ? 'max-h-[45vh] sm:max-h-[48vh]' : 'max-h-[54vh]'
+            }`}
+          >
+            {children}
+          </div>
         </div>
       </div>
-      <CloseButton onClose={onClose} testId={closeTestId} className="absolute top-1 -left-2" />
-
-      <div className="apanel-body relative rounded-[24px] px-3 pb-3 pt-9">
-        {gold !== undefined && (
-          <div className="mb-2 flex justify-center">
-            <GoldChip gold={gold} />
-          </div>
-        )}
-        <div className="no-scrollbar max-h-[62vh] space-y-2 overflow-y-auto px-0.5 pb-1 pt-0.5">{children}</div>
-      </div>
     </div>
-  </div>
-);
+  );
+};

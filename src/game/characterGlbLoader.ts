@@ -14,7 +14,63 @@ export type CharacterGlbId =
   | 'Peasant'
   | 'Priestess';
 
-export type CharacterGlbClipName = 'idle' | 'walk' | 'run' | 'attack' | 'special';
+export type CharacterGlbClipName = 'idle' | 'walk' | 'run' | 'attack' | 'special' | 'pickup';
+
+export interface UpperBodyBoneTargets {
+  upperArmL?: THREE.Quaternion;
+  lowerArmL?: THREE.Quaternion;
+  upperArmR?: THREE.Quaternion;
+  lowerArmR?: THREE.Quaternion;
+}
+
+export interface UpperBodyPoseRig {
+  torso?: THREE.Object3D;
+  head?: THREE.Object3D;
+  upperArmL?: THREE.Object3D;
+  lowerArmL?: THREE.Object3D;
+  upperArmR?: THREE.Object3D;
+  lowerArmR?: THREE.Object3D;
+  /** Parent-to-root quaternions captured at bind pose for fast root-space overlays */
+  torsoParentToRoot?: THREE.Quaternion;
+  headParentToRoot?: THREE.Quaternion;
+  upperArmLParentToRoot?: THREE.Quaternion;
+  upperArmRParentToRoot?: THREE.Quaternion;
+  /** Precomputed local bone target quaternions */
+  carryPose: UpperBodyBoneTargets;
+  reachPose: UpperBodyBoneTargets;
+  holdRightPose: UpperBodyBoneTargets;
+  /** Runtime smoothed blend weights (zero allocations per frame) */
+  carryBlend: number;
+  reachBlend: number;
+  holdRightBlend: number;
+  workBlend: number;
+  torsoPitch: number;
+  torsoRoll: number;
+  headYaw: number;
+}
+
+export interface UpperBodyPoseParams {
+  /** 0..1 two-arm carry cradle weight (used by staff carrying stacks in front) */
+  carryWeight?: number;
+  /** 0..1 forward reach/pickup/place weight */
+  reachWeight?: number;
+  /** 0..1 single right-arm weapon hold weight (used by customers) */
+  holdRightWeight?: number;
+  /** 0..1 active cashier/paying gesture weight */
+  workWeight?: number;
+  /** Desired torso forward/back pitch in radians (+ leans forward, - leans back) */
+  torsoPitch?: number;
+  /** Desired torso side roll/banking in radians */
+  torsoRoll?: number;
+  /** Desired head yaw in radians (browsing look-around) */
+  headYaw?: number;
+  /** Current walk cycle phase for subtle carry arm breathing/bob */
+  walkCycle?: number;
+  /** Elapsed clock seconds for idle/work gestures */
+  elapsed?: number;
+  /** True when the character is walking */
+  isMoving?: boolean;
+}
 
 export interface GlbAnimatedRig {
   group: THREE.Group;
@@ -29,6 +85,7 @@ export interface GlbAnimatedRig {
   mixer?: THREE.AnimationMixer;
   glbActions?: Partial<Record<CharacterGlbClipName, THREE.AnimationAction>>;
   activeGlbClip?: CharacterGlbClipName;
+  upperBodyPose?: UpperBodyPoseRig;
 }
 
 /**
@@ -366,6 +423,290 @@ export function attachCharacterGlbToRig(
   );
 }
 
+const _tmpRootQuat = new THREE.Quaternion();
+const _tmpParentQuat = new THREE.Quaternion();
+const _tmpRelInvQuat = new THREE.Quaternion();
+const _tmpDeltaQuat = new THREE.Quaternion();
+const _tmpLocalDelta = new THREE.Quaternion();
+const _tmpEuler = new THREE.Euler(0, 0, 0, 'XYZ');
+
+function computeRootSpaceLocalDelta(
+  parentToRoot: THREE.Quaternion,
+  eulerX: number,
+  eulerY: number,
+  eulerZ: number,
+  out: THREE.Quaternion,
+): THREE.Quaternion {
+  _tmpEuler.set(eulerX, eulerY, eulerZ, 'XYZ');
+  _tmpDeltaQuat.setFromEuler(_tmpEuler);
+  _tmpRelInvQuat.copy(parentToRoot).invert();
+  return out.copy(parentToRoot).multiply(_tmpDeltaQuat).multiply(_tmpRelInvQuat);
+}
+
+function captureBoneTargetWithRootDelta(
+  bone: THREE.Object3D | undefined,
+  modelRoot: THREE.Object3D,
+  eulerX: number,
+  eulerY: number,
+  eulerZ: number,
+): THREE.Quaternion | undefined {
+  if (!bone || !bone.parent) return undefined;
+  modelRoot.updateMatrixWorld(true);
+  modelRoot.getWorldQuaternion(_tmpRootQuat);
+  bone.parent.getWorldQuaternion(_tmpParentQuat);
+  const rel = _tmpParentQuat.clone().invert().multiply(_tmpRootQuat);
+  const delta = computeRootSpaceLocalDelta(rel, eulerX, eulerY, eulerZ, new THREE.Quaternion());
+  return delta.multiply(bone.quaternion);
+}
+
+function captureParentToRoot(
+  bone: THREE.Object3D | undefined,
+  modelRoot: THREE.Object3D,
+): THREE.Quaternion | undefined {
+  if (!bone || !bone.parent) return undefined;
+  modelRoot.updateMatrixWorld(true);
+  modelRoot.getWorldQuaternion(_tmpRootQuat);
+  bone.parent.getWorldQuaternion(_tmpParentQuat);
+  return _tmpParentQuat.clone().invert().multiply(_tmpRootQuat);
+}
+
+/**
+ * Captures upper-body skeleton bones (Torso, Head, UpperArm/LowerArm L/R) once on model load
+ * and precomputes root-space carry, pickup/place reach, and right-hand hold poses.
+ * Legs/Hips are never modified, so walk/run clips stay 100% intact.
+ */
+export function captureUpperBodyPoseRig(modelRoot: THREE.Object3D): UpperBodyPoseRig {
+  let torso: THREE.Object3D | undefined;
+  let head: THREE.Object3D | undefined;
+  let upperArmL: THREE.Object3D | undefined;
+  let lowerArmL: THREE.Object3D | undefined;
+  let upperArmR: THREE.Object3D | undefined;
+  let lowerArmR: THREE.Object3D | undefined;
+
+  modelRoot.traverse((o) => {
+    const n = o.name || '';
+    if (!n || /_end$/i.test(n)) return;
+    if (!torso && /^(torso|chest|spine2?|upperbody)$/i.test(n)) torso = o;
+    else if (!head && /^(head|neck)$/i.test(n)) head = o;
+    else if (!upperArmL && /^(upperarm\.?l|arm\.?l|leftarm)$/i.test(n)) upperArmL = o;
+    else if (!lowerArmL && /^(lowerarm\.?l|forearm\.?l|leftforearm)$/i.test(n)) lowerArmL = o;
+    else if (!upperArmR && /^(upperarm\.?r|arm\.?r|rightarm)$/i.test(n)) upperArmR = o;
+    else if (!lowerArmR && /^(lowerarm\.?r|forearm\.?r|rightforearm)$/i.test(n)) lowerArmR = o;
+  });
+
+  // Fallback loose matching if strict names weren't found
+  if (!torso || !upperArmL || !upperArmR) {
+    modelRoot.traverse((o) => {
+      const n = o.name || '';
+      if (!n || /_end$/i.test(n)) return;
+      if (!torso && /torso|chest|spine/i.test(n)) torso = o;
+      if (!head && /head/i.test(n)) head = o;
+      if (!upperArmL && /upperarm.*l/i.test(n)) upperArmL = o;
+      if (!lowerArmL && /lowerarm.*l/i.test(n)) lowerArmL = o;
+      if (!upperArmR && /upperarm.*r/i.test(n)) upperArmR = o;
+      if (!lowerArmR && /lowerarm.*r/i.test(n)) lowerArmR = o;
+    });
+  }
+
+  modelRoot.updateMatrixWorld(true);
+
+  const torsoParentToRoot = captureParentToRoot(torso, modelRoot);
+  const headParentToRoot = captureParentToRoot(head, modelRoot);
+  const upperArmLParentToRoot = captureParentToRoot(upperArmL, modelRoot);
+  const upperArmRParentToRoot = captureParentToRoot(upperArmR, modelRoot);
+
+  // Two-arm cradle carry pose (hands cleanly in front of chest supporting the weapon stack)
+  const carryPose: UpperBodyBoneTargets = {
+    upperArmL: captureBoneTargetWithRootDelta(upperArmL, modelRoot, -0.48, -0.18, -0.18),
+    lowerArmL: captureBoneTargetWithRootDelta(lowerArmL, modelRoot, -0.78, -0.16, 0),
+    upperArmR: captureBoneTargetWithRootDelta(upperArmR, modelRoot, -0.48, 0.18, 0.18),
+    lowerArmR: captureBoneTargetWithRootDelta(lowerArmR, modelRoot, -0.78, 0.16, 0),
+  };
+
+  // Forward reach pose (picking up from factory tray or placing on display rack)
+  const reachPose: UpperBodyBoneTargets = {
+    upperArmL: captureBoneTargetWithRootDelta(upperArmL, modelRoot, -0.92, -0.1, -0.08),
+    lowerArmL: captureBoneTargetWithRootDelta(lowerArmL, modelRoot, -0.26, -0.06, 0),
+    upperArmR: captureBoneTargetWithRootDelta(upperArmR, modelRoot, -0.92, 0.1, 0.08),
+    lowerArmR: captureBoneTargetWithRootDelta(lowerArmR, modelRoot, -0.26, 0.06, 0),
+  };
+
+  // Natural customer right-arm carry pose (left arm stays free to swing with walk clip)
+  const holdRightPose: UpperBodyBoneTargets = {
+    upperArmR: captureBoneTargetWithRootDelta(upperArmR, modelRoot, -0.34, 0.08, 0.12),
+    lowerArmR: captureBoneTargetWithRootDelta(lowerArmR, modelRoot, -0.52, 0.06, 0),
+  };
+
+  return {
+    torso,
+    head,
+    upperArmL,
+    lowerArmL,
+    upperArmR,
+    lowerArmR,
+    torsoParentToRoot,
+    headParentToRoot,
+    upperArmLParentToRoot,
+    upperArmRParentToRoot,
+    carryPose,
+    reachPose,
+    holdRightPose,
+    carryBlend: 0,
+    reachBlend: 0,
+    holdRightBlend: 0,
+    workBlend: 0,
+    torsoPitch: 0,
+    torsoRoll: 0,
+    headYaw: 0,
+  };
+}
+
+/** Smooth shortest-angle exponential yaw interpolation (prevents abrupt 90° snaps on turns). */
+export function smoothYawAngle(
+  current: number,
+  target: number,
+  rate: number,
+  dt: number,
+): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  const alpha = 1 - Math.exp(-Math.max(0.1, rate) * Math.max(0, dt));
+  return current + diff * alpha;
+}
+
+/**
+ * Applies smooth upper-body carry/reach/hold/work bone poses AFTER mixer.update(dt).
+ * Lower-body/leg bones are never altered so walking and running remain smooth and unbroken.
+ */
+export function applyUpperBodyPoseLayer(
+  rig: GlbAnimatedRig,
+  dt: number,
+  params: UpperBodyPoseParams,
+): void {
+  const pose = rig.upperBodyPose;
+  if (!pose) return;
+
+  const safeDt = Math.max(0, Math.min(0.1, dt));
+  const fastAlpha = 1 - Math.exp(-13 * safeDt);
+  const smoothAlpha = 1 - Math.exp(-9 * safeDt);
+
+  const targetCarry = Math.max(0, Math.min(1, params.carryWeight ?? 0));
+  const targetReach = Math.max(0, Math.min(1, params.reachWeight ?? 0));
+  const targetHoldR = Math.max(0, Math.min(1, params.holdRightWeight ?? 0));
+  const targetWork = Math.max(0, Math.min(1, params.workWeight ?? 0));
+
+  pose.carryBlend += (targetCarry - pose.carryBlend) * fastAlpha;
+  pose.reachBlend += (targetReach - pose.reachBlend) * (1 - Math.exp(-18 * safeDt));
+  pose.holdRightBlend += (targetHoldR - pose.holdRightBlend) * fastAlpha;
+  pose.workBlend += (targetWork - pose.workBlend) * smoothAlpha;
+
+  const desiredTorsoPitch =
+    (params.torsoPitch ?? 0) +
+    pose.reachBlend * 0.22 -
+    pose.carryBlend * 0.05 +
+    pose.workBlend * (0.06 + Math.sin((params.elapsed ?? 0) * 6.5) * 0.045);
+  const desiredTorsoRoll = params.torsoRoll ?? 0;
+  const desiredHeadYaw = params.headYaw ?? 0;
+
+  pose.torsoPitch += (desiredTorsoPitch - pose.torsoPitch) * smoothAlpha;
+  pose.torsoRoll += (desiredTorsoRoll - pose.torsoRoll) * smoothAlpha;
+  pose.headYaw += (desiredHeadYaw - pose.headYaw) * smoothAlpha;
+
+  const walkCycle = params.walkCycle ?? 0;
+  const elapsed = params.elapsed ?? 0;
+  const strideBob = params.isMoving ? Math.sin(walkCycle * 2) * 0.045 : Math.sin(elapsed * 2.4) * 0.018;
+
+  // 1. Two-arm carry cradle (smoothly blended over walk/idle arm swing)
+  if (pose.carryBlend > 0.005) {
+    const w = pose.carryBlend;
+    if (pose.upperArmL && pose.carryPose.upperArmL) {
+      pose.upperArmL.quaternion.slerp(pose.carryPose.upperArmL, w);
+    }
+    if (pose.lowerArmL && pose.carryPose.lowerArmL) {
+      pose.lowerArmL.quaternion.slerp(pose.carryPose.lowerArmL, w);
+    }
+    if (pose.upperArmR && pose.carryPose.upperArmR) {
+      pose.upperArmR.quaternion.slerp(pose.carryPose.upperArmR, w);
+    }
+    if (pose.lowerArmR && pose.carryPose.lowerArmR) {
+      pose.lowerArmR.quaternion.slerp(pose.carryPose.lowerArmR, w);
+    }
+    // Gentle organic carry arm bounce synced to footsteps
+    if (pose.upperArmL && pose.upperArmLParentToRoot) {
+      computeRootSpaceLocalDelta(pose.upperArmLParentToRoot, strideBob * w, 0, 0, _tmpLocalDelta);
+      pose.upperArmL.quaternion.premultiply(_tmpLocalDelta);
+    }
+    if (pose.upperArmR && pose.upperArmRParentToRoot) {
+      computeRootSpaceLocalDelta(pose.upperArmRParentToRoot, strideBob * w, 0, 0, _tmpLocalDelta);
+      pose.upperArmR.quaternion.premultiply(_tmpLocalDelta);
+    }
+  }
+
+  // 2. Customer single right-arm weapon hold
+  if (pose.holdRightBlend > 0.005) {
+    const w = pose.holdRightBlend * (1 - pose.carryBlend * 0.7);
+    if (w > 0.005) {
+      if (pose.upperArmR && pose.holdRightPose.upperArmR) {
+        pose.upperArmR.quaternion.slerp(pose.holdRightPose.upperArmR, w);
+      }
+      if (pose.lowerArmR && pose.holdRightPose.lowerArmR) {
+        pose.lowerArmR.quaternion.slerp(pose.holdRightPose.lowerArmR, w);
+      }
+    }
+  }
+
+  // 3. Pickup / Place forward reach overlay (layered cleanly on arms)
+  if (pose.reachBlend > 0.005) {
+    const w = pose.reachBlend;
+    if (pose.upperArmL && pose.reachPose.upperArmL) {
+      pose.upperArmL.quaternion.slerp(pose.reachPose.upperArmL, w * 0.92);
+    }
+    if (pose.lowerArmL && pose.reachPose.lowerArmL) {
+      pose.lowerArmL.quaternion.slerp(pose.reachPose.lowerArmL, w * 0.88);
+    }
+    if (pose.upperArmR && pose.reachPose.upperArmR) {
+      pose.upperArmR.quaternion.slerp(pose.reachPose.upperArmR, w * 0.92);
+    }
+    if (pose.lowerArmR && pose.reachPose.lowerArmR) {
+      pose.lowerArmR.quaternion.slerp(pose.reachPose.lowerArmR, w * 0.88);
+    }
+  }
+
+  // 4. Active Cashier / Paying subtle rhythmic hand gesture
+  if (pose.workBlend > 0.005 && pose.upperArmR && pose.upperArmRParentToRoot) {
+    const w = pose.workBlend * (1 - pose.reachBlend);
+    if (w > 0.005) {
+      const gesturePitch = (-0.42 + Math.sin(elapsed * 7.5) * 0.16) * w;
+      const gestureYaw = Math.cos(elapsed * 5.2) * 0.12 * w;
+      computeRootSpaceLocalDelta(pose.upperArmRParentToRoot, gesturePitch, gestureYaw, 0, _tmpLocalDelta);
+      pose.upperArmR.quaternion.premultiply(_tmpLocalDelta);
+    }
+  }
+
+  // 5. Torso pitch & turn-banking roll overlay
+  if (
+    pose.torso &&
+    pose.torsoParentToRoot &&
+    (Math.abs(pose.torsoPitch) > 0.003 || Math.abs(pose.torsoRoll) > 0.003)
+  ) {
+    computeRootSpaceLocalDelta(
+      pose.torsoParentToRoot,
+      pose.torsoPitch,
+      0,
+      pose.torsoRoll,
+      _tmpLocalDelta,
+    );
+    pose.torso.quaternion.premultiply(_tmpLocalDelta);
+  }
+
+  // 6. Subtle head look-around (e.g., customer browsing a weapon rack)
+  if (pose.head && pose.headParentToRoot && Math.abs(pose.headYaw) > 0.003) {
+    computeRootSpaceLocalDelta(pose.headParentToRoot, 0, pose.headYaw, 0, _tmpLocalDelta);
+    pose.head.quaternion.premultiply(_tmpLocalDelta);
+  }
+}
+
 export function updateCharacterGlbClip(
   rig: GlbAnimatedRig,
   dt: number,
@@ -376,9 +717,14 @@ export function updateCharacterGlbClip(
 
   const resolvedClip: CharacterGlbClipName = rig.glbActions[targetClip]
     ? targetClip
-    : rig.glbActions.walk && (targetClip === 'run' || targetClip === 'walk')
-      ? 'walk'
-      : 'idle';
+    : targetClip === 'pickup' && rig.glbActions.special
+      ? 'special'
+      : rig.glbActions.walk && (targetClip === 'run' || targetClip === 'walk')
+        ? 'walk'
+        : 'idle';
+
+  const clampedScale = Math.max(0.55, Math.min(1.85, timeScale));
+  const fadeSec = resolvedClip === 'pickup' ? 0.1 : 0.16;
 
   if (rig.activeGlbClip !== resolvedClip) {
     const prevAction = rig.activeGlbClip ? rig.glbActions[rig.activeGlbClip] : undefined;
@@ -386,17 +732,17 @@ export function updateCharacterGlbClip(
     if (nextAction) {
       nextAction.reset();
       nextAction.setEffectiveWeight(1);
-      nextAction.setEffectiveTimeScale(Math.max(0.65, Math.min(1.85, timeScale)));
+      nextAction.setEffectiveTimeScale(clampedScale);
       nextAction.play();
       if (prevAction && prevAction !== nextAction) {
-        prevAction.crossFadeTo(nextAction, 0.18, false);
+        prevAction.crossFadeTo(nextAction, fadeSec, false);
       }
       rig.activeGlbClip = resolvedClip;
     }
   } else {
     const currentAction = rig.glbActions[resolvedClip];
     if (currentAction) {
-      currentAction.setEffectiveTimeScale(Math.max(0.65, Math.min(1.85, timeScale)));
+      currentAction.setEffectiveTimeScale(clampedScale);
     }
   }
 
@@ -414,10 +760,12 @@ export function updateCharacterGlbAnimation(
   const targetClip: CharacterGlbClipName =
     overrideClip ?? (isMoving ? 'walk' : 'idle');
   const scale =
-    targetClip === 'walk'
-      ? Math.max(0.85, Math.min(1.45, walkSpeedMultiplier * 1.08))
-      : targetClip === 'attack'
-        ? Math.max(0.9, Math.min(1.6, walkSpeedMultiplier))
-        : 1;
+    targetClip === 'walk' || targetClip === 'run'
+      ? Math.max(0.65, Math.min(1.55, walkSpeedMultiplier * 1.02))
+      : targetClip === 'pickup'
+        ? 1.55
+        : targetClip === 'attack'
+          ? Math.max(0.9, Math.min(1.6, walkSpeedMultiplier))
+          : 1;
   return updateCharacterGlbClip(rig, dt, targetClip, scale);
 }

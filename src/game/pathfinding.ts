@@ -32,8 +32,8 @@ export interface Point2D {
   z: number;
 }
 
-/** Unified calm walking speed for ALL customers, matching base delivery staff speed. */
-export const CUSTOMER_WALK_SPEED = 2.45;
+/** Unified calm walking speed for ALL customers — balanced fast-arcade pacing. */
+export const CUSTOMER_WALK_SPEED = 1.95;
 
 export interface ObstacleBox {
   id: string;

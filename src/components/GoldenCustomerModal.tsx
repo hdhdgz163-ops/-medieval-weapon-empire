@@ -81,33 +81,34 @@ export const GoldenCustomerModal: React.FC<GoldenCustomerModalProps> = ({
       <ArcadePopup
         title={t.goldenCustomerTitle}
         tone="gold"
-        icon={<Crown className="h-5 w-5 fill-white" strokeWidth={2.5} />}
+        icon={<Crown className="h-4 w-4 fill-white" strokeWidth={2.5} />}
         onClose={onClose}
+        variant="card"
         closeTestId="golden-close-btn"
         dialogTestId="golden-customer-modal"
-        maxWidth="max-w-[380px]"
+        maxWidth="max-w-[356px]"
       >
-        <p className="px-1 text-center text-[12px] font-extrabold leading-relaxed text-[#6b5c42]">
+        <p className="px-1 text-center text-[11.5px] font-extrabold leading-snug text-[#6b5c42]">
           {t.goldenCustomerSubtitle}
         </p>
 
         {/* Requested Weapon Card */}
-        <div className="arow flex items-center justify-between gap-2.5 rounded-[16px] p-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="arow flex items-center justify-between gap-2 rounded-[14px] p-2">
+          <div className="flex min-w-0 items-center gap-2">
             <IconTile tone="gold" size="md">
-              <WeaponIcon weaponId={offer.weaponId} className="h-7 w-7" />
+              <WeaponIcon weaponId={offer.weaponId} className="h-6 w-6" />
             </IconTile>
             <div className="min-w-0">
-              <div className="truncate font-game text-[15px] font-extrabold text-[#26304d]">
+              <div className="truncate font-game text-[14px] font-extrabold text-[#26304d]">
                 {t.weapons[offer.weaponId].name}
               </div>
-              <div className="text-[11px] font-bold text-[#7a6d52]">
+              <div className="text-[10.5px] font-bold text-[#7a6d52]">
                 {t.sellPriceShort}: <span dir="ltr" className="text-[#c97a00]">{offer.originalPrice}</span>
               </div>
             </div>
           </div>
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff2cc] px-2.5 py-1 text-[13px] font-extrabold text-[#9a5c00]">
-            <ArcadeCoin className="h-4 w-4" />
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff2cc] px-2 py-0.5 text-[12px] font-extrabold text-[#9a5c00]">
+            <ArcadeCoin className="h-3.5 w-3.5" />
             <span dir="ltr">{formatCompact(offer.originalPrice)}</span>
           </span>
         </div>
@@ -118,25 +119,25 @@ export const GoldenCustomerModal: React.FC<GoldenCustomerModalProps> = ({
           data-testid="golden-watch-ad-btn"
           disabled={busy}
           onClick={handleWatchAd}
-          className="abtn abtn-green h-12 w-full font-game"
+          className="abtn abtn-green h-10 w-full !rounded-[12px] !border-2 font-game"
         >
-          <Film className="h-5 w-5 text-white" strokeWidth={2.8} />
-          <span className="txt-stroke-sm stroke-green text-[15px] font-extrabold">
+          <Film className="h-4 w-4 text-white" strokeWidth={2.8} />
+          <span className="txt-stroke-sm stroke-green text-[14px] font-extrabold">
             {t.goldenWatchAdBtn}
           </span>
         </button>
 
         {/* Golden 10x Sell & Normal Sell */}
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-2 gap-1.5">
           <button
             type="button"
             data-testid="golden-tenx-sell-btn"
             disabled={busy}
             onClick={handleTenXSell}
-            className="abtn abtn-orange h-11 px-2 font-game"
+            className="abtn abtn-orange h-9 !rounded-[11px] !border-2 px-2 font-game"
           >
-            <ArcadeCoin className="h-4 w-4" />
-            <span className="txt-stroke-sm stroke-orange text-[12px] font-extrabold">
+            <ArcadeCoin className="h-3.5 w-3.5" />
+            <span className="whitespace-nowrap txt-stroke-sm stroke-orange text-[11.5px] font-extrabold">
               {t.goldenTenXSellBtn(tenXPrice)}
             </span>
           </button>
@@ -146,10 +147,10 @@ export const GoldenCustomerModal: React.FC<GoldenCustomerModalProps> = ({
             data-testid="golden-normal-sell-btn"
             disabled={busy}
             onClick={handleNormalSell}
-            className="abtn abtn-cream h-11 px-2 font-game"
+            className="abtn abtn-cream h-9 !rounded-[11px] !border-2 px-2 font-game"
           >
-            <ArcadeCoin className="h-4 w-4" />
-            <span className="text-[12px] font-extrabold text-[#5b627a]">
+            <ArcadeCoin className="h-3.5 w-3.5" />
+            <span className="whitespace-nowrap text-[11.5px] font-extrabold text-[#5b627a]">
               {t.goldenNormalSellBtn(offer.originalPrice)}
             </span>
           </button>

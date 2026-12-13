@@ -180,8 +180,8 @@ test('alignWeaponMeshFlushOnSurface elevates rotated shelf weapons so min.y sits
   }
 });
 
-test('CUSTOMER_WALK_SPEED matches base delivery staff speed and customer A* routes clear all racks & counters across Hall 1 and Hall 2', () => {
-  assert.equal(CUSTOMER_WALK_SPEED, 2.45);
+test('CUSTOMER_WALK_SPEED uses calm balanced arcade pace and customer A* routes clear all racks & counters across Hall 1 and Hall 2', () => {
+  assert.equal(CUSTOMER_WALK_SPEED, 1.95);
 
   const obstacles = getShopObstacles(false, 1, false, {
     factory_wooden_sword: true,

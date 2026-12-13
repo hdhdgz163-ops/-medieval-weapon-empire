@@ -171,7 +171,7 @@ test('Section 3: Player Level & XP system (Level 1 to Level 50) matches exact cu
   assert.equal(prog.progress01, 0.5);
 });
 
-test('Section 5 & 6: 8-employee HR roster locks expansion staff until Hall 2, supports Cashier #2, and keeps Lv.45 Speed Lv.2 lock', () => {
+test('Section 5 & 6: 8-employee HR roster locks expansion staff until Hall 2, supports Cashier #2, and links Speed directly to real speed without legacy Lv.45 lock', () => {
   assert.deepEqual(EMPLOYEE_HIRE_TABLE[1], { id: 1, name: 'Cashier #1', unlockLevel: 1, hireCost: 180 });
   assert.deepEqual(EMPLOYEE_HIRE_TABLE[2], { id: 2, name: 'Delivery #1', unlockLevel: 3, hireCost: 320 });
   assert.deepEqual(EMPLOYEE_HIRE_TABLE[3], { id: 3, name: 'Delivery #2', unlockLevel: 15, hireCost: 2500, requiredPad: 'hall_2_expansion' });
@@ -191,8 +191,8 @@ test('Section 5 & 6: 8-employee HR roster locks expansion staff until Hall 2, su
 
   const expectedStats = [
     { upgradeLevel: 0, speed: 1.0, carry: 2 },
-    { upgradeLevel: 1, speed: 1.1, carry: 5 },
-    { upgradeLevel: 2, speed: 1.2, carry: 8 },
+    { upgradeLevel: 1, speed: 1.26, carry: 5 },
+    { upgradeLevel: 2, speed: 1.56, carry: 8 },
   ];
   for (let u = 0; u <= 2; u++) {
     assert.deepEqual(EMPLOYEE_UPGRADE_STATS_TABLE[u as keyof typeof EMPLOYEE_UPGRADE_STATS_TABLE], expectedStats[u]);
@@ -222,17 +222,21 @@ test('Section 5 & 6: 8-employee HR roster locks expansion staff until Hall 2, su
   assert.equal(ext.employees[1].speedLevel, 0);
   assert.equal(ext.employees[1].carryLevel, 0);
 
-  // Employee 1 Speed Lv.1 works at Player Level 1, while Speed Lv.2 is locked until Level 45!
+  // Employee 1 Speed Lv.1 & Lv.2 are directly purchasable with gold (no legacy Lv.45 challenge lock)
   assert.equal(canUpgradeEmployee(state, ext, 1, 'speed').ok, true);
+  assert.equal(canUpgradeEmployee(state, ext, 1, 'speed').currentValue, 1.7);
+  assert.equal(canUpgradeEmployee(state, ext, 1, 'speed').nextValue, 2.15);
   assert.equal(upgradeEmployee(state, ext, 1, 'speed'), true);
   assert.equal(ext.employees[1].speedLevel, 1);
-  const lv2SpeedLocked = canUpgradeEmployee(state, ext, 1, 'speed');
-  assert.equal(lv2SpeedLocked.ok, false);
-  assert.equal(lv2SpeedLocked.reason, 'level_locked');
-  assert.equal(lv2SpeedLocked.requiredPlayerLevel, 45);
-  assert.equal(upgradeEmployee(state, ext, 1, 'speed'), false);
+  const lv2SpeedCheck = canUpgradeEmployee(state, ext, 1, 'speed');
+  assert.equal(lv2SpeedCheck.ok, true);
+  assert.equal(lv2SpeedCheck.currentValue, 2.15);
+  assert.equal(lv2SpeedCheck.nextValue, 2.65);
+  assert.equal(upgradeEmployee(state, ext, 1, 'speed'), true);
+  assert.equal(ext.employees[1].speedLevel, 2);
+  assert.equal(canUpgradeEmployee(state, ext, 1, 'speed').reason, 'maxed');
 
-  // Carry track upgrades 1..2 independently without Lv.45 lock
+  // Carry track upgrades 1..2 independently
   for (let u = 1; u <= 2; u++) {
     const goldBefore = state.gold;
     const check = canUpgradeEmployee(state, ext, 1, 'carry');
@@ -243,13 +247,10 @@ test('Section 5 & 6: 8-employee HR roster locks expansion staff until Hall 2, su
     assert.equal(state.gold, goldBefore - EMPLOYEE_UPGRADE_COSTS_TABLE[1][u - 1]);
   }
   assert.equal(canUpgradeEmployee(state, ext, 1, 'carry').reason, 'maxed');
+  assert.deepEqual(getEmployeeStats(ext.employees[1]), { upgradeLevel: 2, speed: 1.56, carry: 8 });
 
-  // Unlock Level 45 -> Employee 1 Speed Lv.2 unlocks and Employees 2..5 can all be hired and maxed
+  // Unlock Level 32+ & expansion pads -> all remaining employees can be hired and maxed
   awardTycoonXp(ext, PLAYER_LEVEL_XP_TABLE[45]);
-  assert.equal(upgradeEmployee(state, ext, 1, 'speed'), true);
-  assert.equal(canUpgradeEmployee(state, ext, 1, 'speed').reason, 'maxed');
-  assert.deepEqual(getEmployeeStats(ext.employees[1]), { upgradeLevel: 2, speed: 1.2, carry: 8 });
-
   ext.builtPads.hall_2_expansion = true;
   ext.builtPads.army_drive_thru = true;
   for (const id of EMPLOYEE_IDS) {
@@ -501,7 +502,7 @@ test('Daily Login and Offline Rewards calculate accurately and prevent double-cl
   assert.equal(claimOfflineEarnings(state, ext, after30MinMs), 0);
 });
 
-test('Phase 2: Employee #6 (Treasurer) collection efficiency stats, Lv.45 speed lock, and legacy save migration', () => {
+test('Phase 2: Employee #6 (Treasurer) collection efficiency stats, real speed upgrades, and legacy save migration', () => {
   assert.deepEqual(getTreasurerCollectionStats(0), { pickupRadius: 1.5, suctionRate: 1.0 });
   assert.deepEqual(getTreasurerCollectionStats(1), { pickupRadius: 2.3, suctionRate: 1.45 });
   assert.deepEqual(getTreasurerCollectionStats(2), { pickupRadius: 3.2, suctionRate: 2.0 });
@@ -522,14 +523,16 @@ test('Phase 2: Employee #6 (Treasurer) collection efficiency stats, Lv.45 speed 
   migrated.builtPads.hall_2_expansion = true;
   assert.equal(canHireEmployee(state, migrated, 6).reason, 'level_locked');
 
-  // Unlock Level 32 -> hire Treasurer, Speed Lv.1 works, Speed Lv.2 locked until Level 45
+  // Unlock Level 32 -> hire Treasurer, both Speed Lv.1 & Lv.2 upgrade directly with gold (1.70 -> 2.15 -> 2.65 m/s)
   awardTycoonXp(migrated, PLAYER_LEVEL_XP_TABLE[32]);
   assert.equal(hireEmployee(state, migrated, 6), true);
   assert.equal(upgradeEmployee(state, migrated, 6, 'speed'), true);
   const speedLv2Check = canUpgradeEmployee(state, migrated, 6, 'speed');
-  assert.equal(speedLv2Check.ok, false);
-  assert.equal(speedLv2Check.reason, 'level_locked');
-  assert.equal(speedLv2Check.requiredPlayerLevel, 45);
+  assert.equal(speedLv2Check.ok, true);
+  assert.equal(speedLv2Check.currentValue, 2.15);
+  assert.equal(speedLv2Check.nextValue, 2.65);
+  assert.equal(upgradeEmployee(state, migrated, 6, 'speed'), true);
+  assert.equal(canUpgradeEmployee(state, migrated, 6, 'speed').reason, 'maxed');
 
   // Collection efficiency (carry track) has 2 upgrades (1.5m -> 2.3m -> 3.2m)
   assert.equal(upgradeEmployee(state, migrated, 6, 'carry'), true);

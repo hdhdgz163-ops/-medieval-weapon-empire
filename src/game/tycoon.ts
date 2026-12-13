@@ -61,7 +61,8 @@ export type EmployeeUpgradeLevel = 0 | 1 | 2;
 export const MAX_PLAYER_SPEED_UPGRADE_LEVEL = 3 as const;
 export const MAX_EMPLOYEE_UPGRADE_LEVEL = 2 as const;
 export const PLAYER_ENDGAME_SPEED_UNLOCK_LEVEL = 48 as const;
-export const EMPLOYEE_ENDGAME_SPEED_UNLOCK_LEVEL = 45 as const;
+/** Legacy Lv.45 lock removed: Employee Speed upgrades unlock immediately upon hire */
+export const EMPLOYEE_ENDGAME_SPEED_UNLOCK_LEVEL = 1 as const;
 
 export const RACK_CAPACITY_BY_LEVEL: Record<RackLevel, number> = {
   1: 2,
@@ -780,11 +781,34 @@ export const EMPLOYEE_HIRE_TABLE: Record<EmployeeId, EmployeeHireDef> = {
   },
 };
 
-// Compact 2-upgrade Speed track: 1.00x -> 1.10x -> 1.20x (Lv.2 locked until Player Level 45)
+/**
+ * Real in-game employee movement speed (meters/second) — single source of truth
+ * shared by 3D movement in ShopSceneController and HR Room UI cards.
+ * Lowered base speed (1.70 m/s) for a calm, balanced arcade pace; each Speed upgrade
+ * delivers an immediately noticeable real-world speed boost.
+ */
+export const EMPLOYEE_BASE_MOVE_SPEED = 1.7 as const;
+export const EMPLOYEE_MOVE_SPEED_BY_LEVEL: Record<EmployeeUpgradeLevel, number> = {
+  0: 1.7,
+  1: 2.15,
+  2: 2.65,
+};
+
+/**
+ * Real in-game cashier checkout duration (seconds/customer) driven strictly by the
+ * cashier's own Speed upgrade level (independent of legacy serviceSpeed/register formulas).
+ */
+export const EMPLOYEE_CASHIER_CHECKOUT_SECONDS_BY_LEVEL: Record<EmployeeUpgradeLevel, number> = {
+  0: 1.7,
+  1: 1.2,
+  2: 0.75,
+};
+
+// Real relative speed multiplier derived directly from EMPLOYEE_MOVE_SPEED_BY_LEVEL / BASE
 export const EMPLOYEE_SPEED_BY_LEVEL: Record<EmployeeUpgradeLevel, number> = {
   0: 1.0,
-  1: 1.1,
-  2: 1.2,
+  1: Number((EMPLOYEE_MOVE_SPEED_BY_LEVEL[1] / EMPLOYEE_BASE_MOVE_SPEED).toFixed(2)), // 1.26x
+  2: Number((EMPLOYEE_MOVE_SPEED_BY_LEVEL[2] / EMPLOYEE_BASE_MOVE_SPEED).toFixed(2)), // 1.56x
 };
 
 // Compact 2-upgrade Carry track: 2 -> 5 -> 8
@@ -820,9 +844,9 @@ export function getTreasurerCollectionStats(
 }
 
 export const EMPLOYEE_UPGRADE_STATS_TABLE: Record<EmployeeUpgradeLevel, EmployeeUpgradeStats> = {
-  0: { upgradeLevel: 0, speed: 1.0, carry: 2 },
-  1: { upgradeLevel: 1, speed: 1.1, carry: 5 },
-  2: { upgradeLevel: 2, speed: 1.2, carry: 8 },
+  0: { upgradeLevel: 0, speed: EMPLOYEE_SPEED_BY_LEVEL[0], carry: 2 },
+  1: { upgradeLevel: 1, speed: EMPLOYEE_SPEED_BY_LEVEL[1], carry: 5 },
+  2: { upgradeLevel: 2, speed: EMPLOYEE_SPEED_BY_LEVEL[2], carry: 8 },
 };
 
 // Compact 2 escalating upgrade costs per employee (indices 0..1 correspond to Upgrade 1..2 per track)
@@ -836,6 +860,22 @@ export const EMPLOYEE_UPGRADE_COSTS_TABLE: Record<EmployeeId, readonly number[]>
   6: [26000, 62000],
   7: [45000, 95000],
 };
+
+export function getEmployeeMoveSpeedForLevel(speedLevel: EmployeeUpgradeLevel): number {
+  const clamped = Math.max(
+    0,
+    Math.min(MAX_EMPLOYEE_UPGRADE_LEVEL, Math.floor(speedLevel)),
+  ) as EmployeeUpgradeLevel;
+  return EMPLOYEE_MOVE_SPEED_BY_LEVEL[clamped] ?? EMPLOYEE_BASE_MOVE_SPEED;
+}
+
+export function getEmployeeCheckoutSecondsForLevel(speedLevel: EmployeeUpgradeLevel): number {
+  const clamped = Math.max(
+    0,
+    Math.min(MAX_EMPLOYEE_UPGRADE_LEVEL, Math.floor(speedLevel)),
+  ) as EmployeeUpgradeLevel;
+  return EMPLOYEE_CASHIER_CHECKOUT_SECONDS_BY_LEVEL[clamped] ?? 1.7;
+}
 
 export function getEmployeeSpeedForLevel(speedLevel: EmployeeUpgradeLevel): number {
   const clamped = Math.max(0, Math.min(MAX_EMPLOYEE_UPGRADE_LEVEL, Math.floor(speedLevel))) as EmployeeUpgradeLevel;
@@ -876,8 +916,20 @@ export function getEmployeeStats(
 export interface EmployeeDualStatsSnapshot {
   speedLevel: EmployeeUpgradeLevel;
   carryLevel: EmployeeUpgradeLevel;
+  /** Relative speed ratio (moveSpeed / EMPLOYEE_BASE_MOVE_SPEED) */
   speed: number;
   nextSpeed: number | null;
+  /** Actual in-game movement speed in meters/second */
+  moveSpeed: number;
+  nextMoveSpeed: number | null;
+  maxMoveSpeed: number;
+  /** Normalized 0..1 progress reflecting actual moveSpeed relative to maxMoveSpeed */
+  speedProgress01: number;
+  /** Actual in-game cashier checkout duration in seconds/customer */
+  checkoutSeconds: number;
+  nextCheckoutSeconds: number | null;
+  /** Normalized 0..1 progress reflecting actual checkout speed (faster -> higher) */
+  checkoutProgress01: number;
   carry: number;
   nextCarry: number | null;
   speedCost: number;
@@ -899,11 +951,26 @@ export function getEmployeeDualStats(
   ) as EmployeeUpgradeLevel;
   const nextSpeedLv = Math.min(MAX_EMPLOYEE_UPGRADE_LEVEL, speedLevel + 1) as EmployeeUpgradeLevel;
   const nextCarryLv = Math.min(MAX_EMPLOYEE_UPGRADE_LEVEL, carryLevel + 1) as EmployeeUpgradeLevel;
+  const moveSpeed = getEmployeeMoveSpeedForLevel(speedLevel);
+  const maxMoveSpeed = EMPLOYEE_MOVE_SPEED_BY_LEVEL[MAX_EMPLOYEE_UPGRADE_LEVEL];
+  const checkoutSeconds = getEmployeeCheckoutSecondsForLevel(speedLevel);
+  const minCheckoutSeconds = EMPLOYEE_CASHIER_CHECKOUT_SECONDS_BY_LEVEL[MAX_EMPLOYEE_UPGRADE_LEVEL];
   return {
     speedLevel,
     carryLevel,
     speed: getEmployeeSpeedForLevel(speedLevel),
     nextSpeed: speedLevel < MAX_EMPLOYEE_UPGRADE_LEVEL ? getEmployeeSpeedForLevel(nextSpeedLv) : null,
+    moveSpeed,
+    nextMoveSpeed:
+      speedLevel < MAX_EMPLOYEE_UPGRADE_LEVEL ? getEmployeeMoveSpeedForLevel(nextSpeedLv) : null,
+    maxMoveSpeed,
+    speedProgress01: Math.min(1, Math.max(0, moveSpeed / maxMoveSpeed)),
+    checkoutSeconds,
+    nextCheckoutSeconds:
+      speedLevel < MAX_EMPLOYEE_UPGRADE_LEVEL
+        ? getEmployeeCheckoutSecondsForLevel(nextSpeedLv)
+        : null,
+    checkoutProgress01: Math.min(1, Math.max(0, minCheckoutSeconds / checkoutSeconds)),
     carry: getEmployeeCarryForLevel(carryLevel),
     nextCarry: carryLevel < MAX_EMPLOYEE_UPGRADE_LEVEL ? getEmployeeCarryForLevel(nextCarryLv) : null,
     speedCost: getEmployeeNextUpgradeCost(empId, speedLevel),
@@ -998,8 +1065,10 @@ export function canUpgradeEmployee(
       cost: 0,
       currentTrackLevel: 0,
       nextUpgradeLevel: 0,
-      currentValue: track === 'speed' ? EMPLOYEE_SPEED_BY_LEVEL[0] : EMPLOYEE_CARRY_BY_LEVEL[0],
-      nextValue: track === 'speed' ? EMPLOYEE_SPEED_BY_LEVEL[0] : EMPLOYEE_CARRY_BY_LEVEL[0],
+      currentValue:
+        track === 'speed' ? EMPLOYEE_MOVE_SPEED_BY_LEVEL[0] : EMPLOYEE_CARRY_BY_LEVEL[0],
+      nextValue:
+        track === 'speed' ? EMPLOYEE_MOVE_SPEED_BY_LEVEL[0] : EMPLOYEE_CARRY_BY_LEVEL[0],
       nextStats: EMPLOYEE_UPGRADE_STATS_TABLE[0],
       reason: 'not_hired',
     };
@@ -1023,11 +1092,11 @@ export function canUpgradeEmployee(
       nextUpgradeLevel: MAX_EMPLOYEE_UPGRADE_LEVEL,
       currentValue:
         track === 'speed'
-          ? EMPLOYEE_SPEED_BY_LEVEL[MAX_EMPLOYEE_UPGRADE_LEVEL]
+          ? EMPLOYEE_MOVE_SPEED_BY_LEVEL[MAX_EMPLOYEE_UPGRADE_LEVEL]
           : EMPLOYEE_CARRY_BY_LEVEL[MAX_EMPLOYEE_UPGRADE_LEVEL],
       nextValue:
         track === 'speed'
-          ? EMPLOYEE_SPEED_BY_LEVEL[MAX_EMPLOYEE_UPGRADE_LEVEL]
+          ? EMPLOYEE_MOVE_SPEED_BY_LEVEL[MAX_EMPLOYEE_UPGRADE_LEVEL]
           : EMPLOYEE_CARRY_BY_LEVEL[MAX_EMPLOYEE_UPGRADE_LEVEL],
       nextStats: {
         upgradeLevel: MAX_EMPLOYEE_UPGRADE_LEVEL,
@@ -1048,32 +1117,16 @@ export function canUpgradeEmployee(
     carry: getEmployeeCarryForLevel(nextCarryLv),
   };
   const currentValue =
-    track === 'speed' ? getEmployeeSpeedForLevel(speedLv) : getEmployeeCarryForLevel(carryLv);
+    track === 'speed'
+      ? getEmployeeMoveSpeedForLevel(speedLv)
+      : getEmployeeCarryForLevel(carryLv);
   const nextValue =
     track === 'speed'
-      ? getEmployeeSpeedForLevel(nextSpeedLv)
+      ? getEmployeeMoveSpeedForLevel(nextSpeedLv)
       : getEmployeeCarryForLevel(nextCarryLv);
 
-  // Employee Speed Level 2 (1.20x) is an endgame unlock requiring Player Level 45
-  const requiredPlayerLevel =
-    track === 'speed' && nextUpgradeLevel === MAX_EMPLOYEE_UPGRADE_LEVEL
-      ? EMPLOYEE_ENDGAME_SPEED_UNLOCK_LEVEL
-      : 1;
-  const playerLevel = Math.max(ext.playerLevel ?? 1, getPlayerLevelFromXp(ext.playerXp));
-  if (playerLevel < requiredPlayerLevel) {
-    return {
-      ok: false,
-      track,
-      cost,
-      currentTrackLevel,
-      nextUpgradeLevel,
-      currentValue,
-      nextValue,
-      nextStats,
-      requiredPlayerLevel,
-      reason: 'level_locked',
-    };
-  }
+  // Speed & Carry upgrades are directly purchasable with gold once the employee is hired
+  const requiredPlayerLevel = 1;
 
   if (state.gold < cost) {
     return {

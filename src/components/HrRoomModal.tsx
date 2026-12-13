@@ -27,6 +27,7 @@ import { HudSnapshot } from '../game/types';
 import {
   ArcadeCoin,
   ArcadePopup,
+  ArcadeProgressBar,
   BuyButton,
   CloseButton,
   formatCompact,
@@ -108,16 +109,16 @@ const EmployeePortrait: React.FC<{
 }> = ({ kind, locked = false }) => {
   if (locked) {
     return (
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] border-2 border-[#d8c7a4] bg-[#efe4cc] text-[#8a7f6b]">
-        <Lock className="h-5 w-5" strokeWidth={2.8} />
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] border-2 border-[#d8c7a4] bg-[#efe4cc] text-[#8a7f6b]">
+        <Lock className="h-4 w-4" strokeWidth={2.8} />
       </div>
     );
   }
 
   if (kind === 'armyCashier') {
     return (
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[13px] border-2 border-[#951f16] bg-gradient-to-b from-[#ff9e94] to-[#e05246] shadow-[0_2px_0_#951f16]">
-        <svg viewBox="0 0 48 48" className="h-10 w-10" aria-hidden="true">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[11px] border-2 border-[#951f16] bg-gradient-to-b from-[#ff9e94] to-[#e05246] shadow-[0_2px_0_#951f16]">
+        <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
           <path d="M9 46 C9 34 15 31 24 31 C33 31 39 34 39 46 Z" fill="#8B1E2D" />
           <line x1="15" y1="32" x2="31" y2="46" stroke="#ffd34d" strokeWidth="3" />
           <circle cx="24" cy="22" r="8.2" fill="#F6D0AC" />
@@ -132,8 +133,8 @@ const EmployeePortrait: React.FC<{
 
   if (kind === 'treasurer') {
     return (
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[13px] border-2 border-[#4a2896] bg-gradient-to-b from-[#d1b3ff] to-[#8d61e6] shadow-[0_2px_0_#4a2896]">
-        <svg viewBox="0 0 48 48" className="h-10 w-10" aria-hidden="true">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[11px] border-2 border-[#4a2896] bg-gradient-to-b from-[#d1b3ff] to-[#8d61e6] shadow-[0_2px_0_#4a2896]">
+        <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
           <path d="M9 46 C9 34 15 31 24 31 C33 31 39 34 39 46 Z" fill="#1d2747" />
           <polygon points="19,31 29,31 24,41" fill="#ffffff" />
           <polygon points="22.4,32 25.6,32 26.2,43 24,45.5 21.8,43" fill="#e2392d" />
@@ -150,8 +151,8 @@ const EmployeePortrait: React.FC<{
 
   if (kind === 'cashier') {
     return (
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[13px] border-2 border-[#a14f00] bg-gradient-to-b from-[#ffe082] to-[#f49d1a] shadow-[0_2px_0_#a14f00]">
-        <svg viewBox="0 0 48 48" className="h-10 w-10" aria-hidden="true">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[11px] border-2 border-[#a14f00] bg-gradient-to-b from-[#ffe082] to-[#f49d1a] shadow-[0_2px_0_#a14f00]">
+        <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
           <path d="M9 46 C9 34 15 31 24 31 C33 31 39 34 39 46 Z" fill="#9E6234" />
           <path d="M17 31 L24 39 L31 31" fill="#fff8ea" />
           <circle cx="24" cy="20.5" r="8.6" fill="#F6D0AC" />
@@ -166,8 +167,8 @@ const EmployeePortrait: React.FC<{
   }
 
   return (
-    <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[13px] border-2 border-[#237a1f] bg-gradient-to-b from-[#9af272] to-[#4bc43e] shadow-[0_2px_0_#237a1f]">
-      <svg viewBox="0 0 48 48" className="h-10 w-10" aria-hidden="true">
+    <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[11px] border-2 border-[#237a1f] bg-gradient-to-b from-[#9af272] to-[#4bc43e] shadow-[0_2px_0_#237a1f]">
+      <svg viewBox="0 0 48 48" className="h-9 w-9" aria-hidden="true">
         <path d="M9 46 C9 34 15 31 24 31 C33 31 39 34 39 46 Z" fill="#2f73e6" />
         <rect x="16.5" y="31.5" width="3.2" height="14.5" rx="1" fill="#8a4f1f" />
         <rect x="28.3" y="31.5" width="3.2" height="14.5" rx="1" fill="#8a4f1f" />
@@ -183,31 +184,23 @@ const EmployeePortrait: React.FC<{
 const MiniTwoPips: React.FC<{
   level: number;
   tone: 'blue' | 'green';
-  secondSlotLocked?: boolean;
-}> = ({ level, tone, secondSlotLocked = false }) => {
+}> = ({ level, tone }) => {
   const fill =
     tone === 'blue'
       ? 'bg-gradient-to-b from-[#6cb6ff] to-[#2f73e6] border-[#1a4596]'
       : 'bg-gradient-to-b from-[#8ef060] to-[#3fbb33] border-[#237a1f]';
 
   return (
-    <div className="flex items-center gap-1" dir="ltr">
+    <div className="flex items-center gap-0.5" dir="ltr">
       {[1, 2].map((slot) => {
         const filled = slot <= level;
-        const locked = slot === 2 && !filled && secondSlotLocked;
         return (
           <span
             key={slot}
-            className={`flex h-[10px] w-[22px] items-center justify-center rounded-full border-[1.5px] ${
-              filled
-                ? fill
-                : locked
-                  ? 'border-[#e5a93c] bg-[#fff4d6]'
-                  : 'border-[#d8c7a4] bg-[#efe4cc]'
+            className={`h-[7px] w-[14px] rounded-full border-[1.5px] ${
+              filled ? fill : 'border-[#d8c7a4] bg-[#efe4cc]'
             }`}
-          >
-            {locked && <Lock className="h-2 w-2 text-[#a14f00]" strokeWidth={3.2} />}
-          </span>
+          />
         );
       })}
     </div>
@@ -231,23 +224,24 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
     onSelectEmployee?.(empId);
   };
 
-  // If HR Room pad is not yet built, show compact Pizza-Ready unlock popup
+  // If HR Room pad is not yet built, show compact Pizza-Ready unlock bottom card
   if (!tycoon.builtPads.hr_room) {
     const hrPadCheck = canBuildTycoonPad(hud, tycoon, 'hr_room');
     return (
       <ArcadePopup
         title="غرفة الموظفين"
         tone="purple"
-        icon={<Users className="h-5 w-5" strokeWidth={2.8} />}
+        icon={<Users className="h-4 w-4" strokeWidth={2.8} />}
         gold={hud.gold}
         onClose={onClose}
-        maxWidth="max-w-[350px]"
+        variant="card"
+        maxWidth="max-w-[340px]"
       >
-        <div className="arow flex flex-col items-center gap-2.5 rounded-[18px] p-4 text-center">
+        <div className="arow flex flex-col items-center gap-2 rounded-[16px] p-3 text-center">
           <IconTile tone="purple" size="lg">
-            <Users className="h-8 w-8" strokeWidth={2.6} />
+            <Users className="h-7 w-7" strokeWidth={2.6} />
           </IconTile>
-          <p className="font-game text-[13px] font-bold leading-relaxed text-[#5b627a]">
+          <p className="font-game text-[12px] font-bold leading-snug text-[#5b627a]">
             افتح مكتب الطاقم لتوظيف الكاشير وموظفي التوصيل وأمين الخزينة تلقائياً
           </p>
           <BuyButton
@@ -273,58 +267,58 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
       className="fixed inset-0 z-50 flex flex-col overflow-hidden font-game"
       dir="rtl"
     >
-      {/* ===================== TOP 40%: LIVE 3D BARRACKS STAGE WINDOW ===================== */}
-      <div className="pointer-events-none relative flex h-[40vh] w-full flex-col justify-between p-2.5 sm:p-3.5">
+      {/* ===================== TOP 46%: LIVE 3D BARRACKS STAGE WINDOW ===================== */}
+      <div className="pointer-events-none relative flex h-[46vh] w-full flex-col justify-between p-2 sm:p-3">
         {/* Compact Arcade Top Header */}
-        <div className="pointer-events-auto mx-auto flex w-full max-w-[780px] items-center justify-between gap-2">
+        <div className="pointer-events-auto mx-auto flex w-full max-w-[740px] items-center justify-between gap-2">
           <div
-            className="abtn abtn-purple pointer-events-none !cursor-default h-10 !rounded-[15px] !border-[3px] px-3.5"
+            className="abtn abtn-purple pointer-events-none !cursor-default h-9 !rounded-[13px] !border-[2.5px] px-3"
             style={{ borderColor: '#1d2747', boxShadow: 'inset 0 2px 0 rgba(255,255,255,0.4), 0 3px 0 #1d2747' }}
           >
             <Users className="h-4 w-4 text-white drop-shadow-[0_1px_0_#4a2896]" strokeWidth={2.8} />
-            <h2 className="txt-stroke-sm stroke-purple text-[16px] font-extrabold leading-none">
+            <h2 className="txt-stroke-sm stroke-purple text-[15px] font-extrabold leading-none">
               الموظفين
             </h2>
             <span
               dir="ltr"
-              className="rounded-full bg-[#1d2747]/45 px-2 py-0.5 text-[11px] font-extrabold text-white tabular-nums"
+              className="rounded-full bg-[#1d2747]/45 px-1.5 py-0.5 text-[10.5px] font-extrabold text-white tabular-nums"
             >
               {hiredCount}/{EMPLOYEE_IDS.length}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <GoldChip gold={hud.gold} />
             <CloseButton onClose={onClose} className="relative" />
           </div>
         </div>
 
         {/* Bottom-Center Compact White Spotlight Tag */}
-        <div className="mx-auto flex items-center gap-1.5 rounded-full border-[2.5px] border-[#1d2747] bg-white/95 px-3 py-1 shadow-[0_3px_0_#1d2747]">
-          <Sparkles className="h-3.5 w-3.5 text-[#f48a12]" strokeWidth={2.8} />
-          <span className="text-[12px] font-extrabold text-[#26304d]">{selectedMeta.name}</span>
-          <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${selectedMeta.pillClass}`}>
+        <div className="mx-auto flex items-center gap-1.5 rounded-full border-2 border-[#1d2747] bg-white/95 px-2.5 py-0.5 shadow-[0_2.5px_0_#1d2747]">
+          <Sparkles className="h-3 w-3 text-[#f48a12]" strokeWidth={2.8} />
+          <span className="text-[11.5px] font-extrabold text-[#26304d]">{selectedMeta.name}</span>
+          <span className={`rounded-full px-1.5 py-[1px] text-[10px] font-extrabold ${selectedMeta.pillClass}`}>
             {selectedMeta.role}
           </span>
           {selectedState?.hired && (
-            <span className="rounded-full bg-[#3fbb33] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+            <span className="rounded-full bg-[#3fbb33] px-1.5 py-[1px] text-[10px] font-extrabold text-white">
               م.{1 + Math.min(2, Math.floor(((selectedState.speedLevel ?? 0) + (selectedState.carryLevel ?? 0)) / 2))}
             </span>
           )}
         </div>
       </div>
 
-      {/* ===================== BOTTOM 60%: COMPACT CREAM ARCADE CREW SHEET ===================== */}
-      <div className="flex h-[60vh] w-full justify-center px-2 sm:px-4">
-        <div className="apanel-body anim-sheet-in flex h-full w-full max-w-[780px] flex-col rounded-t-[26px] border-b-0 px-2.5 pt-3 pb-2.5 sm:px-3.5">
-          <div className="no-scrollbar flex-1 overflow-y-auto px-0.5 pb-2">
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      {/* ===================== BOTTOM 54%: COMPACT CREAM ARCADE CREW SHEET ===================== */}
+      <div className="flex h-[54vh] w-full justify-center px-2 sm:px-3">
+        <div className="apanel-sheet anim-sheet-in flex h-full w-full max-w-[740px] flex-col rounded-t-[22px] border-b-0 px-2 pt-2.5 pb-2 sm:px-3">
+          <div className="no-scrollbar flex-1 overflow-y-auto px-0.5 pb-1.5">
+            <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
               {EMPLOYEE_IDS.map((empId) => {
                 const def = EMPLOYEE_HIRE_TABLE[empId];
                 const meta = EMPLOYEE_META[empId];
                 const empState = tycoon.employees[empId] ?? {
                   hired: false,
-                  level: 0,
+                  upgrades: 0,
                   speedLevel: 0,
                   carryLevel: 0,
                 };
@@ -336,6 +330,7 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                 const carryCheck = canUpgradeEmployee(hud, tycoon, empId, 'carry');
                 const dualStats = getEmployeeDualStats(empId, empState);
                 const isSelected = selectedEmpId === empId;
+                const isCashier = empId === 1 || empId === 8;
                 const isTreasurer = empId === 6;
                 const isArmyCashier = empId === 7;
 
@@ -347,8 +342,11 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                     ? getTreasurerCollectionStats((dualStats.carryLevel + 1) as EmployeeUpgradeLevel)
                     : null;
 
-                const speedSlot2Locked = dualStats.speedLevel < 2 && tycoon.playerLevel < 45;
                 const cardState = isHired ? 'hired' : isLevelUnlocked ? 'available' : 'locked';
+                const realSpeedProgress = isCashier
+                  ? dualStats.checkoutProgress01
+                  : dualStats.speedProgress01;
+                const carryProgress = (dualStats.carryLevel + 1) / 3;
 
                 return (
                   <div
@@ -356,7 +354,7 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                     data-testid={`hr-card-employee-${empId}`}
                     data-card-state={cardState}
                     onClick={() => handleSelect(empId)}
-                    className={`arow cursor-pointer rounded-[17px] p-2 transition ${
+                    className={`arow cursor-pointer rounded-[15px] p-1.5 transition ${
                       isSelected
                         ? 'arow-selected'
                         : !isHired && !isLevelUnlocked
@@ -365,22 +363,22 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                     }`}
                   >
                     {/* Header: Portrait + Name + Role */}
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex min-w-0 items-center gap-1.5">
                         <EmployeePortrait
                           kind={meta.portraitKind}
                           locked={!isHired && !isLevelUnlocked}
                         />
                         <div className="min-w-0">
-                          <div className="truncate text-[13px] font-extrabold leading-tight text-[#26304d]">
+                          <div className="truncate text-[12.5px] font-extrabold leading-tight text-[#26304d]">
                             {meta.name}
                           </div>
-                          <div className="mt-0.5 flex items-center gap-1">
-                            <span className={`rounded-md px-1.5 py-[1px] text-[10px] font-extrabold ${meta.pillClass}`}>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                            <span className={`rounded-md px-1.5 py-[1px] text-[9.5px] font-extrabold ${meta.pillClass}`}>
                               {meta.role}
                             </span>
                             {isHired && (
-                              <span className="rounded-md bg-[#e3f9dc] px-1.5 py-[1px] text-[10px] font-extrabold text-[#237a1f]">
+                              <span className="rounded-md bg-[#e3f9dc] px-1.5 py-[1px] text-[9.5px] font-extrabold text-[#237a1f]">
                                 نشط
                               </span>
                             )}
@@ -404,41 +402,60 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
 
                     {/* Body: Compact Inline Upgrade Rows OR Hire Button OR Lock Strip */}
                     {isHired ? (
-                      <div className="mt-2 space-y-1.5">
-                        {/* Speed Compact Row */}
+                      <div className="mt-1.5 space-y-1">
+                        {/* Real Speed Compact Row */}
                         <div
                           data-testid={`employee-${empId}-speed-track`}
-                          className="flex items-center justify-between gap-2 rounded-[12px] bg-[#f7f0e2] px-2 py-1.5"
+                          className="flex items-center justify-between gap-1.5 rounded-[11px] bg-[#f7f0e2] px-2 py-1"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
-                              <Gauge className="h-3.5 w-3.5 shrink-0 text-[#2f73e6]" strokeWidth={2.8} />
-                              <span className="text-[11px] font-extrabold text-[#26304d]">السرعة</span>
+                            <div className="flex items-center gap-1">
+                              <Gauge className="h-3 w-3 shrink-0 text-[#2f73e6]" strokeWidth={2.8} />
+                              <span className="text-[10.5px] font-extrabold text-[#26304d]">
+                                {isCashier ? 'سرعة الدفع' : 'السرعة'}
+                              </span>
                               <span
                                 data-testid={`employee-${empId}-speed-level`}
                                 dir="ltr"
-                                className="text-[10px] font-extrabold text-[#6b728c] tabular-nums"
+                                className="text-[9.5px] font-extrabold text-[#6b728c] tabular-nums"
                               >
                                 {dualStats.speedLevel}/2
                               </span>
-                              <MiniTwoPips
-                                level={dualStats.speedLevel}
-                                tone="blue"
-                                secondSlotLocked={speedSlot2Locked}
-                              />
+                              <MiniTwoPips level={dualStats.speedLevel} tone="blue" />
                             </div>
-                            <div className="mt-0.5 flex items-center gap-1 text-[11px] font-extrabold tabular-nums">
-                              <span dir="ltr" className="text-[#26304d]">
-                                {dualStats.speed.toFixed(2)}x
-                              </span>
-                              {dualStats.nextSpeed !== null && (
-                                <>
-                                  <span className="text-[#2f73e6]">◀</span>
-                                  <span dir="ltr" className="text-[#2f73e6]">
-                                    {dualStats.nextSpeed.toFixed(2)}x
-                                  </span>
-                                </>
-                              )}
+                            <div className="mt-0.5 flex items-center gap-1.5">
+                              <ArcadeProgressBar value01={realSpeedProgress} tone="blue" className="max-w-[64px]" />
+                              <div className="flex items-center gap-1 text-[10.5px] font-extrabold tabular-nums">
+                                {isCashier ? (
+                                  <>
+                                    <span dir="ltr" className="text-[#26304d]">
+                                      {dualStats.checkoutSeconds.toFixed(2)}ث
+                                    </span>
+                                    {dualStats.nextCheckoutSeconds !== null && (
+                                      <>
+                                        <span className="text-[#2f73e6]">◀</span>
+                                        <span dir="ltr" className="text-[#2f73e6]">
+                                          {dualStats.nextCheckoutSeconds.toFixed(2)}ث
+                                        </span>
+                                      </>
+                                    )}
+                                  </>
+                                ) : (
+                                  <>
+                                    <span dir="ltr" className="text-[#26304d]">
+                                      {dualStats.moveSpeed.toFixed(2)} م/ث
+                                    </span>
+                                    {dualStats.nextMoveSpeed !== null && (
+                                      <>
+                                        <span className="text-[#2f73e6]">◀</span>
+                                        <span dir="ltr" className="text-[#2f73e6]">
+                                          {dualStats.nextMoveSpeed.toFixed(2)}
+                                        </span>
+                                      </>
+                                    )}
+                                  </>
+                                )}
+                              </div>
                             </div>
                           </div>
 
@@ -451,7 +468,7 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                               handleSelect(empId);
                               onUpgradeEmployee(empId, 'speed');
                             }}
-                            className={`abtn h-8 min-w-[76px] shrink-0 !rounded-[10px] !border-2 px-2 font-game ${
+                            className={`abtn h-8 min-w-[74px] shrink-0 !rounded-[9px] !border-2 px-1.5 font-game ${
                               dualStats.speedLevel >= 2
                                 ? 'abtn-gold pointer-events-none'
                                 : speedCheck.ok
@@ -462,21 +479,14 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                             {dualStats.speedLevel >= 2 ? (
                               <>
                                 <Star className="h-3 w-3 fill-white text-white" />
-                                <span className="txt-stroke-sm stroke-gold text-[11px] font-extrabold">أقصى</span>
-                              </>
-                            ) : speedCheck.reason === 'level_locked' ? (
-                              <>
-                                <Lock className="h-3 w-3 text-white" strokeWidth={3} />
-                                <span className="txt-stroke-sm stroke-gray text-[11px] font-extrabold">
-                                  م.{speedCheck.requiredPlayerLevel}
-                                </span>
+                                <span className="whitespace-nowrap txt-stroke-sm stroke-gold text-[10.5px] font-extrabold">أقصى</span>
                               </>
                             ) : (
                               <>
-                                <ArcadeCoin className="h-4 w-4" />
+                                <ArcadeCoin className="h-3.5 w-3.5" />
                                 <span
                                   dir="ltr"
-                                  className={`txt-stroke-sm ${speedCheck.ok ? 'stroke-green' : 'stroke-gray'} text-[12px] font-extrabold tabular-nums`}
+                                  className={`whitespace-nowrap txt-stroke-sm ${speedCheck.ok ? 'stroke-green' : 'stroke-gray'} text-[11.5px] font-extrabold tabular-nums`}
                                 >
                                   {formatCompact(speedCheck.cost ?? 0)}
                                 </span>
@@ -488,59 +498,62 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                         {/* Carry / Collection Efficiency Compact Row */}
                         <div
                           data-testid={`employee-${empId}-carry-track`}
-                          className="flex items-center justify-between gap-2 rounded-[12px] bg-[#f7f0e2] px-2 py-1.5"
+                          className="flex items-center justify-between gap-1.5 rounded-[11px] bg-[#f7f0e2] px-2 py-1"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1">
                               {isTreasurer ? (
-                                <Coins className="h-3.5 w-3.5 shrink-0 text-[#c97a00]" strokeWidth={2.8} />
+                                <Coins className="h-3 w-3 shrink-0 text-[#c97a00]" strokeWidth={2.8} />
                               ) : (
-                                <Package className="h-3.5 w-3.5 shrink-0 text-[#2f9e27]" strokeWidth={2.8} />
+                                <Package className="h-3 w-3 shrink-0 text-[#2f9e27]" strokeWidth={2.8} />
                               )}
-                              <span className="text-[11px] font-extrabold text-[#26304d]">
+                              <span className="text-[10.5px] font-extrabold text-[#26304d]">
                                 {isTreasurer ? 'الجمع' : isArmyCashier ? 'التسليم' : 'السعة'}
                               </span>
                               <span
                                 data-testid={`employee-${empId}-carry-level`}
                                 dir="ltr"
-                                className="text-[10px] font-extrabold text-[#6b728c] tabular-nums"
+                                className="text-[9.5px] font-extrabold text-[#6b728c] tabular-nums"
                               >
                                 {dualStats.carryLevel}/2
                               </span>
                               <MiniTwoPips level={dualStats.carryLevel} tone="green" />
                             </div>
-                            <div className="mt-0.5 flex items-center gap-1 text-[11px] font-extrabold tabular-nums">
-                              {isTreasurer && treasurerCur ? (
-                                <>
-                                  <span dir="ltr" className="text-[#26304d]">{treasurerCur.pickupRadius.toFixed(1)}م</span>
-                                  {treasurerNext && (
-                                    <>
-                                      <span className="text-[#3fbb33]">◀</span>
-                                      <span dir="ltr" className="text-[#237a1f]">{treasurerNext.pickupRadius.toFixed(1)}م</span>
-                                    </>
-                                  )}
-                                </>
-                              ) : isArmyCashier ? (
-                                <>
-                                  <span dir="ltr" className="text-[#26304d]">{1 + dualStats.carryLevel}x</span>
-                                  {dualStats.carryLevel < 2 && (
-                                    <>
-                                      <span className="text-[#3fbb33]">◀</span>
-                                      <span dir="ltr" className="text-[#237a1f]">{2 + dualStats.carryLevel}x</span>
-                                    </>
-                                  )}
-                                </>
-                              ) : (
-                                <>
-                                  <span dir="ltr" className="text-[#26304d]">{dualStats.carry}</span>
-                                  {dualStats.nextCarry !== null && (
-                                    <>
-                                      <span className="text-[#3fbb33]">◀</span>
-                                      <span dir="ltr" className="text-[#237a1f]">{dualStats.nextCarry}</span>
-                                    </>
-                                  )}
-                                </>
-                              )}
+                            <div className="mt-0.5 flex items-center gap-1.5">
+                              <ArcadeProgressBar value01={carryProgress} tone="green" className="max-w-[64px]" />
+                              <div className="flex items-center gap-1 text-[10.5px] font-extrabold tabular-nums">
+                                {isTreasurer && treasurerCur ? (
+                                  <>
+                                    <span dir="ltr" className="text-[#26304d]">{treasurerCur.pickupRadius.toFixed(1)}م</span>
+                                    {treasurerNext && (
+                                      <>
+                                        <span className="text-[#3fbb33]">◀</span>
+                                        <span dir="ltr" className="text-[#237a1f]">{treasurerNext.pickupRadius.toFixed(1)}م</span>
+                                      </>
+                                    )}
+                                  </>
+                                ) : isArmyCashier ? (
+                                  <>
+                                    <span dir="ltr" className="text-[#26304d]">{1 + dualStats.carryLevel}x</span>
+                                    {dualStats.carryLevel < 2 && (
+                                      <>
+                                        <span className="text-[#3fbb33]">◀</span>
+                                        <span dir="ltr" className="text-[#237a1f]">{2 + dualStats.carryLevel}x</span>
+                                      </>
+                                    )}
+                                  </>
+                                ) : (
+                                  <>
+                                    <span dir="ltr" className="text-[#26304d]">{dualStats.carry}</span>
+                                    {dualStats.nextCarry !== null && (
+                                      <>
+                                        <span className="text-[#3fbb33]">◀</span>
+                                        <span dir="ltr" className="text-[#237a1f]">{dualStats.nextCarry}</span>
+                                      </>
+                                    )}
+                                  </>
+                                )}
+                              </div>
                             </div>
                           </div>
 
@@ -553,7 +566,7 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                               handleSelect(empId);
                               onUpgradeEmployee(empId, 'carry');
                             }}
-                            className={`abtn h-8 min-w-[76px] shrink-0 !rounded-[10px] !border-2 px-2 font-game ${
+                            className={`abtn h-8 min-w-[74px] shrink-0 !rounded-[9px] !border-2 px-1.5 font-game ${
                               dualStats.carryLevel >= 2
                                 ? 'abtn-gold pointer-events-none'
                                 : carryCheck.ok
@@ -564,14 +577,14 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                             {dualStats.carryLevel >= 2 ? (
                               <>
                                 <Star className="h-3 w-3 fill-white text-white" />
-                                <span className="txt-stroke-sm stroke-gold text-[11px] font-extrabold">أقصى</span>
+                                <span className="whitespace-nowrap txt-stroke-sm stroke-gold text-[10.5px] font-extrabold">أقصى</span>
                               </>
                             ) : (
                               <>
-                                <ArcadeCoin className="h-4 w-4" />
+                                <ArcadeCoin className="h-3.5 w-3.5" />
                                 <span
                                   dir="ltr"
-                                  className={`txt-stroke-sm ${carryCheck.ok ? 'stroke-green' : 'stroke-gray'} text-[12px] font-extrabold tabular-nums`}
+                                  className={`whitespace-nowrap txt-stroke-sm ${carryCheck.ok ? 'stroke-green' : 'stroke-gray'} text-[11.5px] font-extrabold tabular-nums`}
                                 >
                                   {formatCompact(carryCheck.cost ?? 0)}
                                 </span>
@@ -581,10 +594,12 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                         </div>
                       </div>
                     ) : isLevelUnlocked ? (
-                      <div className="mt-2 flex items-center justify-between gap-2 rounded-[12px] bg-[#f7f0e2] p-1.5">
-                        <div className="flex items-center gap-1.5 px-1 text-[11px] font-extrabold text-[#5b627a]">
-                          <span dir="ltr" className="rounded-md bg-white px-1.5 py-0.5 text-[#2f73e6]">
-                            1.00x
+                      <div className="mt-1.5 flex items-center justify-between gap-1.5 rounded-[11px] bg-[#f7f0e2] px-2 py-1">
+                        <div className="flex flex-wrap items-center gap-1 text-[10.5px] font-extrabold text-[#5b627a]">
+                          <span dir="ltr" className="rounded-md bg-white px-1.5 py-0.5 text-[#2f73e6] tabular-nums">
+                            {isCashier
+                              ? `${dualStats.checkoutSeconds.toFixed(2)}ث`
+                              : `${dualStats.moveSpeed.toFixed(2)} م/ث`}
                           </span>
                           <span className="rounded-md bg-white px-1.5 py-0.5 text-[#237a1f]">
                             {isTreasurer ? '1.5م' : isArmyCashier ? '1x' : `سعة ${dualStats.carry}`}
@@ -599,27 +614,27 @@ export const HrRoomModal: React.FC<HrRoomModalProps> = ({
                             handleSelect(empId);
                             onHireEmployee(empId);
                           }}
-                          className={`abtn h-9 min-w-[104px] !rounded-[11px] !border-2 px-2.5 font-game ${
+                          className={`abtn h-8 min-w-[96px] shrink-0 !rounded-[10px] !border-2 px-2 font-game ${
                             hireCheck.ok ? 'abtn-green' : 'abtn-gray'
                           }`}
                         >
-                          <UserCheck className="h-4 w-4 text-white" strokeWidth={2.8} />
-                          <span className={`txt-stroke-sm ${hireCheck.ok ? 'stroke-green' : 'stroke-gray'} text-[13px] font-extrabold`}>
+                          <UserCheck className="h-3.5 w-3.5 text-white" strokeWidth={2.8} />
+                          <span className={`whitespace-nowrap txt-stroke-sm ${hireCheck.ok ? 'stroke-green' : 'stroke-gray'} text-[12px] font-extrabold`}>
                             توظيف
                           </span>
-                          <ArcadeCoin className="h-4 w-4" />
+                          <ArcadeCoin className="h-3.5 w-3.5" />
                           <span
                             dir="ltr"
-                            className={`txt-stroke-sm ${hireCheck.ok ? 'stroke-green' : 'stroke-gray'} text-[12px] font-extrabold tabular-nums`}
+                            className={`whitespace-nowrap txt-stroke-sm ${hireCheck.ok ? 'stroke-green' : 'stroke-gray'} text-[11.5px] font-extrabold tabular-nums`}
                           >
                             {formatCompact(def.hireCost)}
                           </span>
                         </button>
                       </div>
                     ) : (
-                      <div className="mt-2 flex items-center justify-between rounded-[12px] bg-[#f4ead6] px-2.5 py-1.5 text-[11px] font-extrabold text-[#7a6d52]">
+                      <div className="mt-1.5 flex items-center justify-between rounded-[11px] bg-[#f4ead6] px-2 py-1 text-[10.5px] font-extrabold text-[#7a6d52]">
                         <span className="inline-flex items-center gap-1">
-                          <Lock className="h-3.5 w-3.5 text-[#c97a00]" />
+                          <Lock className="h-3 w-3 text-[#c97a00]" />
                           <span>
                             {!isPadUnlocked
                               ? def.requiredPad === 'hall_2_expansion'

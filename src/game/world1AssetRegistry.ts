@@ -3,7 +3,11 @@ import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { buildRawGitHubUrl, DEFAULT_GITHUB_GLB_REPO } from './githubGlbLoader';
-import type { CharacterGlbClipName, GlbAnimatedRig } from './characterGlbLoader';
+import {
+  captureUpperBodyPoseRig,
+  type CharacterGlbClipName,
+  type GlbAnimatedRig,
+} from './characterGlbLoader';
 import type { TycoonWeaponId } from './weaponCatalog';
 import type { WeaponId } from './types';
 
@@ -1066,6 +1070,8 @@ function bindRigAnimations(
   modelRoot: THREE.Object3D,
   clips: THREE.AnimationClip[],
 ): void {
+  rig.upperBodyPose = captureUpperBodyPoseRig(modelRoot);
+
   const mixer = new THREE.AnimationMixer(modelRoot);
   rig.mixer = mixer;
 
@@ -1088,6 +1094,28 @@ function bindRigAnimations(
     /run(?!.*attack|.*sword|.*weapon)/i,
     /walk/i,
   ]);
+  const pickupClip = findAnimationClip(clips, [
+    /^pickup$/i,
+    /\|pickup$/i,
+    /pick.?up/i,
+  ]);
+  const attackClip = findAnimationClip(clips, [
+    /^attack$/i,
+    /sword_attack/i,
+    /dagger_attack/i,
+    /staff_attack/i,
+    /run_swordattack/i,
+    /^punch$/i,
+    /attack/i,
+  ]);
+  const specialClip = findAnimationClip(clips, [
+    /^idle_weapon$/i,
+    /^idle_attacking$/i,
+    /^attacking_idle$/i,
+    /^spell1$/i,
+    /^punch$/i,
+    /^attack$/i,
+  ]);
 
   const actions: Partial<Record<CharacterGlbClipName, THREE.AnimationAction>> = {};
   if (idleClip) {
@@ -1099,6 +1127,17 @@ function bindRigAnimations(
   }
   if (runClip) {
     actions.run = mixer.clipAction(runClip);
+  }
+  if (pickupClip) {
+    actions.pickup = mixer.clipAction(pickupClip);
+    actions.pickup.setLoop(THREE.LoopOnce, 1);
+    actions.pickup.clampWhenFinished = true;
+  }
+  if (attackClip) {
+    actions.attack = mixer.clipAction(attackClip);
+  }
+  if (specialClip) {
+    actions.special = mixer.clipAction(specialClip);
   }
   rig.glbActions = actions;
   rig.activeGlbClip = 'idle';

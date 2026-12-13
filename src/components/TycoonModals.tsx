@@ -205,18 +205,19 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
       <ArcadePopup
         title="المكافآت"
         tone="gold"
-        icon={<Gift className="h-5 w-5" strokeWidth={2.8} />}
+        icon={<Gift className="h-4 w-4" strokeWidth={2.8} />}
         gold={hud.gold}
         onClose={onClose}
-        maxWidth="max-w-[380px]"
+        variant="sheet"
+        maxWidth="max-w-[372px]"
       >
         <UpgradeRow
-          icon={<Sparkles className="h-6 w-6" strokeWidth={2.6} />}
+          icon={<Sparkles className="h-5 w-5" strokeWidth={2.6} />}
           iconTone="orange"
           title="هدية البداية"
           stats={
-            <span className="inline-flex items-center gap-1 rounded-lg bg-[#fff2cc] px-2 py-0.5 text-[12px] font-extrabold text-[#9a5c00]">
-              <ArcadeCoin className="h-4 w-4" />
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#fff2cc] px-1.5 py-[1px] text-[11px] font-extrabold text-[#9a5c00]">
+              <ArcadeCoin className="h-3.5 w-3.5" />
               <span dir="ltr">+{TYCOON_FIRST_LOGIN_BONUS}</span>
             </span>
           }
@@ -226,31 +227,31 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                 type="button"
                 data-testid="claim-starter-bonus-btn"
                 onClick={onClaimStarterBonus}
-                className="abtn abtn-green h-11 min-w-[92px] px-3 font-game"
+                className="abtn abtn-green h-9 min-w-[82px] !rounded-[10px] !border-2 px-2.5 font-game"
               >
-                <span className="txt-stroke-sm stroke-green text-[14px] font-extrabold">استلام</span>
+                <span className="whitespace-nowrap txt-stroke-sm stroke-green text-[13px] font-extrabold">استلام</span>
               </button>
             ) : (
               <button
                 type="button"
                 data-testid="claim-starter-bonus-btn"
                 disabled
-                className="abtn abtn-gray h-11 min-w-[92px] px-3 font-game"
+                className="abtn abtn-gray h-9 min-w-[82px] !rounded-[10px] !border-2 px-2.5 font-game"
               >
-                <Check className="h-4 w-4 text-white" strokeWidth={3.5} />
-                <span className="txt-stroke-sm stroke-gray text-[13px] font-extrabold">تم</span>
+                <Check className="h-3.5 w-3.5 text-white" strokeWidth={3.5} />
+                <span className="whitespace-nowrap txt-stroke-sm stroke-gray text-[12px] font-extrabold">تم</span>
               </button>
             )
           }
         />
 
         <UpgradeRow
-          icon={<Gift className="h-6 w-6" strokeWidth={2.6} />}
+          icon={<Gift className="h-5 w-5" strokeWidth={2.6} />}
           iconTone="blue"
           title={`مكافأة اليوم ${Math.max(1, tycoon.dailyStreak)}`}
           stats={
-            <span className="inline-flex items-center gap-1 rounded-lg bg-[#e6f1ff] px-2 py-0.5 text-[12px] font-extrabold text-[#1a4596]">
-              <ArcadeCoin className="h-4 w-4" />
+            <span className="inline-flex items-center gap-1 rounded-md bg-[#e6f1ff] px-1.5 py-[1px] text-[11px] font-extrabold text-[#1a4596]">
+              <ArcadeCoin className="h-3.5 w-3.5" />
               <span dir="ltr">+{dailyRewardAmount.toLocaleString('en-US')}</span>
             </span>
           }
@@ -260,19 +261,19 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                 type="button"
                 data-testid="claim-daily-reward-btn"
                 onClick={onClaimDailyReward}
-                className="abtn abtn-blue h-11 min-w-[92px] px-3 font-game"
+                className="abtn abtn-blue h-9 min-w-[82px] !rounded-[10px] !border-2 px-2.5 font-game"
               >
-                <span className="txt-stroke-sm stroke-blue text-[14px] font-extrabold">استلام</span>
+                <span className="whitespace-nowrap txt-stroke-sm stroke-blue text-[13px] font-extrabold">استلام</span>
               </button>
             ) : (
               <button
                 type="button"
                 data-testid="claim-daily-reward-btn"
                 disabled
-                className="abtn abtn-gray h-11 min-w-[92px] px-3 font-game"
+                className="abtn abtn-gray h-9 min-w-[82px] !rounded-[10px] !border-2 px-2.5 font-game"
               >
-                <Check className="h-4 w-4 text-white" strokeWidth={3.5} />
-                <span className="txt-stroke-sm stroke-gray text-[13px] font-extrabold">تم</span>
+                <Check className="h-3.5 w-3.5 text-white" strokeWidth={3.5} />
+                <span className="whitespace-nowrap txt-stroke-sm stroke-gray text-[12px] font-extrabold">تم</span>
               </button>
             )
           }
@@ -281,12 +282,12 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
         {onWatchFreeCash && (
           <UpgradeRow
             testId="rewards-free-cash-ad-row"
-            icon={<Film className="h-6 w-6" strokeWidth={2.6} />}
+            icon={<Film className="h-5 w-5" strokeWidth={2.6} />}
             iconTone="purple"
             title="ذهب مجاني (إعلان)"
             stats={
-              <span className="inline-flex items-center gap-1 rounded-lg bg-[#e3f9dc] px-2 py-0.5 text-[12px] font-extrabold text-[#237a1f]">
-                <ArcadeCoin className="h-4 w-4" />
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#e3f9dc] px-1.5 py-[1px] text-[11px] font-extrabold text-[#237a1f]">
+                <ArcadeCoin className="h-3.5 w-3.5" />
                 <span dir="ltr">+{formatCompact(freeCashReward)}</span>
               </span>
             }
@@ -296,18 +297,18 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                 data-testid="rewards-watch-free-cash-btn"
                 disabled={freeCashCooldownSec > 0}
                 onClick={onWatchFreeCash}
-                className={`abtn h-11 min-w-[92px] px-2.5 font-game ${
+                className={`abtn h-9 min-w-[82px] !rounded-[10px] !border-2 px-2 font-game ${
                   freeCashCooldownSec > 0 ? 'abtn-gray' : 'abtn-purple'
                 }`}
               >
                 {freeCashCooldownSec > 0 ? (
-                  <span dir="ltr" className="txt-stroke-sm stroke-gray text-[13px] font-extrabold tabular-nums">
+                  <span dir="ltr" className="whitespace-nowrap txt-stroke-sm stroke-gray text-[12px] font-extrabold tabular-nums">
                     {formatBoostTimer(freeCashCooldownSec)}
                   </span>
                 ) : (
                   <>
-                    <Film className="h-4 w-4 text-white" strokeWidth={2.8} />
-                    <span className="txt-stroke-sm stroke-purple text-[13px] font-extrabold">شاهد</span>
+                    <Film className="h-3.5 w-3.5 text-white" strokeWidth={2.8} />
+                    <span className="whitespace-nowrap txt-stroke-sm stroke-purple text-[12px] font-extrabold">شاهد</span>
                   </>
                 )}
               </button>
@@ -324,22 +325,23 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
       <ArcadePopup
         title="أرباح الغياب"
         tone="green"
-        icon={<Clock className="h-5 w-5" strokeWidth={2.8} />}
+        icon={<Clock className="h-4 w-4" strokeWidth={2.8} />}
         onClose={onClose}
-        maxWidth="max-w-[344px]"
+        variant="card"
+        maxWidth="max-w-[330px]"
       >
-        <div className="arow flex flex-col items-center gap-2 rounded-[18px] px-4 py-4 text-center">
+        <div className="arow flex flex-col items-center gap-1.5 rounded-[15px] px-3 py-3 text-center">
           <div className="anim-float flex items-center justify-center gap-1">
-            <ArcadeCoin className="h-12 w-12 drop-shadow-[0_4px_0_rgba(154,100,0,0.45)]" />
+            <ArcadeCoin className="h-10 w-10 drop-shadow-[0_3px_0_rgba(154,100,0,0.45)]" />
           </div>
-          <div className="text-[12px] font-extrabold text-[#6b728c]">
+          <div className="text-[11.5px] font-extrabold text-[#6b728c]">
             جمع طاقمك هذا الذهب أثناء غيابك!
           </div>
-          <div className="flex items-center justify-center gap-1.5 rounded-2xl border-2 border-[#ecdcbc] bg-[#fff8ea] px-4 py-1.5">
-            <ArcadeCoin className="h-6 w-6" />
+          <div className="flex items-center justify-center gap-1.5 rounded-xl border-2 border-[#ecdcbc] bg-[#fff8ea] px-3.5 py-1">
+            <ArcadeCoin className="h-5 w-5" />
             <span
               dir="ltr"
-              className="font-game txt-stroke stroke-green text-[28px] font-extrabold leading-none tabular-nums"
+              className="font-game txt-stroke stroke-green text-[24px] font-extrabold leading-none tabular-nums"
             >
               +{tycoon.pendingOfflineGold.toLocaleString('en-US')}
             </span>
@@ -352,10 +354,10 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
             type="button"
             data-testid="claim-offline-2x-ad-btn"
             onClick={onWatchOffline2x}
-            className="abtn abtn-orange h-12 w-full font-game"
+            className="abtn abtn-orange h-10 w-full !rounded-[12px] !border-2 font-game"
           >
-            <Film className="h-5 w-5 text-white" strokeWidth={2.8} />
-            <span className="txt-stroke-sm stroke-orange text-[16px] font-extrabold">
+            <Film className="h-4 w-4 text-white" strokeWidth={2.8} />
+            <span className="txt-stroke-sm stroke-orange text-[14px] font-extrabold">
               مضاعفة ×2 (+{(tycoon.pendingOfflineGold * 2).toLocaleString('en-US')})
             </span>
           </button>
@@ -368,10 +370,10 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
             onClaimOfflineReward();
             onClose();
           }}
-          className="abtn abtn-green h-11 w-full font-game"
+          className="abtn abtn-green h-9 w-full !rounded-[11px] !border-2 font-game"
         >
-          <ArcadeCoin className="h-5 w-5" />
-          <span className="txt-stroke-sm stroke-green text-[15px] font-extrabold">استلام عادي</span>
+          <ArcadeCoin className="h-4 w-4" />
+          <span className="txt-stroke-sm stroke-green text-[13.5px] font-extrabold">استلام عادي</span>
         </button>
       </ArcadePopup>
     );
@@ -427,29 +429,30 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
       <ArcadePopup
         title="المصانع"
         tone="orange"
-        icon={<Factory className="h-5 w-5" strokeWidth={2.8} />}
+        icon={<Factory className="h-4 w-4" strokeWidth={2.8} />}
         gold={hud.gold}
         onClose={onClose}
-        maxWidth="max-w-[432px]"
+        variant="sheet"
+        maxWidth="max-w-[408px]"
       >
         {builtFactoryIds.length === 0 ? (
           (() => {
             const buildCheck = canBuildTycoonPad(hud, tycoon, 'factory_wooden_sword');
             return (
-              <div className="arow flex flex-col items-center gap-2.5 rounded-[18px] p-4 text-center">
+              <div className="arow flex flex-col items-center gap-2 rounded-[15px] p-3 text-center">
                 <IconTile tone="orange" size="lg">
-                  <WeaponIcon weaponId="woodenSword" className="h-9 w-9" />
+                  <WeaponIcon weaponId="woodenSword" className="h-8 w-8" />
                 </IconTile>
                 <div>
-                  <div className="font-game text-[17px] font-extrabold text-[#26304d]">
+                  <div className="font-game text-[15px] font-extrabold text-[#26304d]">
                     {WEAPON_CATALOG.woodenSword.factoryNameAr}
                   </div>
-                  <div className="mt-0.5 inline-flex items-center gap-1 text-[12px] font-extrabold text-[#7a6d52]">
+                  <div className="mt-0.5 inline-flex items-center gap-1 text-[11.5px] font-extrabold text-[#7a6d52]">
                     <span>سعر البيع:</span>
                     <span dir="ltr" className="text-[#c97a00] tabular-nums">
                       {getTycoonWeaponSellPrice('woodenSword', hud)}
                     </span>
-                    <ArcadeCoin className="h-4 w-4" />
+                    <ArcadeCoin className="h-3.5 w-3.5" />
                   </div>
                 </div>
                 <BuyButton
@@ -469,7 +472,7 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
             {builtFactoryIds.length > 1 && (
               <div
                 data-testid="built-factory-tabs"
-                className="grid grid-cols-3 gap-1.5"
+                className="grid grid-cols-3 gap-1"
               >
                 {builtFactoryIds.map((wid) => {
                   const tabCfg = WEAPON_CATALOG[wid];
@@ -481,30 +484,30 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                       type="button"
                       data-testid={`factory-tab-${wid}`}
                       onClick={() => setSelectedFactory(wid)}
-                      className={`flex items-center gap-1 rounded-[12px] border-2 px-1.5 py-1.5 text-right transition active:translate-y-0.5 cursor-pointer ${
+                      className={`flex items-center gap-1 rounded-[10px] border-2 px-1.5 py-1 text-right transition active:translate-y-0.5 cursor-pointer ${
                         isSel
                           ? 'arow-selected text-[#1a4596]'
                           : 'border-[#ecdcbc] bg-white text-[#4b5570] hover:border-[#b9945a]'
                       }`}
                     >
                       <span
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border ${
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
                           isSel
                             ? 'border-[#2f73e6] bg-[#2f73e6]/15'
                             : 'border-[#ecdcbc] bg-[#fff8ea]'
                         }`}
                       >
-                        <WeaponIcon weaponId={wid} className="h-4 w-4" />
+                        <WeaponIcon weaponId={wid} className="h-3.5 w-3.5" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block whitespace-nowrap font-game text-[10.5px] font-extrabold leading-tight">
+                        <span className="block truncate font-game text-[10px] font-extrabold leading-tight">
                           {tabCfg.nameAr}
                         </span>
                         <span className="mt-0.5 flex items-center gap-[2px]" dir="ltr">
                           {[1, 2, 3, 4, 5].map((dot) => (
                             <span
                               key={dot}
-                              className={`h-[4px] flex-1 rounded-full ${
+                              className={`h-[3.5px] flex-1 rounded-full ${
                                 dot <= tabInst.level ? 'bg-[#f48a12]' : 'bg-[#e5d9be]'
                               }`}
                             />
@@ -520,7 +523,7 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
             {/* Compact Selected Factory Banner + 5 Stars */}
             <div
               key={isJuicing ? `card-${upgradeJuice.key}` : `card-${activeFactoryWeapon}`}
-              className={`arow relative overflow-hidden rounded-[16px] p-2.5 ${
+              className={`arow relative overflow-hidden rounded-[14px] px-2 py-1.5 ${
                 isJuicing ? 'animate-arcade-pop' : ''
               }`}
             >
@@ -545,16 +548,16 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <IconTile tone="orange" size="md">
-                  <WeaponIcon weaponId={activeFactoryWeapon} className="h-7 w-7" />
+                  <WeaponIcon weaponId={activeFactoryWeapon} className="h-6 w-6" />
                 </IconTile>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="truncate font-game text-[15px] font-extrabold text-[#26304d]">
+                    <h3 className="truncate font-game text-[13.5px] font-extrabold text-[#26304d]">
                       {wCfg.factoryNameAr}
                     </h3>
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff2cc] px-2 py-0.5 text-[11px] font-extrabold text-[#9a5c00]">
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff2cc] px-2 py-[1px] text-[10.5px] font-extrabold text-[#9a5c00]">
                       <ArcadeCoin className="h-3.5 w-3.5" />
                       <span dir="ltr" className="tabular-nums">
                         {sellPrice.toLocaleString('en-US')}
@@ -564,16 +567,16 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                   <div
                     data-testid="factory-level-badge"
                     aria-label={`المستوى ${lv} من 5`}
-                    className="mt-1 flex items-center justify-between gap-2"
+                    className="mt-0.5 flex items-center justify-between gap-2"
                   >
-                    <div className="flex items-center gap-1" dir="ltr">
+                    <div className="flex items-center gap-0.5" dir="ltr">
                       {([1, 2, 3, 4, 5] as FactoryLevel[]).map((starLv) => {
                         const unlocked = starLv <= lv;
                         const justUnlocked = isJuicing && upgradeJuice.unlockedLevel === starLv;
                         return (
                           <Star
                             key={starLv}
-                            className={`h-4 w-4 transition-transform ${
+                            className={`h-3.5 w-3.5 transition-transform ${
                               unlocked
                                 ? 'fill-[#ffc21a] text-[#c97a00]'
                                 : 'fill-[#ede3cc] text-[#d3c3a0]'
@@ -582,7 +585,7 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                         );
                       })}
                     </div>
-                    <span dir="ltr" className="text-[11px] font-extrabold text-[#7a6d52] tabular-nums">
+                    <span dir="ltr" className="text-[10.5px] font-extrabold text-[#7a6d52] tabular-nums">
                       {lv >= 5 ? (isMechActive ? 'مزدوج ⚙' : '5/5 ★') : `${lv}/5`}
                     </span>
                   </div>
@@ -592,10 +595,11 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
 
             {/* Row 1: Factory Production Upgrade */}
             <UpgradeRow
-              icon={<Zap className="h-6 w-6 fill-white" strokeWidth={2.4} />}
+              icon={<Zap className="h-5 w-5 fill-white" strokeWidth={2.4} />}
               iconTone="orange"
               title="ترقية المصنع"
               pips={{ level: lv, max: 5, tone: 'orange' }}
+              progress01={lv / 5}
               stats={
                 <>
                   <StatChange
@@ -633,7 +637,7 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
             {lv >= 5 && (
               <UpgradeRow
                 testId="mechanical-upgrade-card"
-                icon={<Cog className={`h-6 w-6 ${isMechActive ? 'animate-spin' : ''}`} strokeWidth={2.5} />}
+                icon={<Cog className={`h-5 w-5 ${isMechActive ? 'animate-spin' : ''}`} strokeWidth={2.5} />}
                 iconTone="gold"
                 title="خط إنتاج مزدوج"
                 stats={
@@ -659,15 +663,16 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
             {rackBuilt && (
               <UpgradeRow
                 testId="rack-upgrade-card"
-                icon={<Layers className="h-6 w-6" strokeWidth={2.6} />}
+                icon={<Layers className="h-5 w-5" strokeWidth={2.6} />}
                 iconTone="blue"
                 title="تطوير الرفوف"
                 badge={
-                  <span dir="ltr" className="rounded-md bg-[#eef5ff] px-1.5 py-0.5 text-[10px] font-extrabold text-[#2f73e6]">
+                  <span dir="ltr" className="rounded-md bg-[#eef5ff] px-1.5 py-[1px] text-[9.5px] font-extrabold text-[#2f73e6]">
                     {builtRackCount}/2
                   </span>
                 }
                 pips={{ level: rackLv, max: 3, tone: 'blue' }}
+                progress01={rackLv / 3}
                 stats={
                   <StatChange
                     from={`${perRackCap}/رف`}
@@ -689,10 +694,11 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
             {armyBuilt && adState && armyCheck && (
               <UpgradeRow
                 testId="army-supply-rack-upgrade-card"
-                icon={<Package className="h-6 w-6" strokeWidth={2.6} />}
+                icon={<Package className="h-5 w-5" strokeWidth={2.6} />}
                 iconTone="red"
                 title="رف إمداد الجيش"
                 pips={{ level: adState.supplyRackLevel, max: 2, tone: 'red' }}
+                progress01={adState.supplyRackLevel / 2}
                 stats={
                   <StatChange
                     from={armyCap}
@@ -749,18 +755,20 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
     <ArcadePopup
       title="التطوير"
       tone="green"
-      icon={<ChevronsUp className="h-5 w-5" strokeWidth={3.2} />}
+      icon={<ChevronsUp className="h-4 w-4" strokeWidth={3.2} />}
       gold={hud.gold}
       onClose={onClose}
-      maxWidth="max-w-[392px]"
+      variant="sheet"
+      maxWidth="max-w-[388px]"
     >
       {/* Row 1: Player Speed */}
       <UpgradeRow
         testId="player-speed-card"
-        icon={<Gauge className="h-6 w-6" strokeWidth={2.6} />}
+        icon={<Gauge className="h-5 w-5" strokeWidth={2.6} />}
         iconTone="blue"
         title="سرعة الحركة"
         pips={{ level: curSpeedLv, max: 3, tone: 'blue' }}
+        progress01={(curSpeedLv + 1) / 4}
         stats={
           <StatChange
             from={`${curSpeed.toFixed(2)}x`}
@@ -781,10 +789,11 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
       {/* Row 2: Player Carry Capacity */}
       <UpgradeRow
         testId="player-carry-card"
-        icon={<Package className="h-6 w-6" strokeWidth={2.6} />}
+        icon={<Package className="h-5 w-5" strokeWidth={2.6} />}
         iconTone="green"
         title="سعة الحمل"
         pips={{ level: Math.max(0, curCarryLv - 1), max: 3, tone: 'green' }}
+        progress01={curCarryLv / 4}
         stats={
           <StatChange
             from={curCarryCap}
@@ -814,14 +823,14 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
           { label: 'مستوى اللاعب', value: `${gate.playerLevel}/${gate.requiredPlayerLevel}`, done: gate.playerLevel >= gate.requiredPlayerLevel },
         ];
         return (
-          <div data-testid="hall2-readiness-card" className="arow rounded-[16px] p-2.5">
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1 font-game text-[12px] font-extrabold text-[#26304d]">
-                <Lock className="h-3.5 w-3.5 text-[#f48a12]" />
+          <div data-testid="hall2-readiness-card" className="arow rounded-[14px] p-2">
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1 font-game text-[11.5px] font-extrabold text-[#26304d]">
+                <Lock className="h-3 w-3 text-[#f48a12]" />
                 متطلبات القاعة الثانية
               </span>
               <span
-                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                className={`rounded-full px-2 py-[1px] text-[9.5px] font-extrabold ${
                   gate.ready ? 'bg-[#e3f9dc] text-[#237a1f]' : 'bg-[#fff2cc] text-[#9a5c00]'
                 }`}
               >
@@ -832,7 +841,7 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
               {items.map((item) => (
                 <div
                   key={item.label}
-                  className={`flex items-center justify-between rounded-lg px-2 py-1 text-[10px] font-extrabold ${
+                  className={`flex items-center justify-between rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold ${
                     item.done
                       ? 'bg-[#e9fae4] text-[#237a1f]'
                       : 'bg-[#f6efe0] text-[#5b627a]'
@@ -852,10 +861,10 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
       {/* Compact Build Pads Grid */}
       {visiblePads.length > 0 && (
         <div className="pt-0.5">
-          <div className="mb-1.5 px-1 font-game text-[12px] font-extrabold text-[#6b5c42]">
+          <div className="mb-1 px-1 font-game text-[11px] font-extrabold text-[#6b5c42]">
             توسعات المتجر
           </div>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-1">
             {visiblePads.map((padId) => {
               const def = TYCOON_BUILD_PADS[padId];
               const built = tycoon.builtPads[padId];
@@ -864,7 +873,7 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
               return (
                 <div
                   key={padId}
-                  className={`flex items-center justify-between gap-1.5 rounded-[13px] border-2 px-2 py-1.5 ${
+                  className={`flex items-center justify-between gap-1 rounded-[11px] border-2 px-1.5 py-1 ${
                     built
                       ? 'border-[#b9e6b2] bg-[#f2fdf0]'
                       : isRoyal
@@ -872,12 +881,12 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                         : 'border-[#ecdcbc] bg-white'
                   }`}
                 >
-                  <span className="truncate font-game text-[11px] font-extrabold text-[#26304d]">
+                  <span className="truncate font-game text-[10.5px] font-extrabold text-[#26304d]">
                     {def.titleAr}
                   </span>
                   {built ? (
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#3fbb33] text-white">
-                      <Check className="h-3 w-3" strokeWidth={3.5} />
+                    <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#3fbb33] text-white">
+                      <Check className="h-2.5 w-2.5" strokeWidth={3.5} />
                     </span>
                   ) : (
                     <button
@@ -887,14 +896,14 @@ export const TycoonModals: React.FC<TycoonModalsProps> = ({
                       onClick={() => onBuildPad(padId)}
                       className={`abtn ${
                         check.ok ? (isRoyal ? 'abtn-orange' : 'abtn-green') : 'abtn-gray'
-                      } h-7 shrink-0 !rounded-[9px] !border-2 px-1.5 font-game`}
+                      } h-7 shrink-0 !rounded-[8px] !border-2 px-1.5 font-game`}
                     >
-                      <ArcadeCoin className="h-3.5 w-3.5" />
+                      <ArcadeCoin className="h-3 w-3" />
                       <span
                         dir="ltr"
-                        className={`txt-stroke-sm ${
+                        className={`whitespace-nowrap txt-stroke-sm ${
                           check.ok ? (isRoyal ? 'stroke-orange' : 'stroke-green') : 'stroke-gray'
-                        } text-[11px] font-extrabold tabular-nums`}
+                        } text-[10.5px] font-extrabold tabular-nums`}
                       >
                         {formatCompact(def.cost)}
                       </span>

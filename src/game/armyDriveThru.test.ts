@@ -183,18 +183,18 @@ describe('Army Drive-Thru Expansion, Employee #7 & Extra Display Shelves', () =>
     assert.equal(hireEmployee(state, tycoon, 7), true);
     assert.equal(tycoon.employees[7].hired, true);
 
-    // Speed upgrade 1 (1.00 -> 1.10) allowed at Lv.30; Speed upgrade 2 (1.10 -> 1.20) locked until Lv.45
+    // Speed upgrade 1 (1.70 -> 2.15 m/s) & Speed upgrade 2 (2.15 -> 2.65 m/s) unlock immediately upon hire
     assert.equal(upgradeEmployee(state, tycoon, 7, 'speed'), true);
-    assert.equal(getEmployeeDualStats(7, tycoon.employees[7]).speed, 1.1);
-    const speed2At30 = canUpgradeEmployee(state, tycoon, 7, 'speed');
-    assert.equal(speed2At30.ok, false);
-    assert.equal(speed2At30.reason, 'level_locked');
-    assert.equal(speed2At30.requiredPlayerLevel, 45);
+    const statsLv1 = getEmployeeDualStats(7, tycoon.employees[7]);
+    assert.equal(statsLv1.speed, 1.26);
+    assert.equal(statsLv1.moveSpeed, 2.15);
 
-    tycoon.playerLevel = 45;
-    tycoon.playerXp = PLAYER_LEVEL_XP_TABLE[45];
+    const speed2At30 = canUpgradeEmployee(state, tycoon, 7, 'speed');
+    assert.equal(speed2At30.ok, true);
     assert.equal(upgradeEmployee(state, tycoon, 7, 'speed'), true);
-    assert.equal(getEmployeeDualStats(7, tycoon.employees[7]).speed, 1.2);
+    const statsLv2 = getEmployeeDualStats(7, tycoon.employees[7]);
+    assert.equal(statsLv2.speed, 1.56);
+    assert.equal(statsLv2.moveSpeed, 2.65);
   });
 
   it('retires legacy extra_rack_hall_1/2 pads in the 12-rack architecture while preserving extra-shelf helpers for legacy saves', () => {

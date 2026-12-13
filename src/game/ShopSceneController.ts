@@ -101,7 +101,9 @@ import {
   initWeaponSnapshots,
 } from './weaponSnapshots';
 import {
+  applyUpperBodyPoseLayer,
   REGULAR_CUSTOMER_GLB_POOL,
+  smoothYawAngle,
   updateCharacterGlbAnimation,
 } from './characterGlbLoader';
 import {
@@ -373,6 +375,8 @@ interface ActiveCustomerEntity {
   agent: CustomerAgent;
   rig: CharacterRig;
   hitbox?: THREE.Mesh;
+  visualRotY?: number;
+  pickupPulse?: number;
 }
 
 interface StockerAgentState {
@@ -380,12 +384,17 @@ interface StockerAgentState {
   x: number;
   z: number;
   rotY: number;
+  visualRotY?: number;
   walkCycle: number;
   carrying: WeaponId | null;
   carryingOrderId: string | null;
   lastRack: WeaponId | null;
   targetWeapon: TycoonWeaponId | null;
   dropTarget?: 'rack' | 'army_supply' | 'extra_hall1' | 'extra_hall2';
+  actionKind?: 'pickup' | 'place' | null;
+  actionTimer?: number;
+  actionDuration?: number;
+  actionFaceYaw?: number;
   waypoints: Point2D[];
 }
 
@@ -522,6 +531,14 @@ export class ShopSceneController {
   private playerCarrying: WeaponId | null = null;
   private playerCarryingOrderId: string | null = null;
   private playerWorkSwing = 0;
+  private playerReachPulse = 0;
+  private playerPrevRotY = 0;
+  private playerLastSpeed = 0;
+  private cashierWalkInVisualRotY = 0;
+  private treasurerVisualRotY = Math.PI * 0.85;
+  private treasurerCollectPulse = 0;
+  private armyCashierVisualRotY = -Math.PI / 2;
+  private armyCashierActionPulse = 0;
   private nearbyZone: ContextualPrompt | null = null;
   private keysDown = new Set<string>();
   private joystickVec = { x: 0, y: 0 };
@@ -2946,9 +2963,9 @@ export class ShopSceneController {
 
     const stats = getEmployeeDualStats(empId, this.tycoon.employees[empId]);
     this.lastEventText =
-      empId === 1
-        ? `Employee ${empId} (Speed ${stats.speed.toFixed(2)})`
-        : `Employee ${empId} (Speed ${stats.speed.toFixed(2)} / Carry ${stats.carry})`;
+      empId === 1 || empId === 8
+        ? `Employee ${empId} (${stats.checkoutSeconds.toFixed(2)}s)`
+        : `Employee ${empId} (${stats.moveSpeed.toFixed(2)} m/s / Carry ${stats.carry})`;
     soundEngine.playUpgradeFanfare();
     this.syncWorldUpgradesAndStaff();
     this.hrStage?.triggerCelebrate(empId);
@@ -4491,6 +4508,7 @@ export class ShopSceneController {
 
     const mag = Math.hypot(inX, inY);
     let movedDist = 0;
+    this.playerLastSpeed = 0;
     if (mag > 0.05) {
       const clampedMag = Math.min(1, mag);
       const nx = inX / mag;
@@ -4510,6 +4528,7 @@ export class ShopSceneController {
         getPlayerSpeedMultiplier(this.tycoon.playerSpeedLevel) *
         this.adSpeedMultiplier *
         this.moveSensitivity;
+      this.playerLastSpeed = speed * clampedMag;
       const targetX = this.playerX + worldDx * speed * clampedMag * dt;
       const targetZ = this.playerZ + worldDz * speed * clampedMag * dt;
       const resolved = resolveCircleObstacles(
@@ -4628,6 +4647,7 @@ export class ShopSceneController {
               nearFactoryWeapon,
             );
             this.playerCarrying = this.playerCarryStack[0] ?? null;
+            this.playerReachPulse = 0.24;
             this.setCarryStackMeshes(this.world.playerRig, this.playerCarryStack);
             this.spawnWeaponTransferArc(
               nearFactoryWeapon,
@@ -4695,6 +4715,7 @@ export class ShopSceneController {
           ) {
             const slotPos = this.getRackSlotWorldPosition(matchedRackWeapon, targetSlotIdx);
             this.playerCarrying = this.playerCarryStack[0] ?? null;
+            this.playerReachPulse = 0.24;
             this.setCarryStackMeshes(this.world.playerRig, this.playerCarryStack);
             this.spawnWeaponTransferArc(
               matchedRackWeapon,
@@ -4747,6 +4768,7 @@ export class ShopSceneController {
             );
             if (deposited) {
               this.playerCarrying = this.playerCarryStack[0] ?? null;
+              this.playerReachPulse = 0.24;
               this.setCarryStackMeshes(this.world.playerRig, this.playerCarryStack);
               this.spawnWeaponTransferArc(
                 deposited,
@@ -4876,17 +4898,47 @@ export class ShopSceneController {
     if (this.playerWorkSwing > 0) {
       this.playerWorkSwing = Math.max(0, this.playerWorkSwing - dt);
     }
+    if (this.playerReachPulse > 0) {
+      this.playerReachPulse = Math.max(0, this.playerReachPulse - dt);
+    }
+
+    let playerYawDelta = this.playerRotY - this.playerPrevRotY;
+    while (playerYawDelta > Math.PI) playerYawDelta -= Math.PI * 2;
+    while (playerYawDelta < -Math.PI) playerYawDelta += Math.PI * 2;
+    this.playerPrevRotY = this.playerRotY;
+    const playerTurnBank = Math.max(-0.14, Math.min(0.14, (playerYawDelta / Math.max(0.016, dt)) * 0.025));
 
     const playerMoving = movedDist > 0.002;
+    const playerFastRun = playerMoving && this.playerLastSpeed >= 4.05;
     const playerGlbClip =
-      this.playerWorkSwing > 0 ? 'attack' : playerMoving ? 'walk' : 'idle';
+      this.playerWorkSwing > 0
+        ? 'attack'
+        : playerFastRun
+          ? 'run'
+          : playerMoving
+            ? 'walk'
+            : 'idle';
+    const playerAnimSpeedMult = playerMoving
+      ? Math.max(0.82, Math.min(1.5, this.playerLastSpeed / 3.45))
+      : 1;
     const playerHandledByGlb = updateCharacterGlbAnimation(
       rig,
       dt,
       playerMoving,
-      this.moveSensitivity,
+      playerAnimSpeedMult,
       playerGlbClip,
     );
+
+    const playerReachWeight =
+      this.playerReachPulse > 0 ? Math.sin((this.playerReachPulse / 0.24) * Math.PI) * 0.72 : 0;
+    applyUpperBodyPoseLayer(rig, dt, {
+      reachWeight: playerReachWeight,
+      torsoPitch: playerMoving ? (playerFastRun ? 0.1 : 0.055) : 0,
+      torsoRoll: playerMoving ? -playerTurnBank : 0,
+      walkCycle: this.playerWalkCycle,
+      elapsed: this.elapsed,
+      isMoving: playerMoving,
+    });
 
     const leanAlpha = expSmoothingFactor(14, dt);
     if (playerMoving) {
@@ -4905,10 +4957,11 @@ export class ShopSceneController {
         ? 0.36
         : 0.36 + Math.abs(Math.cos(this.playerWalkCycle)) * 0.05;
       rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.09, leanAlpha);
-      rig.carryMount.rotation.z = Math.sin(this.playerWalkCycle) * (this.playerCarrying ? 0.045 : 0);
+      rig.carryMount.rotation.z =
+        Math.sin(this.playerWalkCycle) * (this.playerCarrying ? 0.055 : 0) - playerTurnBank * 0.45;
       rig.carryMount.rotation.x =
         -rig.body.rotation.x * 0.45 +
-        Math.cos(this.playerWalkCycle * 2) * (this.playerCarrying ? 0.025 : 0);
+        Math.cos(this.playerWalkCycle * 2) * (this.playerCarrying ? 0.028 : 0);
     } else {
       if (!playerHandledByGlb) {
         rig.leftLeg.rotation.x = 0;
@@ -5587,6 +5640,7 @@ export class ShopSceneController {
               }
               agent.carryingWeapon = mainW;
               agent.carryingWeapons = pickedWeapons;
+              entity.pickupPulse = 0.42;
               this.attachCustomerCarriedWeapons(rig, pickedWeapons);
               soundEngine.playItemPickup();
               this.syncRackVisuals();
@@ -5638,25 +5692,20 @@ export class ShopSceneController {
         const thisCashierHired = cid === 2 ? cashier2Hired : cashier1Hired;
         const thisCashierEmpId: EmployeeId = cid === 2 ? 8 : 1;
         if (readyAtFront) {
-          const cashierSpeedMult = thisCashierHired
-            ? getEmployeeDualStats(thisCashierEmpId, this.tycoon.employees[thisCashierEmpId]).speed
-            : 1;
+          const cashierCheckoutSec = thisCashierHired
+            ? getEmployeeDualStats(thisCashierEmpId, this.tycoon.employees[thisCashierEmpId])
+                .checkoutSeconds
+            : getEffectiveCheckoutDuration(this.state, false);
           if (agent.kind === 'golden' && (thisCashierHired || playerNearThis)) {
             this.activateGoldenOfferForCustomer(entity);
             if (thisCashierHired) {
               agent.phaseTimer = 0;
-              agent.phaseDuration = Math.max(
-                0.35,
-                getEffectiveCheckoutDuration(this.state, true) / cashierSpeedMult,
-              );
+              agent.phaseDuration = Math.max(0.35, cashierCheckoutSec);
             }
           } else if (agent.kind !== 'golden' && (thisCashierHired || playerNearThis)) {
             agent.phase = 'paying';
             agent.phaseTimer = 0;
-            agent.phaseDuration = Math.max(
-              0.35,
-              getEffectiveCheckoutDuration(this.state, thisCashierHired) / cashierSpeedMult,
-            );
+            agent.phaseDuration = Math.max(0.35, cashierCheckoutSec);
             agent.rotY = Math.PI;
           }
         }
@@ -5780,23 +5829,64 @@ export class ShopSceneController {
         continue;
       }
 
-      const customerOverrideClip =
-        isMoving
-          ? 'walk'
-          : agent.phase === 'browsing' &&
-              agent.phaseTimer >= Math.max(0, agent.phaseDuration - 0.55)
-            ? 'special'
-            : agent.phase === 'paying'
-              ? 'special'
-              : 'idle';
+      if (entity.pickupPulse && entity.pickupPulse > 0) {
+        entity.pickupPulse = Math.max(0, entity.pickupPulse - dt);
+      }
 
+      const prevCustYaw = entity.visualRotY ?? agent.rotY;
+      const nextCustYaw = smoothYawAngle(prevCustYaw, agent.rotY, isMoving ? 10.5 : 8.5, dt);
+      entity.visualRotY = nextCustYaw;
+      let custYawDelta = nextCustYaw - prevCustYaw;
+      while (custYawDelta > Math.PI) custYawDelta -= Math.PI * 2;
+      while (custYawDelta < -Math.PI) custYawDelta += Math.PI * 2;
+      const custTurnBank = Math.max(
+        -0.11,
+        Math.min(0.11, (custYawDelta / Math.max(0.016, dt)) * 0.022),
+      );
+
+      const browsingPrePickup =
+        !isMoving &&
+        agent.phase === 'browsing' &&
+        !agent.carryingWeapon &&
+        agent.phaseTimer >= Math.max(0, agent.phaseDuration - 0.45);
+      const pickupReachWeight =
+        entity.pickupPulse && entity.pickupPulse > 0
+          ? Math.sin((entity.pickupPulse / 0.42) * Math.PI)
+          : browsingPrePickup
+            ? 0.55
+            : 0;
+
+      const customerOverrideClip = isMoving
+        ? 'walk'
+        : browsingPrePickup
+          ? 'pickup'
+          : agent.phase === 'paying'
+            ? 'special'
+            : 'idle';
+
+      const custWalkAnimScale = Math.max(0.76, Math.min(1.18, agentWalkSpeed / 2.1));
       const handledByGlb = updateCharacterGlbAnimation(
         rig,
         dt,
         isMoving,
-        1.0,
+        custWalkAnimScale,
         customerOverrideClip,
       );
+
+      applyUpperBodyPoseLayer(rig, dt, {
+        reachWeight: pickupReachWeight,
+        holdRightWeight: agent.carryingWeapon ? 1 : 0,
+        workWeight: !isMoving && agent.phase === 'paying' ? 0.85 : 0,
+        torsoPitch: isMoving ? 0.04 : agent.phase === 'browsing' ? 0.06 : 0,
+        torsoRoll: isMoving ? -custTurnBank : 0,
+        headYaw:
+          !isMoving && agent.phase === 'browsing'
+            ? Math.sin(agent.phaseTimer * 3.1) * 0.24
+            : 0,
+        walkCycle: agent.walkCycle,
+        elapsed: this.elapsed + i * 0.7,
+        isMoving,
+      });
 
       if (isMoving) {
         const swing = Math.sin(agent.walkCycle) * 0.42;
@@ -5892,14 +5982,15 @@ export class ShopSceneController {
 
     const interiorObstacles = this.getActiveShopObstacles();
     for (let i = 0; i < this.customers.length; i++) {
-      const { agent, rig } = this.customers[i];
+      const entity = this.customers[i];
+      const { agent, rig } = entity;
       if (!agent.despawned && agent.z < 8.45) {
         const safe = clampAgentCircleAgainstObstacles(agent.x, agent.z, 0.38, interiorObstacles);
         agent.x = safe.x;
         agent.z = safe.z;
       }
       rig.group.position.set(agent.x, 0, agent.z);
-      rig.group.rotation.y = agent.rotY;
+      rig.group.rotation.y = entity.visualRotY ?? agent.rotY;
       rig.badgePlane.quaternion
         .copy(rig.group.quaternion)
         .invert()
@@ -5918,15 +6009,36 @@ export class ShopSceneController {
       const cashierStats = getEmployeeDualStats(1, this.tycoon.employees[1]);
 
       if (this.cashierWalkIn.active) {
-        const done = advanceAgentAlongPath(this.cashierWalkIn, 2.75 * cashierStats.speed, dt);
+        const done = advanceAgentAlongPath(this.cashierWalkIn, cashierStats.moveSpeed, dt);
+        this.cashierWalkInVisualRotY = smoothYawAngle(
+          this.cashierWalkInVisualRotY,
+          this.cashierWalkIn.rotY,
+          12,
+          dt,
+        );
         cashierRig.group.position.set(this.cashierWalkIn.x, 0, this.cashierWalkIn.z);
-        cashierRig.group.rotation.y = this.cashierWalkIn.rotY;
-        const swing = Math.sin(this.cashierWalkIn.walkCycle) * 0.45;
-        cashierRig.leftLeg.rotation.x = swing;
-        cashierRig.rightLeg.rotation.x = -swing;
-        cashierRig.leftArm.rotation.x = -swing * 0.55;
-        cashierRig.rightArm.rotation.x = swing * 0.55;
-        cashierRig.body.position.y = 0.36 + Math.abs(Math.cos(this.cashierWalkIn.walkCycle)) * 0.04;
+        cashierRig.group.rotation.y = this.cashierWalkInVisualRotY;
+        const walkInGlb = updateCharacterGlbAnimation(
+          cashierRig,
+          dt,
+          true,
+          Math.max(0.75, cashierStats.moveSpeed / 1.95),
+          'walk',
+        );
+        applyUpperBodyPoseLayer(cashierRig, dt, {
+          torsoPitch: 0.05,
+          walkCycle: this.cashierWalkIn.walkCycle,
+          elapsed: this.elapsed,
+          isMoving: true,
+        });
+        if (!walkInGlb) {
+          const swing = Math.sin(this.cashierWalkIn.walkCycle) * 0.45;
+          cashierRig.leftLeg.rotation.x = swing;
+          cashierRig.rightLeg.rotation.x = -swing;
+          cashierRig.leftArm.rotation.x = -swing * 0.55;
+          cashierRig.rightArm.rotation.x = swing * 0.55;
+          cashierRig.body.position.y = 0.36 + Math.abs(Math.cos(this.cashierWalkIn.walkCycle)) * 0.04;
+        }
         const stepIdx = Math.floor(this.cashierWalkIn.walkCycle / Math.PI);
         if (stepIdx > this.cashierWalkIn.stepIdx) {
           this.emitDustPuff(this.cashierWalkIn.x, this.cashierWalkIn.z);
@@ -5934,6 +6046,7 @@ export class ShopSceneController {
         this.cashierWalkIn.stepIdx = stepIdx;
         if (done) {
           this.cashierWalkIn.active = false;
+          this.cashierWalkInVisualRotY = 0;
           cashierRig.group.position.set(
             CASHIER_1_STAND_SPOT.x,
             0,
@@ -5958,6 +6071,12 @@ export class ShopSceneController {
           cashierStats.speed,
           cashierBusy ? 'special' : 'idle',
         );
+        applyUpperBodyPoseLayer(cashierRig, dt, {
+          workWeight: cashierBusy ? 1 : 0,
+          torsoPitch: cashierBusy ? 0.06 : 0,
+          elapsed: this.elapsed,
+          isMoving: false,
+        });
         if (!cashierHandledByGlb) {
           cashierRig.rightArm.rotation.x = cashierBusy ? -0.45 + Math.sin(this.elapsed * 9) * 0.2 : 0;
         }
@@ -5979,6 +6098,12 @@ export class ShopSceneController {
         c2Stats.speed,
         c2Busy ? 'special' : 'idle',
       );
+      applyUpperBodyPoseLayer(c2Rig, dt, {
+        workWeight: c2Busy ? 1 : 0,
+        torsoPitch: c2Busy ? 0.06 : 0,
+        elapsed: this.elapsed + 1.4,
+        isMoving: false,
+      });
       if (!c2Glb) {
         c2Rig.rightArm.rotation.x = c2Busy ? -0.45 + Math.sin(this.elapsed * 9) * 0.2 : 0;
       }
@@ -6066,7 +6191,7 @@ export class ShopSceneController {
       const stack = worker.stack;
       const rig = rigByEmployee[empId];
       const empStats = getEmployeeDualStats(empId, empState);
-      const speed = 2.45 * empStats.speed;
+      const speed = empStats.moveSpeed;
       const carryCap = empStats.carry;
       let moving = false;
 
@@ -6206,7 +6331,15 @@ export class ShopSceneController {
         }
       };
 
-      if (st.phase === 'idle') {
+      if (st.actionTimer && st.actionTimer > 0) {
+        st.actionTimer = Math.max(0, st.actionTimer - dt);
+        if (st.actionFaceYaw !== undefined) {
+          st.rotY = st.actionFaceYaw;
+        }
+        if (st.actionTimer <= 0) {
+          st.actionKind = null;
+        }
+      } else if (st.phase === 'idle') {
         assignNextWorkOrReturn(false);
       } else if (st.phase === 'to_output') {
         // Dynamic mid-route check: if target factory emptied while en route and worker has no items, redirect immediately
@@ -6232,11 +6365,11 @@ export class ShopSceneController {
               carryCap,
             );
             if (pickedCount > 0 || stack.length > 0) {
+              const slotWorld = this.getFactoryCollectionSlotWorldPosition(
+                slotIdxBeforePickup,
+                targetW,
+              );
               if (pickedCount > 0) {
-                const slotWorld = this.getFactoryCollectionSlotWorldPosition(
-                  slotIdxBeforePickup,
-                  targetW,
-                );
                 this.spawnWeaponTransferArc(
                   targetW,
                   slotWorld.x,
@@ -6254,6 +6387,12 @@ export class ShopSceneController {
               st.targetWeapon = deliverWeapon;
               st.carrying = stack[0] ?? deliverWeapon;
               st.carryingOrderId = null;
+              st.actionKind = 'pickup';
+              st.actionDuration = 0.26;
+              st.actionTimer = 0.26;
+              st.actionFaceYaw = Math.atan2(slotWorld.x - st.x, slotWorld.z - st.z);
+              st.rotY = st.actionFaceYaw;
+              moving = false;
               this.setCarryStackMeshes(rig, stack);
               this.syncRackVisuals();
               st.phase = 'to_rack';
@@ -6309,7 +6448,11 @@ export class ShopSceneController {
             const targetW: TycoonWeaponId =
               st.targetWeapon ?? (isTycoonWeaponId(stack[0] ?? '') ? (stack[0] as TycoonWeaponId) : 'woodenSword');
             let placedAny = false;
+            let placeLookX = st.x;
+            let placeLookZ = st.z + 1;
             if (st.dropTarget === 'army_supply') {
+              placeLookX = ARMY_SUPPLY_RACK_POS.x;
+              placeLookZ = ARMY_SUPPLY_RACK_POS.z;
               while (stack.includes(targetW)) {
                 const dep = depositOneWeaponToArmySupplyRack(this.tycoon, stack, targetW);
                 if (!dep) break;
@@ -6332,6 +6475,8 @@ export class ShopSceneController {
             } else if (st.dropTarget === 'extra_hall1' || st.dropTarget === 'extra_hall2') {
               const hall: 1 | 2 = st.dropTarget === 'extra_hall1' ? 1 : 2;
               const shelfPos = hall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
+              placeLookX = shelfPos.x;
+              placeLookZ = shelfPos.z;
               while (stack.length > 0) {
                 const dep = depositOneWeaponToExtraShelf(this.tycoon, hall, stack);
                 if (!dep) break;
@@ -6359,6 +6504,8 @@ export class ShopSceneController {
                 }
                 placedAny = true;
                 const slotPos = this.getRackSlotWorldPosition(targetW, targetSlotIdx);
+                placeLookX = slotPos.x;
+                placeLookZ = slotPos.z;
                 this.spawnWeaponTransferArc(
                   targetW,
                   st.x,
@@ -6407,6 +6554,12 @@ export class ShopSceneController {
             this.syncRackVisuals();
             if (placedAny) {
               soundEngine.playRackPlace();
+              st.actionKind = 'place';
+              st.actionDuration = 0.24;
+              st.actionTimer = 0.24;
+              st.actionFaceYaw = Math.atan2(placeLookX - st.x, placeLookZ - st.z);
+              st.rotY = st.actionFaceYaw;
+              moving = false;
             }
             saveGameState(this.state);
             this.emitHudSnapshot();
@@ -6446,7 +6599,7 @@ export class ShopSceneController {
         st,
         rig,
         moving,
-        speedMult: empStats.speed,
+        speedMult: Math.max(0.76, speed / 1.95),
       });
     }
 
@@ -6471,16 +6624,49 @@ export class ShopSceneController {
     const workerLeanAlpha = expSmoothingFactor(14, dt);
     for (let i = 0; i < activeWorkers.length; i++) {
       const { empId, st, rig, moving, speedMult } = activeWorkers[i];
+      const actionActive = Boolean(st.actionTimer && st.actionTimer > 0 && st.actionDuration);
+      const actionProgress =
+        actionActive && st.actionDuration
+          ? 1 - (st.actionTimer ?? 0) / Math.max(0.05, st.actionDuration)
+          : 0;
+      const reachPulse = actionActive ? Math.sin(actionProgress * Math.PI) : 0;
+
+      const desiredYaw =
+        actionActive && st.actionFaceYaw !== undefined ? st.actionFaceYaw : st.rotY;
+      const prevVisualYaw = st.visualRotY ?? desiredYaw;
+      const nextVisualYaw = smoothYawAngle(prevVisualYaw, desiredYaw, actionActive ? 16 : 12.5, dt);
+      st.visualRotY = nextVisualYaw;
+      let yawDelta = nextVisualYaw - prevVisualYaw;
+      while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+      while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+      const workerTurnBank = Math.max(
+        -0.12,
+        Math.min(0.12, (yawDelta / Math.max(0.016, dt)) * 0.022),
+      );
+
       rig.group.position.set(st.x, 0, st.z);
-      rig.group.rotation.y = st.rotY;
+      rig.group.rotation.y = nextVisualYaw;
+      const workerClip = actionActive ? 'pickup' : moving ? 'walk' : 'idle';
       const workerHandledByGlb = updateCharacterGlbAnimation(
         rig,
         dt,
-        moving,
+        moving && !actionActive,
         speedMult,
-        moving ? 'walk' : 'idle',
+        workerClip,
       );
-      if (moving) {
+
+      // Layer smooth two-arm carry cradle + pickup/place forward reach over unbroken walk legs
+      applyUpperBodyPoseLayer(rig, dt, {
+        carryWeight: st.carrying ? 1 : 0,
+        reachWeight: reachPulse,
+        torsoPitch: actionActive ? reachPulse * 0.14 : moving ? (st.carrying ? 0.03 : 0.06) : 0,
+        torsoRoll: moving && !actionActive ? -workerTurnBank : 0,
+        walkCycle: st.walkCycle,
+        elapsed: this.elapsed + empId * 0.5,
+        isMoving: moving && !actionActive,
+      });
+
+      if (moving && !actionActive) {
         const swing = Math.sin(st.walkCycle) * 0.45;
         if (!workerHandledByGlb) {
           rig.leftLeg.rotation.x = swing;
@@ -6495,9 +6681,16 @@ export class ShopSceneController {
         rig.body.position.y = workerHandledByGlb
           ? 0.36
           : 0.36 + Math.abs(Math.cos(st.walkCycle)) * 0.04;
-        rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.085, workerLeanAlpha);
-        rig.carryMount.rotation.z = Math.sin(st.walkCycle) * (st.carrying ? 0.08 : 0);
-        rig.carryMount.rotation.x = Math.cos(st.walkCycle * 2) * (st.carrying ? 0.035 : 0);
+        rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.065, workerLeanAlpha);
+        rig.carryMount.position.y = THREE.MathUtils.lerp(
+          rig.carryMount.position.y,
+          0.48 + (st.carrying ? Math.abs(Math.sin(st.walkCycle)) * 0.03 : 0),
+          workerLeanAlpha,
+        );
+        rig.carryMount.position.z = THREE.MathUtils.lerp(rig.carryMount.position.z, 0.35, workerLeanAlpha);
+        rig.carryMount.rotation.z =
+          Math.sin(st.walkCycle) * (st.carrying ? 0.065 : 0) - workerTurnBank * 0.4;
+        rig.carryMount.rotation.x = Math.cos(st.walkCycle * 2) * (st.carrying ? 0.03 : 0);
 
         const stepIdx = Math.floor(st.walkCycle / Math.PI);
         if (this.workerStepIndices[empId] !== undefined && stepIdx > this.workerStepIndices[empId]) {
@@ -6508,13 +6701,31 @@ export class ShopSceneController {
         if (!workerHandledByGlb) {
           rig.leftLeg.rotation.x = 0;
           rig.rightLeg.rotation.x = 0;
-          rig.leftArm.rotation.x = 0;
+          rig.leftArm.rotation.x = actionActive ? -0.85 * reachPulse : st.carrying ? -0.58 : 0;
         }
-        rig.rightArm.rotation.x = st.carrying ? -0.58 : 0;
+        rig.rightArm.rotation.x = actionActive ? -0.85 * reachPulse : st.carrying ? -0.58 : 0;
         rig.body.position.y = 0.36;
-        rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0, workerLeanAlpha);
+        rig.body.rotation.x = THREE.MathUtils.lerp(
+          rig.body.rotation.x,
+          actionActive ? 0.14 * reachPulse : 0,
+          workerLeanAlpha,
+        );
+        rig.carryMount.position.y = THREE.MathUtils.lerp(
+          rig.carryMount.position.y,
+          0.48 - reachPulse * 0.05,
+          workerLeanAlpha,
+        );
+        rig.carryMount.position.z = THREE.MathUtils.lerp(
+          rig.carryMount.position.z,
+          0.35 + reachPulse * 0.12,
+          workerLeanAlpha,
+        );
         rig.carryMount.rotation.z = THREE.MathUtils.lerp(rig.carryMount.rotation.z, 0, workerLeanAlpha);
-        rig.carryMount.rotation.x = THREE.MathUtils.lerp(rig.carryMount.rotation.x, 0, workerLeanAlpha);
+        rig.carryMount.rotation.x = THREE.MathUtils.lerp(
+          rig.carryMount.rotation.x,
+          reachPulse * 0.18,
+          workerLeanAlpha,
+        );
       }
     }
 
@@ -6549,7 +6760,7 @@ export class ShopSceneController {
     const rig = this.world.staffRigs.armyCashier;
     const ag = this.armyCashierAgent;
     const empStats = getEmployeeDualStats(7, emp7);
-    const speed = 2.6 * empStats.speed;
+    const speed = empStats.moveSpeed;
     const maxUnitsPerHandoff = Math.max(1, 1 + empStats.carryLevel); // 1x -> 2x -> 3x
     const ad = ensureArmyDriveThruState(this.tycoon);
 
@@ -6585,6 +6796,7 @@ export class ShopSceneController {
           : undefined;
         if (waitingCart && matchWeapon) {
           ag.carryingWeapon = matchWeapon;
+          this.armyCashierActionPulse = 0.28;
           this.setCarryStackMeshes(rig, [matchWeapon]);
           this.spawnWeaponTransferArc(
             matchWeapon,
@@ -6617,7 +6829,8 @@ export class ShopSceneController {
           maxUnitsPerHandoff,
         );
         if (outcome.delivered && outcome.weaponId) {
-          ag.handoffCooldown = Math.max(0.28, 0.52 / empStats.speed);
+          ag.handoffCooldown = Math.max(0.24, 0.56 / empStats.speed);
+          this.armyCashierActionPulse = 0.3;
           this.spawnWeaponTransferArc(
             outcome.weaponId,
             ag.x,
@@ -6664,15 +6877,32 @@ export class ShopSceneController {
       }
     }
 
+    if (this.armyCashierActionPulse > 0) {
+      this.armyCashierActionPulse = Math.max(0, this.armyCashierActionPulse - dt);
+    }
+    this.armyCashierVisualRotY = smoothYawAngle(this.armyCashierVisualRotY, ag.rotY, 12.5, dt);
+
     rig.group.position.set(ag.x, 0, ag.z);
-    rig.group.rotation.y = ag.rotY;
+    rig.group.rotation.y = this.armyCashierVisualRotY;
+    const armyReach =
+      this.armyCashierActionPulse > 0
+        ? Math.sin((this.armyCashierActionPulse / 0.3) * Math.PI)
+        : 0;
     const handledByGlb = updateCharacterGlbAnimation(
       rig,
       dt,
       moving,
-      empStats.speed,
-      moving ? 'walk' : 'idle',
+      Math.max(0.76, speed / 1.95),
+      !moving && armyReach > 0.2 ? 'pickup' : moving ? 'walk' : 'idle',
     );
+    applyUpperBodyPoseLayer(rig, dt, {
+      carryWeight: ag.carryingWeapon ? 1 : 0,
+      reachWeight: armyReach,
+      torsoPitch: moving ? 0.05 : armyReach * 0.14,
+      walkCycle: ag.walkCycle,
+      elapsed: this.elapsed + 2.1,
+      isMoving: moving,
+    });
     if (moving) {
       const swing = Math.sin(ag.walkCycle) * 0.45;
       if (!handledByGlb) {
@@ -6682,7 +6912,8 @@ export class ShopSceneController {
       }
       rig.rightArm.rotation.x = ag.carryingWeapon ? -0.58 : handledByGlb ? 0 : swing * 0.55;
       rig.body.position.y = handledByGlb ? 0.36 : 0.36 + Math.abs(Math.cos(ag.walkCycle)) * 0.04;
-      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.08, leanAlpha);
+      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.07, leanAlpha);
+      rig.carryMount.rotation.z = Math.sin(ag.walkCycle) * (ag.carryingWeapon ? 0.06 : 0);
     } else {
       if (!handledByGlb) {
         rig.leftLeg.rotation.x = 0;
@@ -6691,7 +6922,8 @@ export class ShopSceneController {
       }
       rig.rightArm.rotation.x = 0;
       rig.body.position.y = 0.36;
-      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0, leanAlpha);
+      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, armyReach * 0.12, leanAlpha);
+      rig.carryMount.rotation.z = THREE.MathUtils.lerp(rig.carryMount.rotation.z, 0, leanAlpha);
     }
   }
 
@@ -6764,7 +6996,7 @@ export class ShopSceneController {
     const tr = this.treasurerAgent;
     const empStats = getEmployeeDualStats(6, emp6);
     const colStats = getTreasurerCollectionStats(empStats.carryLevel);
-    const speed = 2.55 * empStats.speed;
+    const speed = empStats.moveSpeed;
     const standbySpot: Point2D = { ...TREASURER_IDLE_SPOT };
 
     if (tr.collectCooldown > 0) {
@@ -6815,6 +7047,7 @@ export class ShopSceneController {
         const p = getPilePos(pid);
         if (g > 0 && Math.hypot(tr.x - p.x, tr.z - p.z) <= colStats.pickupRadius) {
           this.collectCashPileByTreasurer(pid);
+          this.treasurerCollectPulse = 0.3;
           tr.collectCooldown = 0.25 / colStats.suctionRate;
           if (tr.targetPile === pid) tr.targetPile = null;
           break;
@@ -6850,6 +7083,7 @@ export class ShopSceneController {
         if (advanceAgentAlongPath(tr, speed, dt)) {
           if (tr.targetPile) {
             this.collectCashPileByTreasurer(tr.targetPile);
+            this.treasurerCollectPulse = 0.3;
             tr.collectCooldown = 0.25 / colStats.suctionRate;
           }
           const nextPile = pickTargetPile(null);
@@ -6889,15 +7123,41 @@ export class ShopSceneController {
       tr.z = safe.z;
     }
 
+    if (this.treasurerCollectPulse > 0) {
+      this.treasurerCollectPulse = Math.max(0, this.treasurerCollectPulse - dt);
+    }
+    const prevTrYaw = this.treasurerVisualRotY;
+    this.treasurerVisualRotY = smoothYawAngle(prevTrYaw, tr.rotY, 12.5, dt);
+    let trYawDelta = this.treasurerVisualRotY - prevTrYaw;
+    while (trYawDelta > Math.PI) trYawDelta -= Math.PI * 2;
+    while (trYawDelta < -Math.PI) trYawDelta += Math.PI * 2;
+    const trTurnBank = Math.max(
+      -0.11,
+      Math.min(0.11, (trYawDelta / Math.max(0.016, dt)) * 0.022),
+    );
+    const trCollectReach =
+      this.treasurerCollectPulse > 0
+        ? Math.sin((this.treasurerCollectPulse / 0.3) * Math.PI) * 0.85
+        : 0;
+
     rig.group.position.set(tr.x, 0, tr.z);
-    rig.group.rotation.y = tr.rotY;
+    rig.group.rotation.y = this.treasurerVisualRotY;
     const treasurerGlb = updateCharacterGlbAnimation(
       rig,
       dt,
       moving,
-      empStats.speed,
-      moving ? 'walk' : 'idle',
+      Math.max(0.76, speed / 1.95),
+      !moving && trCollectReach > 0.2 ? 'pickup' : moving ? 'walk' : 'idle',
     );
+
+    applyUpperBodyPoseLayer(rig, dt, {
+      reachWeight: trCollectReach,
+      torsoPitch: moving ? 0.05 : trCollectReach * 0.14,
+      torsoRoll: moving ? -trTurnBank : 0,
+      walkCycle: tr.walkCycle,
+      elapsed: this.elapsed + 3.1,
+      isMoving: moving,
+    });
 
     if (moving) {
       const swing = Math.sin(tr.walkCycle) * 0.45;
@@ -6908,7 +7168,7 @@ export class ShopSceneController {
         rig.rightArm.rotation.x = swing * 0.55;
       }
       rig.body.position.y = treasurerGlb ? 0.36 : 0.36 + Math.abs(Math.cos(tr.walkCycle)) * 0.04;
-      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.08, leanAlpha);
+      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0.07, leanAlpha);
       rig.body.rotation.y = THREE.MathUtils.lerp(rig.body.rotation.y, 0, leanAlpha);
 
       const stepIdx = Math.floor(tr.walkCycle / Math.PI);
@@ -6924,7 +7184,7 @@ export class ShopSceneController {
         rig.rightArm.rotation.x = -Math.sin(this.elapsed * 2.1) * 0.04;
       }
       rig.body.position.y = 0.36 + Math.sin(this.elapsed * 2.3) * 0.015;
-      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, 0, leanAlpha);
+      rig.body.rotation.x = THREE.MathUtils.lerp(rig.body.rotation.x, trCollectReach * 0.1, leanAlpha);
       rig.body.rotation.y = Math.sin(this.elapsed * 0.85) * 0.14;
     }
   }
