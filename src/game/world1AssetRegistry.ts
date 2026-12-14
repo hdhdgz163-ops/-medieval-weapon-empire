@@ -159,26 +159,47 @@ function getGltfLoader(): GLTFLoader {
   return sharedGltfLoader;
 }
 
+export function buildLocalWorld1AssetUrl(repoPath: string): string {
+  const cleanPath = repoPath.replace(/^\/+/, '');
+  const encodedPath = cleanPath
+    .split('/')
+    .map((segment) => encodeURIComponent(segment))
+    .join('/');
+  return `/${encodedPath}`;
+}
+
 export function loadCachedFbx(repoPath: string): Promise<THREE.Group | null> {
   if (!canUseBrowserLoaders()) return Promise.resolve(null);
   const existing = fbxCache.get(repoPath);
   if (existing) return existing;
 
+  const localUrl = buildLocalWorld1AssetUrl(repoPath);
   const rawUrl = buildRawGitHubUrl(repoPath, DEFAULT_GITHUB_GLB_REPO);
   const loader = getFbxLoader();
   const promise = new Promise<THREE.Group | null>((resolve) => {
     loader.load(
-      rawUrl,
+      localUrl,
       (group) => {
         loadedSuccessSet.add(repoPath);
         resolve(group);
       },
       undefined,
-      (err) => {
-        const reason = err instanceof Error ? err.message : String(err);
-        console.error(`[World1Assets] Failed to load FBX: ${rawUrl}`, err);
-        loadErrorLog.push({ path: repoPath, url: rawUrl, reason });
-        resolve(null);
+      () => {
+        // Secondary fallback to remote raw GitHub URL if asset is not present locally
+        loader.load(
+          rawUrl,
+          (group) => {
+            loadedSuccessSet.add(repoPath);
+            resolve(group);
+          },
+          undefined,
+          (err) => {
+            const reason = err instanceof Error ? err.message : String(err);
+            console.warn(`[World1Assets] Fallback to procedural mesh for FBX (${repoPath}): ${reason}`);
+            loadErrorLog.push({ path: repoPath, url: rawUrl, reason });
+            resolve(null);
+          },
+        );
       },
     );
   });
@@ -192,21 +213,33 @@ export function loadCachedGltf(repoPath: string): Promise<GLTF | null> {
   const existing = gltfCache.get(repoPath);
   if (existing) return existing;
 
+  const localUrl = buildLocalWorld1AssetUrl(repoPath);
   const rawUrl = buildRawGitHubUrl(repoPath, DEFAULT_GITHUB_GLB_REPO);
   const loader = getGltfLoader();
   const promise = new Promise<GLTF | null>((resolve) => {
     loader.load(
-      rawUrl,
+      localUrl,
       (gltf) => {
         loadedSuccessSet.add(repoPath);
         resolve(gltf);
       },
       undefined,
-      (err) => {
-        const reason = err instanceof Error ? err.message : String(err);
-        console.error(`[World1Assets] Failed to load GLTF: ${rawUrl}`, err);
-        loadErrorLog.push({ path: repoPath, url: rawUrl, reason });
-        resolve(null);
+      () => {
+        // Secondary fallback to remote raw GitHub URL if asset is not present locally
+        loader.load(
+          rawUrl,
+          (gltf) => {
+            loadedSuccessSet.add(repoPath);
+            resolve(gltf);
+          },
+          undefined,
+          (err) => {
+            const reason = err instanceof Error ? err.message : String(err);
+            console.warn(`[World1Assets] Fallback to procedural rig for GLTF (${repoPath}): ${reason}`);
+            loadErrorLog.push({ path: repoPath, url: rawUrl, reason });
+            resolve(null);
+          },
+        );
       },
     );
   });

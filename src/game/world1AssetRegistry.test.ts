@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildLocalWorld1AssetUrl,
   computeCustomerHeightScale,
   CUSTOMER_GLTF_POOL,
   pickCustomerGltfName,
@@ -58,4 +59,10 @@ test('Customer height diversity stays strictly within ±7% (0.93 to 1.07)', () =
   assert.ok(Math.abs(computeCustomerHeightScale(0) - 0.93) < 1e-6);
   assert.ok(Math.abs(computeCustomerHeightScale(0.5) - 1.0) < 1e-6);
   assert.ok(Math.abs(computeCustomerHeightScale(1) - 1.07) < 1e-6);
+});
+
+test('buildLocalWorld1AssetUrl resolves local same-origin asset paths cleanly', () => {
+  assert.equal(buildLocalWorld1AssetUrl('Sword_big.fbx'), '/Sword_big.fbx');
+  assert.equal(buildLocalWorld1AssetUrl('/Ranger.gltf'), '/Ranger.gltf');
+  assert.equal(buildLocalWorld1AssetUrl('models/My Sword.fbx'), '/models/My%20Sword.fbx');
 });

@@ -25,6 +25,19 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Also copy root-level 3D model assets (.fbx, .gltf, .glb) into dist/
+          // so local same-origin asset URLs like "/Sword.fbx" and "/Ranger.gltf" resolve in production.
+          if (fs.existsSync(distDir)) {
+            const rootDir = path.resolve(__dirname);
+            for (const entry of fs.readdirSync(rootDir)) {
+              if (/\.(fbx|gltf|glb)$/i.test(entry)) {
+                const srcFile = path.join(rootDir, entry);
+                if (fs.statSync(srcFile).isFile()) {
+                  fs.copyFileSync(srcFile, path.join(distDir, entry));
+                }
+              }
+            }
+          }
         },
       },
     ],
