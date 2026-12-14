@@ -517,18 +517,18 @@ export const SHOP_LAYOUT = {
     isoOffset: { x: 8.2, y: 19.8, z: 15.8 } as const,
     eyeY: 0.85,
     followSmoothRate: 11.5,
-    /** Camera target bounds so the outer map void is never shown */
+    /** Camera target bounds so the outer map void is never shown while framing the Royal Portal Plaza */
     boundsHall1: {
       minX: 8.4,
-      maxX: 16.4,
+      maxX: 23.4,
       minZ: -5.2,
-      maxZ: 3.6,
+      maxZ: 10.2,
     } as RectBoundsXZ,
     boundsHall2: {
       minX: -6.2,
-      maxX: 16.4,
+      maxX: 23.4,
       minZ: -5.2,
-      maxZ: 3.6,
+      maxZ: 10.2,
     } as RectBoundsXZ,
     driveThruMinX: -11.4,
   },
@@ -656,13 +656,25 @@ export function migrateSaveToUnifiedLayout(state: ShopSaveState): boolean {
   const validBounds = hall2Open ? SHOP_LAYOUT.expandedBounds : SHOP_LAYOUT.hall1;
   const px = state.playerPos?.x ?? NaN;
   const pz = state.playerPos?.z ?? NaN;
+  const inValidInterior =
+    px >= validBounds.minX + 0.6 &&
+    px <= validBounds.maxX - 0.6 &&
+    pz >= validBounds.minZ + 0.6 &&
+    pz <= validBounds.maxZ - 0.6;
+  const inValidExteriorPromenade =
+    px >= validBounds.minX + 0.4 &&
+    px <= 27.6 &&
+    pz >= SHOP_LAYOUT.walls.frontZ + 0.1 &&
+    pz <= 13.8;
+  const inValidPortalPlaza =
+    px >= SHOP_LAYOUT.walls.rightX + 0.35 &&
+    px <= 27.6 &&
+    pz >= 5.6 &&
+    pz <= 13.8;
   const outOfBounds =
     !Number.isFinite(px) ||
     !Number.isFinite(pz) ||
-    px < validBounds.minX + 0.6 ||
-    px > validBounds.maxX - 0.6 ||
-    pz < validBounds.minZ + 0.6 ||
-    pz > validBounds.maxZ - 0.6;
+    (!inValidInterior && !inValidExteriorPromenade && !inValidPortalPlaza);
 
   // Ensure player never spawns embedded inside either standalone cashier or any of the 12 display racks
   let insideFurniture =

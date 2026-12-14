@@ -227,6 +227,14 @@ export default function App() {
   const [selectedMapNode, setSelectedMapNode] = useState<WorldMapNodeId>('stage1');
   const [coronationBannerOpen, setCoronationBannerOpen] = useState(false);
   const [activeMarketShopId, setActiveMarketShopId] = useState<MarketShopId | null>(null);
+  const [portalTransitionVeil, setPortalTransitionVeil] = useState<{
+    active: boolean;
+    opacity: number;
+    progress01: number;
+  }>({ active: false, opacity: 0, progress01: 0 });
+  const portalFadeTimerRef = useRef<number | null>(null);
+  const grandMarketTravelInFlightRef = useRef(false);
+  const travelToWorldStageRef = useRef<(stageId: WorldStageId) => void>(() => {});
 
   // Real Central Asset Loading System (7s mandatory minimum on boot + real GLB/texture verification)
   const initialBootScope: AssetScopeId =
@@ -618,6 +626,22 @@ export default function App() {
         setManagementSheet((prev) => ({ ...prev, open: false }));
         setActiveMarketShopId(shopId);
       },
+      onRequestGrandMarketTransition: () => {
+        travelToWorldStageRef.current('stage2_market');
+      },
+      onPortalTransitionVisual: (snap) => {
+        if (snap.active) {
+          if (portalFadeTimerRef.current) {
+            window.clearTimeout(portalFadeTimerRef.current);
+            portalFadeTimerRef.current = null;
+          }
+          setPortalTransitionVeil({
+            active: true,
+            opacity: snap.veilOpacity,
+            progress01: snap.progress01,
+          });
+        }
+      },
     });
     controller.setScreenState(autostart ? 'playing' : 'title');
     controller.setGraphicsQuality(settings.graphicsQuality);
@@ -627,6 +651,7 @@ export default function App() {
 
     return () => {
       if (tier2BannerTimerRef.current) window.clearTimeout(tier2BannerTimerRef.current);
+      if (portalFadeTimerRef.current) window.clearTimeout(portalFadeTimerRef.current);
       soundEngine.stopMusic();
       controller.dispose();
       controllerRef.current = null;
@@ -673,6 +698,8 @@ export default function App() {
         setWorldMapOpen(false);
         setSelectedMapNode('stage2_market');
       }
+      grandMarketTravelInFlightRef.current = false;
+      setPortalTransitionVeil({ active: false, opacity: 0, progress01: 0 });
     }
   }, [loadingOverlay.visible, loadingOverlay.onReadyAction, loadingGate.canEnterGame]);
 
@@ -760,12 +787,15 @@ export default function App() {
   const handleTravelToWorldStage = useCallback((stageId: WorldStageId) => {
     setActiveMarketShopId(null);
     if (stageId === 'stage2_market') {
+      if (grandMarketTravelInFlightRef.current) return;
+      grandMarketTravelInFlightRef.current = true;
       const gmLoader = getScopeAssetLoader('grand_market');
       const snap = gmLoader.getSnapshot();
       if (!snap.allEssentialReady) {
         // Preload Grand Market GLBs & textures with real loading overlay before showing the arena
         setWorldMapOpen(false);
         controllerRef.current?.setWorldMapMode(false);
+        setPortalTransitionVeil({ active: false, opacity: 0, progress01: 0 });
         const now = Date.now();
         setLoadingNowMs(now);
         setLoadingSnapshot(snap);
@@ -784,7 +814,23 @@ export default function App() {
       setWorldMapOpen(false);
       setSelectedMapNode(stageId === 'stage2_market' ? 'stage2_market' : 'stage1');
     }
+    if (stageId === 'stage2_market') {
+      // Smooth royal veil reveal after instant warp when Grand Market assets are already cached
+      setPortalTransitionVeil({ active: true, opacity: 1, progress01: 1 });
+      if (portalFadeTimerRef.current) window.clearTimeout(portalFadeTimerRef.current);
+      portalFadeTimerRef.current = window.setTimeout(() => {
+        setPortalTransitionVeil({ active: true, opacity: 0, progress01: 1 });
+        portalFadeTimerRef.current = window.setTimeout(() => {
+          setPortalTransitionVeil({ active: false, opacity: 0, progress01: 0 });
+          grandMarketTravelInFlightRef.current = false;
+        }, 420);
+      }, 260);
+    } else {
+      grandMarketTravelInFlightRef.current = false;
+      setPortalTransitionVeil({ active: false, opacity: 0, progress01: 0 });
+    }
   }, []);
+  travelToWorldStageRef.current = handleTravelToWorldStage;
 
   const handleGrandMarketFactoryAction = useCallback(
     (shopId: MarketShopId, factoryId: MarketFactoryId) => {
@@ -1125,6 +1171,34 @@ export default function App() {
         onUnlockShop={handleUnlockGrandMarketShop}
         onClose={() => setActiveMarketShopId(null)}
       />
+
+      {portalTransitionVeil.active && !loadingOverlay.visible && (
+        <div
+          data-testid="royal-portal-transition-veil"
+          className="pointer-events-none fixed inset-0 z-[120] flex flex-col items-center justify-center transition-opacity duration-300"
+          style={{
+            opacity: Math.max(0, Math.min(1, portalTransitionVeil.opacity)),
+            background:
+              'radial-gradient(circle at 50% 48%, rgba(254, 240, 138, 0.34) 0%, rgba(59, 130, 246, 0.86) 36%, rgba(49, 24, 114, 0.96) 72%, rgba(12, 18, 46, 0.99) 100%)',
+          }}
+        >
+          <div className="flex flex-col items-center gap-3 rounded-3xl border-2 border-[#f6c74a]/80 bg-[#0d173b]/85 px-7 py-5 shadow-[0_0_48px_rgba(246,199,74,0.42)] backdrop-blur-md">
+            <div className="h-12 w-12 animate-spin rounded-full border-[3.5px] border-[#fde047]/25 border-t-[#fde047] border-r-[#93c5fd]" />
+            <div className="text-center">
+              <div className="text-lg font-black tracking-wide text-[#fef08a] drop-shadow">
+                {settings.language === 'ar'
+                  ? 'البوابة الملكية — السوق الكبير'
+                  : 'Royal Portal — Grand Market'}
+              </div>
+              <div className="mt-1 text-xs font-bold text-[#bfdbfe]">
+                {settings.language === 'ar'
+                  ? 'جاري الانتقال إلى قلب المملكة...'
+                  : 'Warping to the Heart of the Kingdom...'}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <LoadingScreen
         visible={loadingOverlay.visible}

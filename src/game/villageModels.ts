@@ -3,6 +3,105 @@ import { SHOP_LAYOUT } from './shopLayoutConfig';
 import { createSereneGrassTexture } from './unifiedCounterModels';
 import { ShopMaterials } from './weaponModels';
 
+export interface VillageHouseSpec {
+  id: string;
+  labelAr: string;
+  x: number;
+  z: number;
+  width: number;
+  depth: number;
+  height: number;
+  stories: 1 | 2;
+  roofTone: 'terracotta' | 'warm_brown' | 'crimson_tile';
+  hasGableDormer: boolean;
+  hasPorchAwning: boolean;
+  hasSideAnnex: boolean;
+  rotY: number;
+}
+
+/**
+ * Curated limited expansion around Shop #1 & the Royal Portal Plaza (5 distinct houses).
+ * Strictly outside Hall 1, Hall 2 expansion footprint, HR Room, Army Drive-Thru road,
+ * customer walkways, and the Royal Portal Plaza itself.
+ */
+export const WORLD1_VILLAGE_HOUSES: readonly VillageHouseSpec[] = [
+  {
+    id: 'house_ne_craftsman',
+    labelAr: 'بيت الحرفي الشمالي الشرقي',
+    x: 29.8,
+    z: -6.4,
+    width: 4.8,
+    depth: 3.8,
+    height: 2.6,
+    stories: 1,
+    roofTone: 'terracotta',
+    hasGableDormer: true,
+    hasPorchAwning: true,
+    hasSideAnnex: false,
+    rotY: -Math.PI * 0.42,
+  },
+  {
+    id: 'house_east_merchant',
+    labelAr: 'منزل التاجر الشرقي (طابقان)',
+    x: 33.4,
+    z: 5.8,
+    width: 5.4,
+    depth: 4.4,
+    height: 2.75,
+    stories: 2,
+    roofTone: 'warm_brown',
+    hasGableDormer: true,
+    hasPorchAwning: false,
+    hasSideAnnex: true,
+    rotY: -Math.PI * 0.52,
+  },
+  {
+    id: 'house_se_bakery',
+    labelAr: 'كوخ الخباز الجنوبي الشرقي',
+    x: 25.8,
+    z: 20.6,
+    width: 4.6,
+    depth: 3.6,
+    height: 2.45,
+    stories: 1,
+    roofTone: 'crimson_tile',
+    hasGableDormer: false,
+    hasPorchAwning: true,
+    hasSideAnnex: false,
+    rotY: Math.PI,
+  },
+  {
+    id: 'house_south_inn',
+    labelAr: 'نُزل القرية الجنوبي (طابقان)',
+    x: 11.4,
+    z: 21.4,
+    width: 5.8,
+    depth: 4.1,
+    height: 2.65,
+    stories: 2,
+    roofTone: 'terracotta',
+    hasGableDormer: true,
+    hasPorchAwning: false,
+    hasSideAnnex: true,
+    rotY: Math.PI,
+  },
+  {
+    id: 'house_north_watchman',
+    labelAr: 'منزل الحارس الشمالي',
+    x: 13.8,
+    z: -16.8,
+    width: 5.0,
+    depth: 3.9,
+    height: 2.55,
+    stories: 1,
+    roofTone: 'warm_brown',
+    hasGableDormer: false,
+    hasPorchAwning: false,
+    hasSideAnnex: true,
+    rotY: 0.08,
+  },
+] as const;
+
 function createMedievalHouse(
   mats: ShopMaterials,
   opts: {
@@ -14,6 +113,8 @@ function createMedievalHouse(
     rotY?: number;
     stories?: 1 | 2;
     hasGableDormer?: boolean;
+    hasPorchAwning?: boolean;
+    hasSideAnnex?: boolean;
   },
 ): THREE.Group {
   const g = new THREE.Group();
@@ -188,34 +289,105 @@ function createMedievalHouse(
   chimneyCap.position.set(upperWidth * 0.28, topWallY + 2.2, -upperDepth * 0.18);
   g.add(chimneyCap);
 
-  // Arched Heavy Timber Door & Timber-Framed Warm Windows
-  const door = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.55, 0.14), mats.wood);
-  door.position.set(0, 0.56 + 0.78, depth / 2 + 0.05);
+  // Arched Heavy Timber Door with warm brown wooden surround & glowing timber-framed windows
+  const doorFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(1.12, 1.72, 0.16),
+    mats.darkWood,
+  );
+  doorFrame.position.set(0, 0.56 + 0.86, depth / 2 + 0.03);
+  g.add(doorFrame);
+
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.54, 0.16), mats.wood);
+  door.position.set(0, 0.56 + 0.78, depth / 2 + 0.06);
   g.add(door);
-  const doorBand = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.08, 0.16), mats.iron);
-  doorBand.position.set(0, 0.56 + 1.1, depth / 2 + 0.06);
+  const doorBand = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.08, 0.18), mats.iron);
+  doorBand.position.set(0, 0.56 + 1.1, depth / 2 + 0.07);
   g.add(doorBand);
+
+  if (opts.hasPorchAwning) {
+    const awning = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.12, 0.82), roofMat);
+    awning.position.set(0, 0.56 + 1.92, depth / 2 + 0.42);
+    awning.rotation.x = 0.28;
+    awning.castShadow = true;
+    g.add(awning);
+    [-0.64, 0.64].forEach((px) => {
+      const porchPost = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.72, 0.11), mats.darkWood);
+      porchPost.position.set(px, 0.56 + 0.86, depth / 2 + 0.72);
+      porchPost.castShadow = true;
+      g.add(porchPost);
+    });
+  }
 
   const winMat = new THREE.MeshStandardMaterial({
     color: 0xffdf99,
     emissive: 0xffa834,
-    emissiveIntensity: 0.75,
-    roughness: 0.3,
+    emissiveIntensity: 0.82,
+    roughness: 0.28,
   });
   [-width * 0.29, width * 0.29].forEach((wx) => {
-    const win = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.64, 0.1), winMat);
-    win.position.set(wx, 0.56 + height * 0.72, depth / 2 + 0.05);
+    const winSurround = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.78, 0.12), mats.darkWood);
+    winSurround.position.set(wx, 0.56 + height * 0.68, depth / 2 + 0.03);
+    g.add(winSurround);
+
+    const win = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.12), winMat);
+    win.position.set(wx, 0.56 + height * 0.68, depth / 2 + 0.06);
     g.add(win);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.14, 0.16), mats.darkWood);
-    frame.position.set(wx, 0.56 + height * 0.72 - 0.34, depth / 2 + 0.07);
-    g.add(frame);
+
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.12, 0.18), mats.wood);
+    sill.position.set(wx, 0.56 + height * 0.68 - 0.38, depth / 2 + 0.08);
+    g.add(sill);
 
     if (stories === 2) {
-      const uWin = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.1), winMat);
-      uWin.position.set(wx, topWallY - height * 0.36, upperDepth / 2 + 0.05);
+      const uSurround = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.74, 0.12), mats.darkWood);
+      uSurround.position.set(wx, topWallY - height * 0.36, upperDepth / 2 + 0.03);
+      g.add(uSurround);
+
+      const uWin = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.58, 0.12), winMat);
+      uWin.position.set(wx, topWallY - height * 0.36, upperDepth / 2 + 0.06);
       g.add(uWin);
     }
   });
+
+  // Side glowing window for visual warmth from angled isometric camera
+  const sideWinSurround = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.72, 0.72), mats.darkWood);
+  sideWinSurround.position.set(-width / 2 - 0.03, 0.56 + height * 0.65, 0);
+  g.add(sideWinSurround);
+  const sideWin = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.56, 0.56), winMat);
+  sideWin.position.set(-width / 2 - 0.06, 0.56 + height * 0.65, 0);
+  g.add(sideWin);
+
+  // Optional side annex wing to break up box silhouettes across houses
+  if (opts.hasSideAnnex) {
+    const annexW = 1.65;
+    const annexH = height * 0.72;
+    const annexD = depth * 0.66;
+    const annexBase = new THREE.Mesh(
+      new THREE.BoxGeometry(annexW + 0.16, 0.42, annexD + 0.16),
+      mats.wall,
+    );
+    annexBase.position.set(width / 2 + annexW / 2 - 0.06, 0.21, -depth * 0.1);
+    annexBase.castShadow = true;
+    annexBase.receiveShadow = true;
+    g.add(annexBase);
+
+    const annexBody = new THREE.Mesh(
+      new THREE.BoxGeometry(annexW, annexH, annexD),
+      mats.plaster,
+    );
+    annexBody.position.set(width / 2 + annexW / 2 - 0.06, 0.42 + annexH / 2, -depth * 0.1);
+    annexBody.castShadow = true;
+    annexBody.receiveShadow = true;
+    g.add(annexBody);
+
+    const annexRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(annexW + 0.42, 0.18, annexD + 0.46),
+      roofMat,
+    );
+    annexRoof.position.set(width / 2 + annexW / 2, 0.42 + annexH + 0.24, -depth * 0.1);
+    annexRoof.rotation.z = -0.32;
+    annexRoof.castShadow = true;
+    g.add(annexRoof);
+  }
 
   g.rotation.y = rotY;
   return g;
@@ -627,6 +799,95 @@ function addStylizedGrassTufts(
   buildBatch(westPreGroup ?? root, westClusters);
 }
 
+function addLowStoneBoundaryWall(
+  root: THREE.Group,
+  stoneMat: THREE.Material,
+  capMat: THREE.Material,
+  startX: number,
+  startZ: number,
+  endX: number,
+  endZ: number,
+): void {
+  const dx = endX - startX;
+  const dz = endZ - startZ;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.8) return;
+  const angle = Math.atan2(dx, dz);
+  const midX = (startX + endX) * 0.5;
+  const midZ = (startZ + endZ) * 0.5;
+
+  const g = new THREE.Group();
+  g.position.set(midX, 0, midZ);
+  g.rotation.y = angle;
+
+  const wallBody = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.84, len), stoneMat);
+  wallBody.position.y = 0.42;
+  wallBody.castShadow = true;
+  wallBody.receiveShadow = true;
+  g.add(wallBody);
+
+  const wallCap = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.14, len + 0.1), capMat);
+  wallCap.position.y = 0.9;
+  wallCap.castShadow = true;
+  g.add(wallCap);
+
+  const pierCount = Math.max(2, Math.round(len / 4.2) + 1);
+  for (let i = 0; i < pierCount; i++) {
+    const t = i / (pierCount - 1) - 0.5;
+    const pier = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.12, 0.68), stoneMat);
+    pier.position.set(0, 0.56, t * len);
+    pier.castShadow = true;
+    pier.receiveShadow = true;
+    g.add(pier);
+
+    const pierCap = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.16, 0.78), capMat);
+    pierCap.position.set(0, 1.18, t * len);
+    g.add(pierCap);
+  }
+
+  root.add(g);
+}
+
+function addCrateAndBarrelCluster(
+  root: THREE.Group,
+  mats: ShopMaterials,
+  x: number,
+  z: number,
+  rotY = 0,
+): void {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+  g.rotation.y = rotY;
+
+  const crateA = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.68, 0.72), mats.wood);
+  crateA.position.set(-0.36, 0.34, 0.08);
+  crateA.castShadow = true;
+  crateA.receiveShadow = true;
+  g.add(crateA);
+
+  const crateTrim = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.1, 0.76), mats.darkWood);
+  crateTrim.position.set(-0.36, 0.64, 0.08);
+  g.add(crateTrim);
+
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.28, 0.82, 10), mats.darkWood);
+  barrel.position.set(0.38, 0.41, -0.06);
+  barrel.castShadow = true;
+  barrel.receiveShadow = true;
+  g.add(barrel);
+
+  const hoop = new THREE.Mesh(new THREE.CylinderGeometry(0.335, 0.335, 0.08, 10), mats.iron);
+  hoop.position.set(0.38, 0.58, -0.06);
+  g.add(hoop);
+
+  const smallCrate = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.44, 0.48), mats.wood);
+  smallCrate.position.set(-0.26, 0.9, 0.04);
+  smallCrate.rotation.y = 0.28;
+  smallCrate.castShadow = true;
+  g.add(smallCrate);
+
+  root.add(g);
+}
+
 export function buildMedievalVillageSurroundings(
   root: THREE.Group,
   mats: ShopMaterials,
@@ -643,13 +904,13 @@ export function buildMedievalVillageSurroundings(
     roughness: 0.94,
     metalness: 0.0,
   });
-  const grassGround = new THREE.Mesh(new THREE.PlaneGeometry(160, 124), sereneGrassMat);
+  const grassGround = new THREE.Mesh(new THREE.PlaneGeometry(170, 134), sereneGrassMat);
   grassGround.rotation.x = -Math.PI / 2;
-  grassGround.position.set(2, -0.06, 0);
+  grassGround.position.set(6, -0.06, 0);
   grassGround.receiveShadow = true;
   root.add(grassGround);
 
-  // 2. Clean Compact Cobblestone Entrance Apron & Front Village Street aligned to Compact Entrance (X = +5.95)
+  // 2. Cobblestone Entrance Apron, Main Village Street & Royal Portal Stone Avenue
   const entX = SHOP_LAYOUT.entrance.centerX;
   const frontZ = SHOP_LAYOUT.walls.frontZ;
 
@@ -658,28 +919,72 @@ export function buildMedievalVillageSurroundings(
   entryApron.receiveShadow = true;
   root.add(entryApron);
 
-  const mainStreet = new THREE.Mesh(new THREE.BoxGeometry(92.0, 0.05, 4.2), mats.cobble);
-  mainStreet.position.set(4.0, -0.032, frontZ + 5.2);
+  // Front village stone promenade running past Shop #1 toward the Royal Portal Avenue
+  const mainStreet = new THREE.Mesh(new THREE.BoxGeometry(96.0, 0.05, 4.4), mats.cobble);
+  mainStreet.position.set(7.0, -0.032, frontZ + 5.2);
   mainStreet.receiveShadow = true;
   root.add(mainStreet);
 
   // Subtle light-stone curbs framing the main village street cleanly
   const curbMat = new THREE.MeshStandardMaterial({
     color: 0xe6dfd3,
-    roughness: 0.88,
-    metalness: 0.0,
+    roughness: 0.86,
+    metalness: 0.02,
   });
-  const southCurb = new THREE.Mesh(new THREE.BoxGeometry(92.0, 0.08, 0.24), curbMat);
-  southCurb.position.set(4.0, -0.01, frontZ + 7.35);
+  const sandstoneSlabMat = new THREE.MeshStandardMaterial({
+    color: 0xe8dcc4,
+    roughness: 0.82,
+    metalness: 0.04,
+  });
+
+  const southCurb = new THREE.Mesh(new THREE.BoxGeometry(96.0, 0.08, 0.24), curbMat);
+  southCurb.position.set(7.0, -0.01, frontZ + 7.45);
   southCurb.receiveShadow = true;
   root.add(southCurb);
 
-  // Street Lantern Posts flanking the compact entrance promenade & street corners
+  // Dedicated Paved Royal Stone Avenue & Plaza connecting main street to the Royal Portal Gate (X=24.4, Z=6.8)
+  const portalPlazaBase = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.058, 9.2), mats.cobble);
+  portalPlazaBase.position.set(24.4, -0.026, 9.1);
+  portalPlazaBase.receiveShadow = true;
+  root.add(portalPlazaBase);
+
+  // Dressed sandstone central ceremonial walkway runner leading up to the Royal Portal steps
+  const royalRunner = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.068, 5.2), sandstoneSlabMat);
+  royalRunner.position.set(24.4, -0.02, 11.4);
+  royalRunner.receiveShadow = true;
+  root.add(royalRunner);
+
+  // Instanced cream-sandstone border curb blocks flanking the Royal Portal Avenue (1 draw call)
+  const curbBlockGeo = new THREE.BoxGeometry(0.32, 0.14, 0.92);
+  const curbCoords: Array<[number, number]> = [];
+  for (let i = 0; i < 6; i++) {
+    const cz = 5.4 + i * 1.12;
+    curbCoords.push([20.25, cz]);
+    curbCoords.push([28.55, cz]);
+  }
+  const plazaCurbs = new THREE.InstancedMesh(curbBlockGeo, curbMat, curbCoords.length);
+  plazaCurbs.receiveShadow = true;
+  plazaCurbs.castShadow = true;
+  const curbDummy = new THREE.Object3D();
+  curbCoords.forEach(([cx, cz], idx) => {
+    curbDummy.position.set(cx, 0.04, cz);
+    curbDummy.updateMatrix();
+    plazaCurbs.setMatrixAt(idx, curbDummy.matrix);
+  });
+  plazaCurbs.instanceMatrix.needsUpdate = true;
+  root.add(plazaCurbs);
+
+  // Street Lantern Posts flanking the entrance promenade, street corners & Royal Portal Avenue
   const lanternCoords: Array<{ x: number; z: number; rotY: number }> = [
     { x: entX - 2.35, z: frontZ + 2.6, rotY: 0 },
     { x: entX + 2.35, z: frontZ + 2.6, rotY: Math.PI },
     { x: -10.8, z: frontZ + 2.6, rotY: 0 },
     { x: 18.8, z: frontZ + 2.6, rotY: Math.PI },
+    // Royal Portal Avenue flanking lanterns
+    { x: 20.5, z: 10.6, rotY: 0 },
+    { x: 28.3, z: 10.6, rotY: Math.PI },
+    { x: 20.5, z: 16.0, rotY: 0 },
+    { x: 28.3, z: 16.0, rotY: Math.PI },
   ];
   lanternCoords.forEach((lp) => {
     const post = createVillageLanternPost(mats, lp.rotY);
@@ -687,7 +992,56 @@ export function buildMedievalVillageSurroundings(
     root.add(post);
   });
 
-  // 3. Pre-Expansion Left-Side Lawn Props (cleanly hidden when Hall 2 expands LEFT into X in [-11.0, +4.0])
+  // 3. Limited World 1 Perimeter Village Expansion: 5 Distinct Stylized Low-Poly Medieval Houses
+  const roofWarmBrownMat = new THREE.MeshStandardMaterial({
+    color: 0x7c4a2b,
+    roughness: 0.78,
+    metalness: 0.04,
+  });
+  const roofCrimsonTileMat = new THREE.MeshStandardMaterial({
+    color: 0xa63a2a,
+    roughness: 0.74,
+    metalness: 0.05,
+  });
+  const roofMap = {
+    terracotta: mats.roofTerracotta,
+    warm_brown: roofWarmBrownMat,
+    crimson_tile: roofCrimsonTileMat,
+  } as const;
+
+  WORLD1_VILLAGE_HOUSES.forEach((spec) => {
+    const house = createMedievalHouse(mats, {
+      width: spec.width,
+      depth: spec.depth,
+      height: spec.height,
+      roofMat: roofMap[spec.roofTone],
+      trimMat: mats.darkWood,
+      rotY: spec.rotY,
+      stories: spec.stories,
+      hasGableDormer: spec.hasGableDormer,
+      hasPorchAwning: spec.hasPorchAwning,
+      hasSideAnnex: spec.hasSideAnnex,
+    });
+    house.name = spec.id;
+    house.position.set(spec.x, -0.04, spec.z);
+    root.add(house);
+  });
+
+  // 4. Low Stone Perimeter Boundary Walls defining the hamlet edges (keeping all paths wide open)
+  addLowStoneBoundaryWall(root, mats.wall, curbMat, 20.4, 3.6, 28.4, 3.6); // behind Royal Portal Plaza
+  addLowStoneBoundaryWall(root, mats.wall, curbMat, 29.2, 12.2, 35.8, 12.2); // east garden border
+  addLowStoneBoundaryWall(root, mats.wall, curbMat, 16.6, 17.6, 22.2, 17.6); // south street garden divider
+  addLowStoneBoundaryWall(root, mats.wall, curbMat, 2.2, 17.6, 7.2, 17.6); // south-west garden border
+  addLowStoneBoundaryWall(root, mats.wall, curbMat, 19.6, -13.2, 26.8, -13.2); // north-east perimeter border
+
+  // 5. Tasteful Crates & Barrels tucked beside houses and village wall corners (off all walkways)
+  addCrateAndBarrelCluster(root, mats, 26.6, -4.6, 0.35);
+  addCrateAndBarrelCluster(root, mats, 29.9, 8.6, -0.45);
+  addCrateAndBarrelCluster(root, mats, 22.5, 18.8, 0.2);
+  addCrateAndBarrelCluster(root, mats, 15.2, 18.9, -0.3);
+  addCrateAndBarrelCluster(root, mats, 18.2, -13.6, 0.15);
+
+  // 6. Pre-Expansion Left-Side Lawn Props (cleanly hidden when Hall 2 expands LEFT into X in [-11.0, +4.0])
   addWoodenFenceRun(hall2PreExpansionProps, mats, -9.4, 2.2, 7.6);
   const preExpansionTrees: Array<{ x: number; z: number; s: number; kind: 'oak' | 'pine' | 'cypress' }> = [
     { x: -6.8, z: -5.4, s: 1.04, kind: 'oak' },
@@ -700,26 +1054,27 @@ export function buildMedievalVillageSurroundings(
     hall2PreExpansionProps.add(tree);
   });
 
-  // 4. Distant Stylized Fantasy Trees framing the outer horizon (100% clear of shop, HR Room Annex & Army Drive-Thru road)
+  // 7. Outer Stylized Trees framing the hamlet (100% clear of shop, HR Room, Army Drive-Thru, Portal Plaza & 5 Houses)
   const outerTrees: Array<{ x: number; z: number; s: number; kind: 'oak' | 'pine' | 'cypress' }> = [
-    // Behind North Back Wall (Z < -13.5)
+    // Behind North Back Wall (Z < -13.5, clear of house_north_watchman at 13.8, -16.8)
     { x: -9.5, z: -15.4, s: 1.12, kind: 'oak' },
     { x: -2.2, z: -16.2, s: 1.18, kind: 'pine' },
     { x: 5.5, z: -15.6, s: 1.1, kind: 'oak' },
-    { x: 13.5, z: -16.0, s: 1.15, kind: 'pine' },
-    { x: 22.5, z: -14.8, s: 1.12, kind: 'cypress' },
+    { x: 22.0, z: -15.6, s: 1.14, kind: 'cypress' },
     // West of Army Drive-Thru Road (X < -19.5)
     { x: -21.2, z: -10.0, s: 1.16, kind: 'pine' },
     { x: -22.0, z: -1.5, s: 1.18, kind: 'oak' },
     { x: -21.0, z: 7.2, s: 1.12, kind: 'cypress' },
-    // East of Restored HR Room Annex (X > +26.0)
-    { x: 26.8, z: -8.0, s: 1.16, kind: 'oak' },
-    { x: 27.2, z: 0.8, s: 1.14, kind: 'pine' },
-    { x: 25.8, z: 8.8, s: 1.08, kind: 'cypress' },
-    // South of Village Street (Z > +17.5)
+    // East Perimeter framing the Royal Portal Plaza & Eastern Cottages
+    { x: 26.8, z: -10.6, s: 1.1, kind: 'oak' },
+    { x: 29.6, z: 0.8, s: 1.12, kind: 'pine' },
+    { x: 31.8, z: 12.8, s: 1.08, kind: 'cypress' },
+    { x: 35.8, z: -1.8, s: 1.14, kind: 'oak' },
+    // South of Village Street (clear of house_south_inn & house_se_bakery)
     { x: -12.0, z: 18.5, s: 1.12, kind: 'oak' },
-    { x: 6.5, z: 18.8, s: 1.14, kind: 'pine' },
-    { x: 17.5, z: 18.6, s: 1.1, kind: 'oak' },
+    { x: 3.4, z: 19.2, s: 1.12, kind: 'pine' },
+    { x: 18.8, z: 19.6, s: 1.08, kind: 'oak' },
+    { x: 31.4, z: 19.8, s: 1.1, kind: 'pine' },
   ];
   outerTrees.forEach((td) => {
     const tree = createStylizedTree(mats, td.s, td.kind);
@@ -727,15 +1082,21 @@ export function buildMedievalVillageSurroundings(
     root.add(tree);
   });
 
-  // 5. Neat Shrubs flanking Hall 1's front wall (completely clear of the compact doorway X in [4.85, 7.05])
+  // 8. Neat Shrubs flanking Hall 1's front wall & Royal Portal Plaza edges
   const shrubSpots: Array<[number, number]> = [
     [8.6, frontZ + 0.9],
     [12.4, frontZ + 0.9],
     [16.2, frontZ + 0.9],
     [18.2, frontZ + 1.05],
+    [20.2, 4.2],
+    [28.6, 4.2],
+    [29.4, 9.6],
+    [19.2, 18.0],
+    [21.6, 18.0],
   ];
+  const sharedShrubGeo = new THREE.IcosahedronGeometry(0.42, 0);
   shrubSpots.forEach(([sx, sz]) => {
-    const shrub = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), mats.foliageLight);
+    const shrub = new THREE.Mesh(sharedShrubGeo, mats.foliageLight);
     shrub.scale.set(1.18, 0.82, 1.08);
     shrub.position.set(sx, 0.24, sz);
     shrub.castShadow = true;
@@ -744,3 +1105,4 @@ export function buildMedievalVillageSurroundings(
 
   return { hall2PreExpansionProps };
 }
+

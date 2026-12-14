@@ -168,8 +168,10 @@ import {
   ObstacleBox,
   Point2D,
   GRAND_MARKET_GATE_POS,
+  GRAND_MARKET_GATE_STAND_SPOT,
   RACK_WORKER_DROP_SLOTS,
   resolveCircleObstacles,
+  ROYAL_PORTAL_ACTIVATION_CENTER,
   selectBestCheckoutCounter,
   selectFreeRackBrowseSlot,
   SMITH_BAY_POSITIONS,
@@ -271,14 +273,19 @@ import {
   XP_REWARD_SALE,
 } from './tycoon';
 import {
-  createGrandMarketCourtyardGate,
   GRAND_MARKET_ORIGIN,
   GRAND_MARKET_PLAYER_SPAWN_LOCAL,
   GRAND_MARKET_RETURN_STAND_LOCAL,
   GrandMarketArena,
-  GrandMarketCourtyardGate,
   resolveGrandMarketObstacles,
 } from './grandMarketArena';
+import {
+  computeRoyalPortalProximity,
+  createRoyalPortalGate,
+  RoyalPortalGateHandle,
+  RoyalPortalTransitionController,
+  RoyalPortalTransitionSnapshot,
+} from './royalPortalGate';
 import {
   buildOrUpgradeMarketFactory,
   checkGrandMarketGoToShopQuestArrival,
@@ -443,6 +450,8 @@ export interface SceneCallbacks {
   onStage1Coronation?: () => void;
   onOpenWorldMap?: (focus?: WorldMapNodeId) => void;
   onOpenGrandMarketShop?: (shopId: MarketShopId) => void;
+  onRequestGrandMarketTransition?: () => void;
+  onPortalTransitionVisual?: (snapshot: RoyalPortalTransitionSnapshot) => void;
 }
 
 const MAX_PARTICLES = 64;
@@ -663,7 +672,10 @@ export class ShopSceneController {
   private hrStage!: HrRoomStage;
   private hrRoomActive = false;
   private hrStageBackground = new THREE.Color(0x171d2d);
-  private grandMarketGate!: GrandMarketCourtyardGate;
+  private grandMarketGate!: RoyalPortalGateHandle;
+  private royalPortalTransition = new RoyalPortalTransitionController();
+  private portalParticleCooldown = 0;
+  private lastPortalVisualKey = '';
   private grandMarketArena: GrandMarketArena | null = null;
   private grandMarketCinematic = new GrandMarketIntroCinematic();
   private worldMapStage: WorldMapStage | null = null;
@@ -951,7 +963,7 @@ export class ShopSceneController {
     this.hrStage = new HrRoomStage(this.scene, this.materials);
     this.hrStage.syncFromTycoon(this.tycoon);
 
-    this.grandMarketGate = createGrandMarketCourtyardGate(this.world.interactables);
+    this.grandMarketGate = createRoyalPortalGate(this.world.interactables);
     this.world.root.add(this.grandMarketGate.root);
 
     // Performance & Memory (A + D): Lazily mount GrandMarketArena ONLY when actually inside Stage 2,
@@ -3006,6 +3018,8 @@ export class ShopSceneController {
     }
     this.clearHeldInputs();
     this.grandMarketCinematic.cancel();
+    this.royalPortalTransition.complete();
+    this.emitPortalTransitionVisual(this.royalPortalTransition.getSnapshot());
 
     if (stageId === 'stage2_market') {
       // Save Stage 1 position safely before departing
@@ -3082,10 +3096,10 @@ export class ShopSceneController {
       this.worldMapSelectedNode = 'stage1';
 
       const desiredX = viaReturnGate
-        ? 16.4
+        ? GRAND_MARKET_GATE_STAND_SPOT.x
         : (this.state.playerPos?.x ?? SHOP_LAYOUT.playerSpawn.x);
       const desiredZ = viaReturnGate
-        ? 10.35
+        ? GRAND_MARKET_GATE_STAND_SPOT.z + 1.1
         : (this.state.playerPos?.z ?? SHOP_LAYOUT.playerSpawn.z);
       const safePos = resolveCircleObstacles(
         desiredX,
@@ -3100,7 +3114,7 @@ export class ShopSceneController {
       this.playerZ = safePos.z;
       this.state.playerPos.x = Number(this.playerX.toFixed(3));
       this.state.playerPos.z = Number(this.playerZ.toFixed(3));
-      this.playerRotY = viaReturnGate ? -Math.PI * 0.5 : 0;
+      this.playerRotY = 0;
 
       const clamped = clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
         hall2Open: Boolean(this.tycoon.builtPads.hall_2_expansion),
@@ -3129,9 +3143,46 @@ export class ShopSceneController {
     return true;
   }
 
+  private emitPortalTransitionVisual(snap: RoyalPortalTransitionSnapshot): void {
+    const key = `${snap.phase}:${snap.active ? 1 : 0}:${Math.round(snap.veilOpacity * 40)}:${Math.round(snap.progress01 * 40)}`;
+    if (key === this.lastPortalVisualKey) return;
+    this.lastPortalVisualKey = key;
+    this.callbacks.onPortalTransitionVisual?.(snap);
+  }
+
+  private startRoyalPortalTransition(): boolean {
+    if (!this.tycoon.world1Stage1Completed || this.isInGrandMarket()) {
+      return false;
+    }
+    if (this.royalPortalTransition.isActive()) {
+      return false;
+    }
+    this.clearHeldInputs();
+    const started = this.royalPortalTransition.trigger(() => {
+      if (this.callbacks.onRequestGrandMarketTransition) {
+        this.callbacks.onRequestGrandMarketTransition();
+      } else {
+        this.travelToWorldStage('stage2_market', false);
+      }
+    });
+    if (!started) return false;
+
+    soundEngine.playGoldenRewardChime();
+    this.emitParticles(this.playerX, 1.35, this.playerZ, 20, true);
+    this.emitParticles(
+      ROYAL_PORTAL_ACTIVATION_CENTER.x,
+      2.3,
+      ROYAL_PORTAL_ACTIVATION_CENTER.z,
+      24,
+      true,
+    );
+    this.emitPortalTransitionVisual(this.royalPortalTransition.getSnapshot());
+    return true;
+  }
+
   private handleGrandMarketGateInteract(): boolean {
     if (this.tycoon.world1Stage1Completed) {
-      return this.travelToWorldStage('stage2_market', false);
+      return this.startRoyalPortalTransition();
     }
     const snap = getWorld1Stage1CompletionProgress(this.tycoon);
     const msg =
@@ -5019,11 +5070,26 @@ export class ShopSceneController {
     if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) inY -= 1;
 
     const inGrandMarket = this.isInGrandMarket();
-    const controlsLocked = this.worldMapActive || this.grandMarketCinematic.isActive();
+    const portalTransitionActive = this.royalPortalTransition.isActive();
+    const controlsLocked =
+      this.worldMapActive || this.grandMarketCinematic.isActive() || portalTransitionActive;
     const mag = Math.hypot(inX, inY);
     let movedDist = 0;
     this.playerLastSpeed = 0;
-    if (mag > 0.05 && !controlsLocked) {
+    if (portalTransitionActive && !inGrandMarket) {
+      // Smoothly pull player into the glowing Royal Portal core during cinematic warp
+      const pullAlpha = 1 - Math.exp(-5.4 * dt);
+      const nextX = THREE.MathUtils.lerp(this.playerX, ROYAL_PORTAL_ACTIVATION_CENTER.x, pullAlpha);
+      const nextZ = THREE.MathUtils.lerp(this.playerZ, ROYAL_PORTAL_ACTIVATION_CENTER.z - 0.12, pullAlpha);
+      movedDist = Math.hypot(nextX - this.playerX, nextZ - this.playerZ);
+      this.playerX = nextX;
+      this.playerZ = nextZ;
+      this.playerLastSpeed = movedDist / Math.max(0.001, dt);
+      let diff = Math.PI - this.playerRotY;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.playerRotY += diff * expSmoothingFactor(12, dt);
+    } else if (mag > 0.05 && !controlsLocked) {
       const clampedMag = Math.min(1, mag);
       const nx = inX / mag;
       const ny = inY / mag;
@@ -5088,6 +5154,14 @@ export class ShopSceneController {
         this.playerZ = resolved.z;
         this.state.playerPos.x = Number(this.playerX.toFixed(3));
         this.state.playerPos.z = Number(this.playerZ.toFixed(3));
+
+        // Walking across the unlocked Royal Portal Core launches the cinematic transition
+        if (this.tycoon.world1Stage1Completed) {
+          const prox = computeRoyalPortalProximity(this.playerX, this.playerZ);
+          if (prox.crossedCore) {
+            this.startRoyalPortalTransition();
+          }
+        }
       }
 
       if (Math.hypot(worldDx, worldDz) > 0.001) {
@@ -7852,6 +7926,11 @@ export class ShopSceneController {
           GRAND_MARKET_ORIGIN.z + 8.5,
         ),
       };
+    } else if (!inGrandMarket && this.royalPortalTransition.isActive()) {
+      clamped = {
+        x: GRAND_MARKET_GATE_POS.x,
+        z: GRAND_MARKET_GATE_POS.z + 0.65,
+      };
     } else {
       clamped = clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
         hall2Open: Boolean(this.tycoon?.builtPads.hall_2_expansion),
@@ -7860,8 +7939,9 @@ export class ShopSceneController {
     }
 
     const followRate =
-      inGrandMarket && this.grandMarketCinematic.isActive()
-        ? 14
+      (inGrandMarket && this.grandMarketCinematic.isActive()) ||
+      (!inGrandMarket && this.royalPortalTransition.isActive())
+        ? 11
         : SHOP_LAYOUT.camera.followSmoothRate;
     const followAlpha = 1 - Math.exp(-followRate * dt);
     this.controls.target.x = THREE.MathUtils.lerp(this.controls.target.x, clamped.x, followAlpha);
@@ -7870,12 +7950,12 @@ export class ShopSceneController {
     this.camera.position.copy(this.controls.target).add(BASE_ISO_OFFSET);
     this.camera.lookAt(this.controls.target);
 
-    // Keep directional sun shadow frustum tracking active wing or Grand Market arena
+    // Keep directional sun shadow frustum tracking active wing, Royal Portal Plaza, or Grand Market arena
     const basePos = this.currentLightCfg.key.position;
     const defaultTargetX = WORKSHOP_SHADOW_FRUSTUM.target[0];
     const desiredShadowX = inGrandMarket
       ? this.controls.target.x
-      : Math.max(-9.0, Math.min(13.0, this.controls.target.x));
+      : Math.max(-9.0, Math.min(22.5, this.controls.target.x));
     this.keyLight.target.position.x = THREE.MathUtils.lerp(
       this.keyLight.target.position.x,
       desiredShadowX,
@@ -8092,7 +8172,37 @@ export class ShopSceneController {
     this.factoryVfx.update(fxDt);
     this.tycoonRigs.unifiedCounters[1].tickSlotAnimations(fxDt);
     this.tycoonRigs.unifiedCounters[2].tickSlotAnimations(fxDt);
-    this.grandMarketGate?.update(fxDt, this.elapsed);
+    const inStage1ForPortal = !this.isInGrandMarket();
+    const portalProx = inStage1ForPortal
+      ? computeRoyalPortalProximity(this.playerX, this.playerZ).proximity01
+      : 0;
+    const portalSnap = this.royalPortalTransition.isActive()
+      ? this.royalPortalTransition.step(fxDt)
+      : this.royalPortalTransition.getSnapshot();
+    this.emitPortalTransitionVisual(portalSnap);
+    this.grandMarketGate?.update(fxDt, this.elapsed, portalProx, portalSnap.surgeBoost01);
+
+    if (
+      inStage1ForPortal &&
+      this.tycoon.world1Stage1Completed &&
+      (portalProx > 0.32 || portalSnap.active)
+    ) {
+      this.portalParticleCooldown -= fxDt;
+      if (this.portalParticleCooldown <= 0) {
+        this.portalParticleCooldown = portalSnap.active ? 0.09 : 0.22;
+        const count = portalSnap.active ? 7 : 3;
+        this.emitParticles(this.playerX, 1.15, this.playerZ, count, true);
+        if (portalSnap.active) {
+          this.emitParticles(
+            ROYAL_PORTAL_ACTIVATION_CENTER.x,
+            2.4,
+            ROYAL_PORTAL_ACTIVATION_CENTER.z,
+            6,
+            true,
+          );
+        }
+      }
+    }
     if (this.isInGrandMarket()) {
       this.grandMarketArena?.update(fxDt, this.elapsed);
     }

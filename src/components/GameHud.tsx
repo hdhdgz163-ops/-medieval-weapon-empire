@@ -741,20 +741,6 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </button>
               )}
 
-            {tycoon && !tycoon.starterBonusClaimed && onOpenTycoonModal && (
-              <button
-                type="button"
-                data-testid="hud-claim-starter-pill"
-                onClick={() => onOpenTycoonModal('starter_daily')}
-                className="pointer-events-auto abtn abtn-green anim-float h-9 px-3"
-              >
-                <Gift className="h-4 w-4 text-white drop-shadow-[0_1px_0_#237a1f]" strokeWidth={3} />
-                <span className="txt-stroke-sm stroke-green text-[13px] font-extrabold">مكافأة</span>
-                <span dir="ltr" className="txt-stroke-sm stroke-green text-[13px] font-extrabold">+50</span>
-                <ArcadeCoin className="h-5 w-5" />
-              </button>
-            )}
-
             {hud.goldenOffer && (
               <button
                 type="button"

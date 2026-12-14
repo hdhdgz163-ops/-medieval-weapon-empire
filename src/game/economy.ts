@@ -1889,11 +1889,11 @@ export function sanitizeLoadedState(raw: unknown): ShopSaveState {
   const pRaw = (obj.playerPos && typeof obj.playerPos === 'object' ? obj.playerPos : {}) as Record<string, unknown>;
   const px =
     typeof pRaw.x === 'number' && Number.isFinite(pRaw.x)
-      ? Math.max(-11.0, Math.min(23.2, pRaw.x))
+      ? Math.max(-11.0, Math.min(28.0, pRaw.x))
       : SHOP_LAYOUT.playerSpawn.x;
   const pz =
     typeof pRaw.z === 'number' && Number.isFinite(pRaw.z)
-      ? Math.max(-10.0, Math.min(12.0, pRaw.z))
+      ? Math.max(-10.0, Math.min(14.2, pRaw.z))
       : SHOP_LAYOUT.playerSpawn.z;
   const pRotY = typeof pRaw.rotY === 'number' && Number.isFinite(pRaw.rotY) ? pRaw.rotY : 0;
 

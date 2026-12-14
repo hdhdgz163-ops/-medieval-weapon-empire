@@ -33,8 +33,26 @@ export interface Point2D {
   z: number;
 }
 
-export const GRAND_MARKET_GATE_POS: Point2D = { x: 18.45, z: 10.35 };
-export const GRAND_MARKET_GATE_STAND_SPOT: Point2D = { x: 16.85, z: 10.35 };
+/**
+ * Relocated Royal Portal Gate landmark ("بوابة الانتقال الملكية"):
+ * Placed in its own dedicated stone plaza east of Shop #1 (5.2m east of Hall 1 wall,
+ * 5.6m south of HR Room Annex, completely clear of staff/customer paths & Army Drive-Thru),
+ * facing South (+Z) directly toward the royal approach avenue and isometric camera.
+ */
+export const GRAND_MARKET_GATE_POS: Point2D = { x: 24.4, z: 6.8 };
+export const GRAND_MARKET_GATE_STAND_SPOT: Point2D = { x: 24.4, z: 9.2 };
+export const ROYAL_PORTAL_ACTIVATION_CENTER: Point2D = { x: 24.4, z: 7.35 };
+export const ROYAL_PORTAL_PROXIMITY_RADIUS = 4.8;
+export const ROYAL_PORTAL_CROSS_TRIGGER_RADIUS = 1.25;
+
+export const ROYAL_PORTAL_OBSTACLES: readonly ObstacleBox[] = [
+  // Massive Left Sandstone Column + stepped plinth base
+  { id: 'royal_portal_pillar_left', minX: 21.65, maxX: 23.05, minZ: 5.75, maxZ: 7.85 },
+  // Massive Right Sandstone Column + stepped plinth base
+  { id: 'royal_portal_pillar_right', minX: 25.75, maxX: 27.15, minZ: 5.75, maxZ: 7.85 },
+  // Solid rear architectural backing wall behind portal threshold (leaves 2.7m center arch walkable from south)
+  { id: 'royal_portal_back_wall', minX: 21.65, maxX: 27.15, minZ: 5.25, maxZ: 6.15 },
+] as const;
 
 /** Unified calm walking speed for ALL customers — balanced fast-arcade pacing. */
 export const CUSTOMER_WALK_SPEED = 1.95;
@@ -326,14 +344,8 @@ export function getShopObstacles(
         maxZ: ARMY_SUPPLY_RACK_POS.z + 1.05,
       });
     }
-    // Exterior courtyard Grand Market Travel Gate stonework frame (east end of front promenade)
-    tycoonList.push({
-      id: 'grand_market_gate_pillars',
-      minX: 18.15,
-      maxX: 19.2,
-      minZ: 9.1,
-      maxZ: 11.6,
-    });
+    // Relocated Royal Portal Gate solid masonry columns + rear parapet (2.7m center arch walkable)
+    tycoonList.push(...ROYAL_PORTAL_OBSTACLES);
     return tycoonList;
   }
 
@@ -871,18 +883,30 @@ export function resolveCircleObstacles(
     const hall2Open = Boolean(tycoonBuiltPads.hall_2_expansion);
     const hrOpen = Boolean(tycoonBuiltPads.hr_room);
     const hr = SHOP_LAYOUT.hrRoom;
-    const minAllowedX = hall2Open
-      ? SHOP_LAYOUT.hall2.minX + 0.45
-      : SHOP_LAYOUT.hall1.minX + 0.45;
-    const inHrZ = pz >= hr.minZ + 0.35 && pz <= hr.maxZ - 0.35;
-    const maxAllowedX = hrOpen && inHrZ
-      ? hr.maxX - 0.55
-      : SHOP_LAYOUT.hall1.maxX - 0.45;
-    px = Math.max(minAllowedX, Math.min(maxAllowedX, px));
-    pz = Math.max(SHOP_LAYOUT.hall1.minZ + 0.45, Math.min(11.8, pz));
+    const frontZ = SHOP_LAYOUT.walls.frontZ;
+    const rightWallX = SHOP_LAYOUT.walls.rightX;
 
-    if (pz > SHOP_LAYOUT.walls.frontZ + 0.15) {
-      px = Math.max(hall2Open ? -10.2 : 4.4, Math.min(18.2, px));
+    const isOutsideFront = pz > frontZ + 0.15;
+    const isInRoyalPortalPlaza = px > rightWallX + 0.35 && pz >= 5.5 && pz <= 14.0;
+
+    if (isInRoyalPortalPlaza) {
+      // Dedicated eastern Royal Portal Plaza (south of HR Room, east of Hall 1)
+      px = Math.max(rightWallX + 0.55, Math.min(27.6, px));
+      pz = Math.max(5.6, Math.min(13.8, pz));
+    } else if (isOutsideFront) {
+      // Front village promenade & stone avenue leading straight east to the Royal Portal Plaza
+      px = Math.max(hall2Open ? -10.2 : 4.4, Math.min(27.6, px));
+      pz = Math.max(frontZ + 0.15, Math.min(13.8, pz));
+    } else {
+      const minAllowedX = hall2Open
+        ? SHOP_LAYOUT.hall2.minX + 0.45
+        : SHOP_LAYOUT.hall1.minX + 0.45;
+      const inHrZ = pz >= hr.minZ + 0.35 && pz <= hr.maxZ - 0.35;
+      const maxAllowedX = hrOpen && inHrZ
+        ? hr.maxX - 0.55
+        : SHOP_LAYOUT.hall1.maxX - 0.45;
+      px = Math.max(minAllowedX, Math.min(maxAllowedX, px));
+      pz = Math.max(SHOP_LAYOUT.hall1.minZ + 0.45, Math.min(13.8, pz));
     }
   } else {
     const minAllowedX = -12.42;
@@ -1212,12 +1236,16 @@ export function detectNearbyZone(params: {
     }
   }
 
-  // 6. Outer Courtyard Grand Market Gate (Stage 1 -> Stage 2 portal)
+  // 6. Outer Courtyard Royal Portal Gate (Stage 1 -> Stage 2 portal)
   if (tycoonMode && activeWorldStage !== 'stage2_market') {
-    const dGate = distTo(GRAND_MARKET_GATE_STAND_SPOT.x, GRAND_MARKET_GATE_STAND_SPOT.z);
-    if (dGate <= 2.25 && playerZ >= SHOP_LAYOUT.walls.frontZ + 0.1) {
+    const dStand = distTo(GRAND_MARKET_GATE_STAND_SPOT.x, GRAND_MARKET_GATE_STAND_SPOT.z);
+    const dCenter = distTo(ROYAL_PORTAL_ACTIVATION_CENTER.x, ROYAL_PORTAL_ACTIVATION_CENTER.z);
+    const dGate = Math.min(dStand, dCenter);
+    const inExteriorOrPlaza =
+      playerZ >= SHOP_LAYOUT.walls.frontZ + 0.1 || playerX >= SHOP_LAYOUT.walls.rightX + 0.15;
+    if (dGate <= 2.75 && inExteriorOrPlaza) {
       candidates.push({
-        dist: dGate * 0.75,
+        dist: dGate * 0.72,
         prompt: {
           zone: 'grand_market_gate',
           enabled: Boolean(stage1Completed),
