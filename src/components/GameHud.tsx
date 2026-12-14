@@ -295,6 +295,10 @@ export const GameHud: React.FC<GameHudProps> = ({
           : { label: 'بوابة السوق الكبير — مقفلة', highlight: false };
       case 'return_stage1_gate':
         return { label: 'العودة إلى المتجر الأول', highlight: true };
+      case 'grand_market_shop_entry':
+        return zone.enabled
+          ? { label: 'دخول المتجر وإدارته', highlight: true }
+          : { label: 'معاينة وفتح المتجر', highlight: false };
     }
     return null;
   };
@@ -323,6 +327,13 @@ export const GameHud: React.FC<GameHudProps> = ({
   const stage1Completed = Boolean(tycoon?.world1Stage1Completed);
   const showWorldMapAlert = stage1Completed && !tycoon?.world1MapBadgeDismissed;
   const inGrandMarket = tycoon?.activeWorldStage === 'stage2_market' && stage1Completed;
+  const cinematicActive = Boolean(inGrandMarket && hud.grandMarketCinematicActive);
+  const showGoToShopQuest = Boolean(
+    inGrandMarket &&
+      !cinematicActive &&
+      tycoon?.grandMarket?.goToShopQuestActive &&
+      !tycoon?.grandMarket?.goToShopQuestCompleted,
+  );
 
   const hall2Gate =
     !inGrandMarket &&
@@ -625,6 +636,36 @@ export const GameHud: React.FC<GameHudProps> = ({
               </button>
             )}
 
+            {cinematicActive && (
+              <div
+                dir={t.dir}
+                data-testid="grand-market-cinematic-pill"
+                className="pointer-events-none anim-panel-in flex items-center gap-2 rounded-full border-2 border-[#ffe27a] bg-[#141f3d]/92 px-3.5 py-1.5 text-[12px] font-extrabold text-[#ffe27a] shadow-[0_4px_14px_rgba(0,0,0,0.4)]"
+              >
+                <Crown className="h-4 w-4 shrink-0 text-[#ffd84d]" strokeWidth={2.8} />
+                <span>
+                  {settings.language === 'ar'
+                    ? 'جولة السوق الكبير — متجرك الأول بانتظارك...'
+                    : 'Grand Market Showcase — Your first shop awaits...'}
+                </span>
+              </div>
+            )}
+
+            {showGoToShopQuest && (
+              <div
+                dir={t.dir}
+                data-testid="hud-go-to-shop-quest"
+                className="pointer-events-none anim-float flex items-center gap-2 rounded-full border-[3px] border-[#ffd84d] bg-gradient-to-b from-[#2b427d] to-[#1b2c59] px-4 py-1.5 shadow-[0_4px_0_#7a4a00,0_10px_20px_rgba(10,14,30,0.4)]"
+              >
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#ffd84d] text-[#1d2747] font-extrabold text-[12px]">
+                  !
+                </span>
+                <span className="text-[13.5px] font-extrabold text-white drop-shadow-[0_1.5px_0_#101830]">
+                  {settings.language === 'ar' ? 'اذهب إلى المتجر' : 'Go to the Shop'}
+                </span>
+              </div>
+            )}
+
             {hall2Gate && onOpenTycoonModal && (
               <button
                 type="button"
@@ -813,41 +854,43 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
 
         {/* ===================== BOTTOM: joystick | contextual action ===================== */}
-        <div className="flex items-end justify-between gap-2">
-          <div className="pointer-events-auto shrink-0">
-            <VirtualJoystick
-              onChange={onJoystickChange}
-              size={settings.joystickSize}
-              opacity={settings.joystickOpacity}
-            />
-          </div>
+        {!cinematicActive && (
+          <div className="flex items-end justify-between gap-2">
+            <div className="pointer-events-auto shrink-0">
+              <VirtualJoystick
+                onChange={onJoystickChange}
+                size={settings.joystickSize}
+                opacity={settings.joystickOpacity}
+              />
+            </div>
 
-          <div
-            dir={t.dir}
-            className="shrink-0 min-w-[96px] flex flex-col items-end justify-end"
-          >
-            {interactInfo && (
-              <button
-                type="button"
-                tabIndex={-1}
-                data-testid="interact-btn"
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onPrimaryInteract();
-                }}
-                className={`pointer-events-auto anim-panel-in abtn ${
-                  interactInfo.highlight ? 'abtn-green' : 'abtn-blue'
-                } min-h-[50px] min-w-[116px] max-w-[200px] px-4 py-1.5`}
-              >
-                <span
-                  className={`txt-stroke-sm ${interactInfo.highlight ? 'stroke-green' : 'stroke-blue'} text-center text-[13px] font-extrabold leading-tight`}
+            <div
+              dir={t.dir}
+              className="shrink-0 min-w-[96px] flex flex-col items-end justify-end"
+            >
+              {interactInfo && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  data-testid="interact-btn"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onPrimaryInteract();
+                  }}
+                  className={`pointer-events-auto anim-panel-in abtn ${
+                    interactInfo.highlight ? 'abtn-green' : 'abtn-blue'
+                  } min-h-[50px] min-w-[116px] max-w-[200px] px-4 py-1.5`}
                 >
-                  {interactInfo.label}
-                </span>
-              </button>
-            )}
+                  <span
+                    className={`txt-stroke-sm ${interactInfo.highlight ? 'stroke-green' : 'stroke-blue'} text-center text-[13px] font-extrabold leading-tight`}
+                  >
+                    {interactInfo.label}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );

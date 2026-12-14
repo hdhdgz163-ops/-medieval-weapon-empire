@@ -53,7 +53,8 @@ export type InteractionZoneId =
   | 'order_collection'
   | 'special_customer'
   | 'grand_market_gate'
-  | 'return_stage1_gate';
+  | 'return_stage1_gate'
+  | 'grand_market_shop_entry';
 
 export type CustomerKind = 'regular' | 'golden' | 'special';
 
@@ -278,6 +279,7 @@ export interface ContextualPrompt {
   smithLocked?: boolean;
   cost?: number;
   orderId?: string;
+  marketShopId?: string;
 }
 
 export interface HudSnapshot {
@@ -330,4 +332,5 @@ export interface HudSnapshot {
   incomingSpecialOffer: SpecialOrder | null;
   nearbyZone: ContextualPrompt | null;
   lastEventText: string | null;
+  grandMarketCinematicActive?: boolean;
 }

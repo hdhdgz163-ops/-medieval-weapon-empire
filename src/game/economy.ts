@@ -1660,21 +1660,32 @@ export function sanitizeLoadedState(raw: unknown): ShopSaveState {
     return null;
   };
 
+  const isTycoonSave = Boolean(
+    obj.tycoon &&
+      typeof obj.tycoon === 'object' &&
+      (obj.tycoon as Record<string, unknown>).tycoonModeInitialized,
+  );
   const maxPerRack = getDisplaySlotsPerWeapon({ upgrades });
   const inventory = createZeroWeaponMap(0);
   const readyBuffer = createZeroWeaponMap(0);
   const productLevels = createZeroWeaponMap(1);
 
   for (const wId of WEAPON_ORDER) {
-    inventory[wId] = isWeaponUnlockedForTier(wId, shopTier)
-      ? Math.min(
-          maxPerRack,
-          Math.round(safeNum(invRaw[wId], fallback.inventory[wId], 0)),
-        )
-      : 0;
-    readyBuffer[wId] = isWeaponUnlockedForTier(wId, shopTier)
-      ? Math.min(maxPerRack, Math.round(safeNum(bufRaw[wId], 0, 0)))
-      : 0;
+    if (isTycoonSave) {
+      // Preserve Tycoon built-rack stock across all 6 Stage-1 lines; ensureTycoonModeState clamps to actual rack capacity
+      inventory[wId] = Math.min(24, Math.round(safeNum(invRaw[wId], 0, 0)));
+      readyBuffer[wId] = Math.min(24, Math.round(safeNum(bufRaw[wId], 0, 0)));
+    } else {
+      inventory[wId] = isWeaponUnlockedForTier(wId, shopTier)
+        ? Math.min(
+            maxPerRack,
+            Math.round(safeNum(invRaw[wId], fallback.inventory[wId], 0)),
+          )
+        : 0;
+      readyBuffer[wId] = isWeaponUnlockedForTier(wId, shopTier)
+        ? Math.min(maxPerRack, Math.round(safeNum(bufRaw[wId], 0, 0)))
+        : 0;
+    }
     productLevels[wId] = Math.min(
       MAX_PRODUCT_LEVEL,
       Math.max(1, Math.round(safeNum(prodRaw[wId], 1, 1))),

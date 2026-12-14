@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { attachCharacterGlbToRig, updateCharacterGlbAnimation } from './characterGlbLoader';
+import {
+  GRAND_MARKET_SHOP_BLUEPRINTS,
+  GRAND_MARKET_STREET_SPAWN_LOCAL,
+  GrandMarketWorldState,
+  MarketShopBlueprint,
+} from './grandMarketWorld';
 import { CharacterRig, createCustomerCharacter, createWeaponMeshById } from './models';
 import type { ShopMaterials } from './weaponModels';
 import { GRAND_MARKET_GATE_POS, ObstacleBox, Point2D } from './pathfinding';
@@ -8,14 +14,14 @@ import { GRAND_MARKET_GATE_POS, ObstacleBox, Point2D } from './pathfinding';
 export const GRAND_MARKET_ORIGIN = { x: -160, z: 0 } as const;
 export const GRAND_MARKET_RETURN_GATE_LOCAL: Point2D = { x: 0, z: 11.15 };
 export const GRAND_MARKET_RETURN_STAND_LOCAL: Point2D = { x: 0, z: 9.25 };
-export const GRAND_MARKET_PLAYER_SPAWN_LOCAL = { x: 0, z: 8.2, rotY: Math.PI } as const;
+export const GRAND_MARKET_PLAYER_SPAWN_LOCAL = GRAND_MARKET_STREET_SPAWN_LOCAL;
 
 export const GRAND_MARKET_OBSTACLES: ObstacleBox[] = [
-  // Four corner Royal Weapon Guild Market Stalls
-  { id: 'gm_stall_nw', minX: -9.4, maxX: -5.0, minZ: -6.4, maxZ: -2.6 },
-  { id: 'gm_stall_ne', minX: 5.0, maxX: 9.4, minZ: -6.4, maxZ: -2.6 },
-  { id: 'gm_stall_sw', minX: -9.4, maxX: -5.0, minZ: 1.6, maxZ: 5.2 },
-  { id: 'gm_stall_se', minX: 5.0, maxX: 9.4, minZ: 1.6, maxZ: 5.2 },
+  // Modular Shop Plots (Shop #1 NW, Shop #2 NE, Shop #3 SE, Decorative Pavilion SW)
+  { id: 'gm_shop_1_plot', minX: -9.8, maxX: -5.2, minZ: -6.5, maxZ: -2.5 },
+  { id: 'gm_shop_2_plot', minX: 5.2, maxX: 9.8, minZ: -6.5, maxZ: -2.5 },
+  { id: 'gm_pavilion_sw', minX: -9.4, maxX: -5.0, minZ: 1.6, maxZ: 5.2 },
+  { id: 'gm_shop_3_plot', minX: 5.2, maxX: 9.8, minZ: 1.5, maxZ: 5.5 },
   // Royal Palace dais & King overlook steps along north edge
   { id: 'gm_palace_steps', minX: -5.6, maxX: 5.6, minZ: -12.6, maxZ: -9.4 },
   // Supply cart & royal treasury chests
@@ -94,6 +100,7 @@ export function resolveGrandMarketObstacles(
 // ============================================================================
 
 const envGlbCache = new Map<string, Promise<THREE.Group | null>>();
+const resolvedEnvGlbSet = new Set<string>();
 let sharedEnvGltfLoader: GLTFLoader | null = null;
 let sharedColormapTex: THREE.Texture | null = null;
 let sharedColormapPromise: Promise<THREE.Texture | null> | null = null;
@@ -121,7 +128,7 @@ function getEnvGltfLoader(): GLTFLoader {
   return sharedEnvGltfLoader;
 }
 
-function loadSharedColormap(): Promise<THREE.Texture | null> {
+export function loadSharedEnvColormap(): Promise<THREE.Texture | null> {
   if (!canLoadInBrowser()) return Promise.resolve(null);
   if (sharedColormapTex) return Promise.resolve(sharedColormapTex);
   if (sharedColormapPromise) return sharedColormapPromise;
@@ -138,10 +145,30 @@ function loadSharedColormap(): Promise<THREE.Texture | null> {
         resolve(tex);
       },
       undefined,
-      () => resolve(null),
+      () => {
+        sharedColormapPromise = null;
+        resolve(null);
+      },
     );
   });
   return sharedColormapPromise;
+}
+
+export function clearFailedEnvGlbCache(fileName?: string): void {
+  if (!sharedColormapTex) {
+    sharedColormapPromise = null;
+  }
+  if (fileName) {
+    if (!resolvedEnvGlbSet.has(fileName)) {
+      envGlbCache.delete(fileName);
+    }
+    return;
+  }
+  for (const key of Array.from(envGlbCache.keys())) {
+    if (!resolvedEnvGlbSet.has(key)) {
+      envGlbCache.delete(key);
+    }
+  }
 }
 
 export function loadLocalEnvironmentGlb(fileName: string): Promise<THREE.Group | null> {
@@ -155,14 +182,18 @@ export function loadLocalEnvironmentGlb(fileName: string): Promise<THREE.Group |
     new Promise<GLTF | null>((resolve) => {
       loader.load(url, resolve, undefined, () => resolve(null));
     }),
-    loadSharedColormap(),
+    loadSharedEnvColormap(),
   ]).then(([gltf, colormap]) => {
-    if (!gltf?.scene) return null;
+    if (!gltf?.scene) {
+      envGlbCache.delete(fileName);
+      return null;
+    }
     gltf.scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
+      mesh.userData.sharedAssetTemplate = true;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const m of mats) {
         const std = m as THREE.MeshStandardMaterial | undefined;
@@ -173,6 +204,7 @@ export function loadLocalEnvironmentGlb(fileName: string): Promise<THREE.Group |
         }
       }
     });
+    resolvedEnvGlbSet.add(fileName);
     return gltf.scene;
   });
 
@@ -208,6 +240,7 @@ export function spawnEnvGlbProp(
   void loadLocalEnvironmentGlb(fileName).then((template) => {
     if (!template || opts.isDisposed?.()) return;
     const cloned = template.clone(true);
+    cloned.userData.sharedAssetTemplate = true;
     cloned.updateMatrixWorld(true);
 
     const box = new THREE.Box3().setFromObject(cloned);
@@ -226,6 +259,7 @@ export function spawnEnvGlbProp(
 
     const wrapper = new THREE.Group();
     wrapper.name = `env_glb_${fileName}`;
+    wrapper.userData.sharedAssetTemplate = true;
     cloned.scale.setScalar(scale);
     // Center XZ horizontally and seat base minY flush on y = 0 inside wrapper
     cloned.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
@@ -233,6 +267,7 @@ export function spawnEnvGlbProp(
     cloned.traverse((node) => {
       const mesh = node as THREE.Mesh;
       if (!mesh.isMesh) return;
+      mesh.userData.sharedAssetTemplate = true;
       mesh.castShadow = opts.castShadow ?? true;
       mesh.receiveShadow = opts.receiveShadow ?? true;
       if (opts.tintHex !== undefined) {
@@ -241,6 +276,7 @@ export function spawnEnvGlbProp(
           const mClone = srcMat.clone() as THREE.MeshStandardMaterial;
           if (mClone.color) mClone.color.multiply(new THREE.Color(opts.tintHex));
           mesh.material = mClone;
+          mesh.userData.ownsClonedMaterial = true;
         }
       }
     });
@@ -576,6 +612,18 @@ export function createGrandMarketCourtyardGate(
 // PART B: STAGE 2 — PLAYABLE "السوق الكبير" ROYAL KINGDOM MARKET ARENA
 // ============================================================================
 
+interface ModularShopVisual {
+  id: string;
+  blueprint: MarketShopBlueprint;
+  root: THREE.Group;
+  signCanvas: HTMLCanvasElement;
+  signTex: THREE.CanvasTexture;
+  entryRing: THREE.Mesh;
+  entryRingMat: THREE.MeshBasicMaterial;
+  lastBannerKey: string;
+  factoryPedestals: Map<string, THREE.Mesh>;
+}
+
 export class GrandMarketArena {
   public readonly root = new THREE.Group();
   public readonly interactables: THREE.Object3D[] = [];
@@ -583,6 +631,8 @@ export class GrandMarketArena {
   private waterRing: THREE.Mesh;
   private returnPortalGlowMat: THREE.MeshBasicMaterial;
   private returnBeaconRing: THREE.Mesh;
+  private modularShops = new Map<string, ModularShopVisual>();
+  private questHighlightShopId: string | null = 'market_shop_1';
   private npcs: Array<{
     rig: CharacterRig;
     baseYaw: number;
@@ -591,7 +641,7 @@ export class GrandMarketArena {
 
   private readonly materials: ShopMaterials;
 
-  constructor(materials: ShopMaterials) {
+  constructor(materials: ShopMaterials, initialWorld?: GrandMarketWorldState) {
     this.materials = materials;
     this.root.name = 'stage2_grand_market_arena';
     this.root.position.set(GRAND_MARKET_ORIGIN.x, 0, GRAND_MARKET_ORIGIN.z);
@@ -616,7 +666,7 @@ export class GrandMarketArena {
     plazaFloor.receiveShadow = true;
     this.root.add(plazaFloor);
 
-    // Ornate Royal Crimson Carpet running N<->S through the Grand Market
+    // Ornate Royal Crimson Street Carpet running N<->S through the Grand Market
     const carpet = new THREE.Mesh(
       new THREE.BoxGeometry(3.2, 0.04, 21.5),
       new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.85 }),
@@ -632,6 +682,9 @@ export class GrandMarketArena {
     carpetGoldEdge.position.set(0, 0.02, 0.2);
     carpetGoldEdge.receiveShadow = true;
     this.root.add(carpetGoldEdge);
+
+    // Performance & Memory (D): InstancedMesh for repeated stone street bollards (16 bollards in 1 draw call)
+    this.buildInstancedStreetProps();
 
     // North Royal Palace Dais
     const palaceDais = new THREE.Mesh(
@@ -745,48 +798,25 @@ export class GrandMarketArena {
       isDisposed: () => this.disposed,
     });
 
-    // 4. Four Equipped Grand Market Weapon Stalls + Displayed 3D Weapons
-    const stallSpecs: Array<{
-      x: number;
-      z: number;
-      rotY: number;
-      glb: string;
-      weaponId: 'ironSword' | 'royalBow' | 'arcaneStaff' | 'battleAxe';
-    }> = [
-      { x: -7.2, z: -4.5, rotY: Math.PI / 4, glb: 'stall-red.glb', weaponId: 'ironSword' },
-      { x: 7.2, z: -4.5, rotY: -Math.PI / 4, glb: 'stall-green.glb', weaponId: 'royalBow' },
-      { x: -7.2, z: 3.4, rotY: (Math.PI * 3) / 4, glb: 'tent_detailedOpen.glb', weaponId: 'battleAxe' },
-      { x: 7.2, z: 3.4, rotY: -(Math.PI * 3) / 4, glb: 'tent_detailedOpen.glb', weaponId: 'arcaneStaff' },
-    ];
-    for (const st of stallSpecs) {
-      spawnEnvGlbProp(this.root, st.glb, {
-        x: st.x,
-        z: st.z,
-        rotY: st.rotY,
-        targetHeight: 2.9,
-        isDisposed: () => this.disposed,
-      });
-      // Display stand with iconic 3D medieval weapon in front of each stall
-      const standBase = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.52, 0.72, 12),
-        new THREE.MeshStandardMaterial({ color: 0x6f4e37, roughness: 0.72 }),
-      );
-      standBase.position.set(st.x * 0.72, 0.36, st.z);
-      standBase.castShadow = true;
-      this.root.add(standBase);
-
-      const wMesh = createWeaponMeshById(st.weaponId, this.materials, 3);
-      wMesh.position.set(st.x * 0.72, 1.15, st.z);
-      wMesh.rotation.y = st.rotY;
-      this.root.add(wMesh);
-
-      spawnEnvGlbProp(this.root, 'chest.glb', {
-        x: st.x + (st.x < 0 ? -1.4 : 1.4),
-        z: st.z + 0.6,
-        targetHeight: 0.75,
-        isDisposed: () => this.disposed,
-      });
+    // 4. Modular Grand Market Shop Plots (Shop #1 with 3 factories + future unlockable plots)
+    for (const bp of GRAND_MARKET_SHOP_BLUEPRINTS) {
+      this.mountModularShopPlot(bp);
     }
+
+    // Decorative Southwest Guild Pavilion (balances the plaza layout)
+    spawnEnvGlbProp(this.root, 'tent_detailedOpen.glb', {
+      x: -7.2,
+      z: 3.4,
+      rotY: (Math.PI * 3) / 4,
+      targetHeight: 2.9,
+      isDisposed: () => this.disposed,
+    });
+    spawnEnvGlbProp(this.root, 'barrel.glb', {
+      x: -5.6,
+      z: 4.1,
+      targetHeight: 0.82,
+      isDisposed: () => this.disposed,
+    });
 
     // Supply Carts & Trees lining the exterior courtyard around walls
     spawnEnvGlbProp(this.root, 'cart-high.glb', {
@@ -834,7 +864,7 @@ export class GrandMarketArena {
       });
     }
 
-    // 5. Royal Characters inside the Grand Market (King on dais + 2 Guards/Patrons)
+    // 5. Royal Characters inside the Grand Market (King on dais + 2 Guards)
     const addMarketNpc = (
       glbId: 'King' | 'Archer' | 'HeavyWarrior',
       x: number,
@@ -851,8 +881,8 @@ export class GrandMarketArena {
       this.npcs.push({ rig, baseYaw: rotY, phase: variant * 1.3 });
     };
     addMarketNpc('King', 0, 0.56, -10.5, 0, 0);
-    addMarketNpc('HeavyWarrior', -4.2, 0.03, -3.5, Math.PI * 0.25, 1);
-    addMarketNpc('Archer', 4.2, 0.03, 3.0, -Math.PI * 0.75, 2);
+    addMarketNpc('HeavyWarrior', -4.0, 0.03, -7.6, Math.PI * 0.15, 1);
+    addMarketNpc('Archer', 4.0, 0.03, -7.6, -Math.PI * 0.15, 2);
 
     // 6. South Return Gate back to Stage 1 ("المتجر الأول")
     const gateGroup = new THREE.Group();
@@ -929,6 +959,222 @@ export class GrandMarketArena {
     hitMesh.userData = { interactType: 'return_stage1_gate' };
     gateGroup.add(hitMesh);
     this.interactables.push(hitMesh);
+
+    if (initialWorld) {
+      this.syncModularShops(initialWorld);
+    }
+  }
+
+  /**
+   * Builds repeated street bollards and golden royal finial caps using InstancedMesh
+   * to minimize draw calls and mobile GPU memory overhead.
+   */
+  private buildInstancedStreetProps(): void {
+    const bollardCoords: Array<[number, number]> = [
+      [-2.35, -8.2],
+      [2.35, -8.2],
+      [-2.35, -5.0],
+      [2.35, -5.0],
+      [-2.35, 2.6],
+      [2.35, 2.6],
+      [-2.35, 5.4],
+      [2.35, 5.4],
+      [-2.35, 8.2],
+      [2.35, 8.2],
+      [-11.8, -8.8],
+      [11.8, -8.8],
+      [-11.8, 7.8],
+      [11.8, 7.8],
+    ];
+    const postGeo = new THREE.CylinderGeometry(0.14, 0.19, 0.78, 8);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xb7aa96, roughness: 0.78 });
+    const postInst = new THREE.InstancedMesh(postGeo, postMat, bollardCoords.length);
+    postInst.castShadow = true;
+    postInst.receiveShadow = true;
+
+    const capGeo = new THREE.SphereGeometry(0.14, 8, 6);
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0xfacc15,
+      roughness: 0.32,
+      metalness: 0.68,
+    });
+    const capInst = new THREE.InstancedMesh(capGeo, capMat, bollardCoords.length);
+
+    const dummy = new THREE.Object3D();
+    bollardCoords.forEach(([x, z], idx) => {
+      dummy.position.set(x, 0.39, z);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      postInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(x, 0.82, z);
+      dummy.updateMatrix();
+      capInst.setMatrixAt(idx, dummy.matrix);
+    });
+    postInst.instanceMatrix.needsUpdate = true;
+    capInst.instanceMatrix.needsUpdate = true;
+    this.root.add(postInst, capInst);
+  }
+
+  /**
+   * Mounts a single modular shop plot cleanly from its blueprint so future shops
+   * can be added or unlocked without rebuilding the Grand Market map.
+   */
+  public mountModularShopPlot(bp: MarketShopBlueprint): void {
+    if (this.modularShops.has(bp.id)) return;
+
+    const plotRoot = new THREE.Group();
+    plotRoot.name = `modular_shop_${bp.id}`;
+    this.root.add(plotRoot);
+
+    // Stone shop terrace plinth
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(4.6, 0.24, 4.0),
+      new THREE.MeshStandardMaterial({
+        color: bp.unlockedByDefault ? 0xdfd3be : 0xb7b2a6,
+        roughness: 0.78,
+      }),
+    );
+    plinth.position.set(bp.plotPosition.x, 0.12, bp.plotPosition.z);
+    plinth.castShadow = true;
+    plinth.receiveShadow = true;
+    plotRoot.add(plinth);
+
+    // Main GLB shop building
+    spawnEnvGlbProp(plotRoot, bp.buildingGlb, {
+      x: bp.plotPosition.x,
+      y: 0.22,
+      z: bp.plotPosition.z,
+      rotY: bp.rotY,
+      targetHeight: bp.id === 'market_shop_1' ? 4.4 : 3.9,
+      tintHex: bp.unlockedByDefault ? undefined : 0xb5bec9,
+      isDisposed: () => this.disposed,
+    });
+
+    // Display stalls & factory weapon pedestals belonging strictly to this shop (3 factories for Shop #1)
+    const factoryPedestals = new Map<string, THREE.Mesh>();
+    const standGeo = new THREE.CylinderGeometry(0.32, 0.38, 0.56, 10);
+    bp.factories.forEach((fBp, idx) => {
+      const spread = bp.factories.length === 3 ? (idx - 1) * 1.15 : 0;
+      const sx = bp.entryPoint.x + spread * 0.75;
+      const sz = bp.entryPoint.z + (bp.plotPosition.z < 0 ? -0.95 : 0.95) + Math.abs(spread) * 0.22;
+      const pedMat = new THREE.MeshStandardMaterial({
+        color: fBp.buildCost === 0 ? 0xd97706 : 0x64748b,
+        roughness: 0.52,
+        metalness: 0.25,
+      });
+      const ped = new THREE.Mesh(standGeo, pedMat);
+      ped.position.set(sx, 0.28, sz);
+      ped.castShadow = true;
+      plotRoot.add(ped);
+      factoryPedestals.set(fBp.id, ped);
+
+      const wMesh = createWeaponMeshById(fBp.visualWeaponId, this.materials, 3);
+      wMesh.position.set(sx, 0.92, sz);
+      wMesh.rotation.y = bp.rotY;
+      wMesh.scale.setScalar(0.82);
+      plotRoot.add(wMesh);
+    });
+
+    // Clear Entry Beacon Ring at bp.entryPoint
+    const entryRingMat = new THREE.MeshBasicMaterial({
+      color: bp.unlockedByDefault ? 0xfacc15 : 0x94a3b8,
+      transparent: true,
+      opacity: bp.unlockedByDefault ? 0.72 : 0.4,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    const entryRing = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.12, 28), entryRingMat);
+    entryRing.rotation.x = -Math.PI / 2;
+    entryRing.position.set(bp.entryPoint.x, 0.09, bp.entryPoint.z);
+    plotRoot.add(entryRing);
+
+    // Floating Royal Shop Banner Sprite
+    const signCanvas = document.createElement('canvas');
+    signCanvas.width = 512;
+    signCanvas.height = 144;
+    drawRoyalBannerSprite(
+      signCanvas,
+      bp.nameAr,
+      bp.unlockedByDefault
+        ? `مفتوح ✦ ${bp.factories.length} مصانع`
+        : `قفل — ${bp.unlockCost.toLocaleString('en-US')} ذهب`,
+      bp.unlockedByDefault,
+    );
+    const signTex = new THREE.CanvasTexture(signCanvas);
+    signTex.colorSpace = THREE.SRGBColorSpace;
+    const signSprite = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: signTex, transparent: true, depthTest: false }),
+    );
+    signSprite.position.set(bp.plotPosition.x, 5.15, bp.plotPosition.z);
+    signSprite.scale.set(3.9, 1.08, 1);
+    plotRoot.add(signSprite);
+
+    // Clickable hitbox for opening/unlocking this modular shop
+    const hitMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(4.8, 4.6, 4.4),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    hitMesh.position.set(bp.plotPosition.x, 2.3, bp.plotPosition.z);
+    hitMesh.userData = { interactType: 'grand_market_shop_entry', marketShopId: bp.id };
+    plotRoot.add(hitMesh);
+    this.interactables.push(hitMesh);
+
+    this.modularShops.set(bp.id, {
+      id: bp.id,
+      blueprint: bp,
+      root: plotRoot,
+      signCanvas,
+      signTex,
+      entryRing,
+      entryRingMat,
+      lastBannerKey: '',
+      factoryPedestals,
+    });
+  }
+
+  public syncModularShops(world: GrandMarketWorldState): void {
+    this.questHighlightShopId =
+      world.goToShopQuestActive && !world.goToShopQuestCompleted ? 'market_shop_1' : null;
+
+    for (const [shopId, visual] of this.modularShops) {
+      const shopState = world.shops[shopId];
+      if (!shopState) continue;
+
+      const builtCount = Object.values(shopState.factories).filter((f) => f.built).length;
+      const totalFactories = visual.blueprint.factories.length;
+      const subtitle = shopState.unlocked
+        ? `مفتوح ✦ ${builtCount}/${totalFactories} مصانع`
+        : `متجر مستقبلي — ${visual.blueprint.unlockCost.toLocaleString('en-US')} ذهب`;
+      const bannerKey = `${shopState.unlocked}:${builtCount}/${totalFactories}`;
+
+      if (visual.lastBannerKey !== bannerKey) {
+        visual.lastBannerKey = bannerKey;
+        drawRoyalBannerSprite(
+          visual.signCanvas,
+          visual.blueprint.nameAr,
+          subtitle,
+          shopState.unlocked,
+        );
+        visual.signTex.needsUpdate = true;
+      }
+
+      visual.entryRingMat.color.setHex(shopState.unlocked ? 0xfacc15 : 0x94a3b8);
+
+      for (const [fid, ped] of visual.factoryPedestals) {
+        const fState = shopState.factories[fid];
+        const mat = ped.material as THREE.MeshStandardMaterial;
+        if (fState?.built) {
+          mat.color.setHex(0xeab308);
+          mat.emissive.setHex(0x854d0e);
+          mat.emissiveIntensity = 0.25;
+        } else {
+          mat.color.setHex(0x64748b);
+          mat.emissive.setHex(0x000000);
+          mat.emissiveIntensity = 0;
+        }
+      }
+    }
   }
 
   public setVisible(visible: boolean): void {
@@ -946,6 +1192,13 @@ export class GrandMarketArena {
     const waterMat = this.waterRing.material as THREE.MeshStandardMaterial;
     waterMat.emissiveIntensity = 0.28 + pulse * 0.18;
 
+    for (const [shopId, visual] of this.modularShops) {
+      const isQuestTarget = this.questHighlightShopId === shopId;
+      const s = isQuestTarget ? 1.0 + pulse * 0.24 : 0.96 + pulse * 0.08;
+      visual.entryRing.scale.set(s, s, 1);
+      visual.entryRingMat.opacity = isQuestTarget ? 0.58 + pulse * 0.36 : 0.45 + pulse * 0.18;
+    }
+
     for (const npc of this.npcs) {
       updateCharacterGlbAnimation(npc.rig, dt, false, 1);
       npc.rig.group.rotation.y = npc.baseYaw + Math.sin(elapsed * 0.65 + npc.phase) * 0.14;
@@ -954,12 +1207,26 @@ export class GrandMarketArena {
 
   public dispose(): void {
     this.disposed = true;
+    for (const npc of this.npcs) {
+      npc.rig.mixer?.stopAllAction();
+      npc.rig.badgeTexture?.dispose();
+    }
+    this.npcs = [];
+    this.interactables.length = 0;
+    this.modularShops.clear();
+
     this.root.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
-        m.geometry?.dispose();
-        if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
-        else m.material?.dispose();
+        // Never dispose geometries/materials owned by cached GLB templates
+        if (!m.userData?.sharedAssetTemplate) {
+          m.geometry?.dispose();
+          if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+          else m.material?.dispose();
+        } else if (m.userData?.ownsClonedMaterial) {
+          if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+          else m.material?.dispose();
+        }
       } else if ((obj as THREE.Sprite).isSprite) {
         const sp = obj as THREE.Sprite;
         sp.material.map?.dispose();

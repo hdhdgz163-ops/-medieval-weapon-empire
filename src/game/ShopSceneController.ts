@@ -219,6 +219,7 @@ import {
   depositOneSwordFromStackToRack,
   EmployeeId,
   EmployeeUpgradeTrack,
+  ensureGrandMarketWorldState,
   ensureTycoonFactoriesMap,
   ensureTycoonModeState,
   ensureTycoonRackLevelsMap,
@@ -278,6 +279,20 @@ import {
   GrandMarketCourtyardGate,
   resolveGrandMarketObstacles,
 } from './grandMarketArena';
+import {
+  buildOrUpgradeMarketFactory,
+  checkGrandMarketGoToShopQuestArrival,
+  cloneGrandMarketWorldState,
+  GRAND_MARKET_SHOP_BLUEPRINTS,
+  GRAND_MARKET_STREET_SPAWN_LOCAL,
+  GrandMarketIntroCinematic,
+  MarketFactoryId,
+  MarketShopId,
+  sellGrandMarketShopStock,
+  shouldStartGrandMarketIntroCinematic,
+  tickGrandMarketShops,
+  unlockGrandMarketShop,
+} from './grandMarketWorld';
 import { WorldMapNodeId, WorldMapStage } from './worldMapStage';
 import {
   animateGroundBuildPadReveal,
@@ -427,6 +442,7 @@ export interface SceneCallbacks {
   onOpenOrdersModal?: (initialTab?: 'active' | 'board') => void;
   onStage1Coronation?: () => void;
   onOpenWorldMap?: (focus?: WorldMapNodeId) => void;
+  onOpenGrandMarketShop?: (shopId: MarketShopId) => void;
 }
 
 const MAX_PARTICLES = 64;
@@ -648,8 +664,9 @@ export class ShopSceneController {
   private hrRoomActive = false;
   private hrStageBackground = new THREE.Color(0x171d2d);
   private grandMarketGate!: GrandMarketCourtyardGate;
-  private grandMarketArena!: GrandMarketArena;
-  private worldMapStage!: WorldMapStage;
+  private grandMarketArena: GrandMarketArena | null = null;
+  private grandMarketCinematic = new GrandMarketIntroCinematic();
+  private worldMapStage: WorldMapStage | null = null;
   private worldMapActive = false;
   private worldMapSelectedNode: WorldMapNodeId = 'stage1';
   private savedShopBackground: THREE.Color | THREE.Texture | null = null;
@@ -937,12 +954,11 @@ export class ShopSceneController {
     this.grandMarketGate = createGrandMarketCourtyardGate(this.world.interactables);
     this.world.root.add(this.grandMarketGate.root);
 
-    this.grandMarketArena = new GrandMarketArena(this.materials);
-    this.grandMarketArena.setVisible(this.isInGrandMarket());
-    this.scene.add(this.grandMarketArena.root);
-
-    this.worldMapStage = new WorldMapStage();
-    this.scene.add(this.worldMapStage.root);
+    // Performance & Memory (A + D): Lazily mount GrandMarketArena ONLY when actually inside Stage 2,
+    // and never instantiate WorldMapStage (which references Desert/World 2 previews) until opened.
+    if (this.isInGrandMarket()) {
+      this.ensureGrandMarketArenaMounted();
+    }
 
     // Sync Stage 1 completion status silently on load (live actions trigger coronation celebration)
     const initCompletion = evaluateAndLatchStage1Completion(this.tycoon);
@@ -955,7 +971,6 @@ export class ShopSceneController {
       initCompletion.snapshot.percent,
     );
     this.worldMapSelectedNode = this.isInGrandMarket() ? 'stage2_market' : 'stage1';
-    this.syncWorldMapVisuals();
 
     // 3D Floating Checkout Progress Bars positioned directly above Unified Counter #1 & #2 cashiers
     const barPositions: Array<[number, number, number]> = [
@@ -1462,12 +1477,12 @@ export class ShopSceneController {
   }
 
   private onPointerDown = (e: PointerEvent) => {
-    if (this.hrRoomActive || this.worldMapActive) return;
+    if (this.hrRoomActive || this.worldMapActive || this.grandMarketCinematic.isActive()) return;
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
   };
 
   private onPointerUp = (e: PointerEvent) => {
-    if (this.hrRoomActive || this.worldMapActive) return;
+    if (this.hrRoomActive || this.worldMapActive || this.grandMarketCinematic.isActive()) return;
     const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
     if (this.screenState !== 'playing') return;
     if (dist > 8) return;
@@ -1478,7 +1493,7 @@ export class ShopSceneController {
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
     const activeInteractables = this.isInGrandMarket()
-      ? this.grandMarketArena.interactables
+      ? (this.grandMarketArena?.interactables ?? [])
       : this.world.interactables;
     const hits = this.raycaster.intersectObjects(activeInteractables, false);
     const validHit = hits.find((h) => {
@@ -1505,6 +1520,10 @@ export class ShopSceneController {
     }
     if (hitData.interactType === 'return_stage1_gate') {
       this.handleReturnToStage1Interact();
+      return;
+    }
+    if (hitData.interactType === 'grand_market_shop_entry' && hitData.marketShopId) {
+      this.handleGrandMarketShopInteract(hitData.marketShopId as MarketShopId);
       return;
     }
     if (hitData.interactType === 'rack' && hitData.category) {
@@ -1903,12 +1922,12 @@ export class ShopSceneController {
     this.world.staffRigs.armyCashier.group.rotation.y = -Math.PI / 2;
     this.armyCashPileCooldown = 0;
     this.hrStage?.syncFromTycoon(this.tycoon);
+    this.grandMarketCinematic.cancel();
     this.worldMapActive = false;
     this.worldMapSelectedNode = 'stage1';
-    this.worldMapStage?.setVisible(false);
-    this.grandMarketArena?.setVisible(false);
+    this.unloadWorldMapStage();
+    this.unloadGrandMarketArena();
     this.checkStage1CompletionAndSyncGate(false);
-    this.syncWorldMapVisuals();
 
     migrateSaveToUnifiedLayout(this.state);
     this.playerX = this.state.playerPos?.x ?? SHOP_LAYOUT.playerSpawn.x;
@@ -2812,6 +2831,46 @@ export class ShopSceneController {
     );
   }
 
+  private ensureGrandMarketArenaMounted(): GrandMarketArena {
+    if (!this.grandMarketArena) {
+      const gmWorld = ensureGrandMarketWorldState(this.tycoon);
+      this.grandMarketArena = new GrandMarketArena(this.materials, gmWorld);
+      this.scene.add(this.grandMarketArena.root);
+    }
+    this.grandMarketArena.setVisible(true);
+    this.grandMarketArena.syncModularShops(ensureGrandMarketWorldState(this.tycoon));
+    return this.grandMarketArena;
+  }
+
+  private unloadGrandMarketArena(): void {
+    if (!this.grandMarketArena) return;
+    this.grandMarketArena.dispose();
+    this.grandMarketArena = null;
+  }
+
+  private ensureWorldMapStageMounted(): WorldMapStage {
+    if (!this.worldMapStage) {
+      this.worldMapStage = new WorldMapStage();
+      this.scene.add(this.worldMapStage.root);
+    }
+    return this.worldMapStage;
+  }
+
+  private unloadWorldMapStage(): void {
+    if (!this.worldMapStage) return;
+    this.worldMapStage.dispose();
+    this.worldMapStage = null;
+  }
+
+  /**
+   * Pre-compiles active Three.js materials & shaders before dismissing the loading screen.
+   */
+  public prepareSceneMaterials(): void {
+    if (!this.isSoftwareGl && !this.disposed) {
+      this.renderer.compile(this.scene, this.camera);
+    }
+  }
+
   private syncWorldMapVisuals(): void {
     if (!this.worldMapStage || !this.tycoon) return;
     const snap = getWorld1Stage1CompletionProgress(this.tycoon);
@@ -2872,18 +2931,20 @@ export class ShopSceneController {
         focusNode ?? (this.isInGrandMarket() ? 'stage2_market' : 'stage1');
       this.worldMapSelectedNode = targetNode;
       this.worldMapActive = true;
-      this.worldMapStage.setVisible(true);
+      const mapStage = this.ensureWorldMapStageMounted();
+      mapStage.setVisible(true);
       this.clearHeldInputs();
       this.controls.enabled = false;
       this.syncWorldMapVisuals();
-      this.worldMapStage.focusNode(targetNode, true);
+      mapStage.focusNode(targetNode, true);
       this.renderActiveView(0);
       return;
     }
 
     if (!this.worldMapActive) return;
     this.worldMapActive = false;
-    this.worldMapStage.setVisible(false);
+    // Memory cleanup (D): dispose World Map diorama geometry/lights/sprites when closed (keeps GLB cache)
+    this.unloadWorldMapStage();
     this.controls.enabled = this.screenState === 'playing' && !this.hrRoomActive;
     const w = Math.max(this.container.clientWidth, 320);
     const h = Math.max(this.container.clientHeight, 240);
@@ -2944,6 +3005,7 @@ export class ShopSceneController {
       this.setWorldMapMode(false);
     }
     this.clearHeldInputs();
+    this.grandMarketCinematic.cancel();
 
     if (stageId === 'stage2_market') {
       // Save Stage 1 position safely before departing
@@ -2951,19 +3013,28 @@ export class ShopSceneController {
         this.state.playerPos.x = Number(this.playerX.toFixed(3));
         this.state.playerPos.z = Number(this.playerZ.toFixed(3));
       }
+      const gmWorld = ensureGrandMarketWorldState(this.tycoon);
+      const runFirstTimeCinematic = shouldStartGrandMarketIntroCinematic(gmWorld);
+
       this.tycoon.activeWorldStage = 'stage2_market';
       this.tycoon.grandMarketVisited = true;
-      const savedLocal = this.tycoon.stage2PlayerPos ?? GRAND_MARKET_PLAYER_SPAWN_LOCAL;
-      const safeLocal = resolveGrandMarketObstacles(savedLocal.x, savedLocal.z, PLAYER_RADIUS);
+
+      // On first entry, spawn player cleanly in the middle of the Grand Market street
+      const desiredLocal = runFirstTimeCinematic
+        ? GRAND_MARKET_STREET_SPAWN_LOCAL
+        : (this.tycoon.stage2PlayerPos ?? GRAND_MARKET_PLAYER_SPAWN_LOCAL);
+      const safeLocal = resolveGrandMarketObstacles(desiredLocal.x, desiredLocal.z, PLAYER_RADIUS);
       this.tycoon.stage2PlayerPos = {
         x: Number(safeLocal.x.toFixed(3)),
         z: Number(safeLocal.z.toFixed(3)),
-        rotY: savedLocal.rotY ?? GRAND_MARKET_PLAYER_SPAWN_LOCAL.rotY,
+        rotY: desiredLocal.rotY ?? GRAND_MARKET_PLAYER_SPAWN_LOCAL.rotY,
       };
       this.playerX = GRAND_MARKET_ORIGIN.x + safeLocal.x;
       this.playerZ = GRAND_MARKET_ORIGIN.z + safeLocal.z;
       this.playerRotY = this.tycoon.stage2PlayerPos.rotY;
-      this.grandMarketArena.setVisible(true);
+
+      const arena = this.ensureGrandMarketArenaMounted();
+      arena.syncModularShops(gmWorld);
       this.worldMapSelectedNode = 'stage2_market';
 
       const targetX = THREE.MathUtils.clamp(
@@ -2982,6 +3053,12 @@ export class ShopSceneController {
 
       this.world.playerRig.group.position.set(this.playerX, 0, this.playerZ);
       this.world.playerRig.group.rotation.y = this.playerRotY;
+
+      if (runFirstTimeCinematic) {
+        const shop1Bp = GRAND_MARKET_SHOP_BLUEPRINTS[0];
+        this.grandMarketCinematic.start(safeLocal, shop1Bp.showcaseTarget);
+      }
+
       soundEngine.playGoldenRewardChime();
       this.emitParticles(this.playerX, 1.4, this.playerZ, 24, true);
       const msg =
@@ -3000,7 +3077,8 @@ export class ShopSceneController {
         };
       }
       this.tycoon.activeWorldStage = 'stage1';
-      this.grandMarketArena.setVisible(false);
+      // Memory cleanup (D): dispose Grand Market scene resources when returning to Stage 1
+      this.unloadGrandMarketArena();
       this.worldMapSelectedNode = 'stage1';
 
       const desiredX = viaReturnGate
@@ -3068,6 +3146,79 @@ export class ShopSceneController {
 
   private handleReturnToStage1Interact(): boolean {
     return this.travelToWorldStage('stage1', true);
+  }
+
+  private handleGrandMarketShopInteract(shopId: MarketShopId): boolean {
+    const gmWorld = ensureGrandMarketWorldState(this.tycoon);
+    if (shopId === 'market_shop_1' && gmWorld.goToShopQuestActive && !gmWorld.goToShopQuestCompleted) {
+      gmWorld.goToShopQuestCompleted = true;
+      gmWorld.goToShopQuestActive = false;
+      this.grandMarketArena?.syncModularShops(gmWorld);
+      soundEngine.playGoldenRewardChime();
+      saveGameState(this.state);
+      this.emitHudSnapshot();
+    }
+    gmWorld.activeShopId = shopId;
+    soundEngine.playUiClick(1.06);
+    this.callbacks.onOpenGrandMarketShop?.(shopId);
+    return true;
+  }
+
+  public triggerGrandMarketFactoryAction(
+    shopId: MarketShopId,
+    factoryId: MarketFactoryId,
+  ): boolean {
+    const gmWorld = ensureGrandMarketWorldState(this.tycoon);
+    const res = buildOrUpgradeMarketFactory(gmWorld, shopId, factoryId, this.state);
+    if (!res.ok) {
+      if (res.reason === 'no_gold') {
+        const t = STRINGS[this.state.language];
+        this.callbacks.onToast(t.noGold, 'warn');
+      }
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+    soundEngine.playUpgradeFanfare();
+    this.emitParticles(this.playerX, 1.4, this.playerZ, 22, true);
+    this.grandMarketArena?.syncModularShops(gmWorld);
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  public triggerGrandMarketSellStock(shopId: MarketShopId): number {
+    const gmWorld = ensureGrandMarketWorldState(this.tycoon);
+    const res = sellGrandMarketShopStock(gmWorld, shopId, this.state);
+    if (res.itemsSold <= 0) {
+      soundEngine.playUiClick(0.75);
+      return 0;
+    }
+    soundEngine.playCoinSale();
+    this.emitParticles(this.playerX, 1.5, this.playerZ, 20, true);
+    this.grandMarketArena?.syncModularShops(gmWorld);
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return res.revenue;
+  }
+
+  public triggerUnlockGrandMarketShop(shopId: MarketShopId): boolean {
+    const gmWorld = ensureGrandMarketWorldState(this.tycoon);
+    const res = unlockGrandMarketShop(gmWorld, shopId, this.state);
+    if (!res.ok) {
+      if (res.reason === 'no_gold') {
+        const t = STRINGS[this.state.language];
+        this.callbacks.onToast(t.noGold, 'warn');
+      }
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+    soundEngine.playGoldenRewardChime();
+    soundEngine.playUpgradeFanfare();
+    this.emitParticles(this.playerX, 1.6, this.playerZ, 28, true);
+    this.grandMarketArena?.syncModularShops(gmWorld);
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
   }
 
   private getStaffGreetingBubbleTexture(): THREE.CanvasTexture {
@@ -3697,7 +3848,7 @@ export class ShopSceneController {
   }
 
   public triggerPrimaryInteract(): boolean {
-    if (this.screenState !== 'playing') return false;
+    if (this.screenState !== 'playing' || this.grandMarketCinematic.isActive()) return false;
     this.refreshNearbyZone();
     const zone: InteractionZoneId | undefined = this.nearbyZone?.zone;
 
@@ -3706,6 +3857,9 @@ export class ShopSceneController {
     }
     if (zone === 'return_stage1_gate') {
       return this.handleReturnToStage1Interact();
+    }
+    if (zone === 'grand_market_shop_entry' && this.nearbyZone?.marketShopId) {
+      return this.handleGrandMarketShopInteract(this.nearbyZone.marketShopId as MarketShopId);
     }
     if (zone === 'checkout') {
       return this.tryStartManualCheckout();
@@ -4865,10 +5019,11 @@ export class ShopSceneController {
     if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) inY -= 1;
 
     const inGrandMarket = this.isInGrandMarket();
+    const controlsLocked = this.worldMapActive || this.grandMarketCinematic.isActive();
     const mag = Math.hypot(inX, inY);
     let movedDist = 0;
     this.playerLastSpeed = 0;
-    if (mag > 0.05 && !this.worldMapActive) {
+    if (mag > 0.05 && !controlsLocked) {
       const clampedMag = Math.min(1, mag);
       const nx = inX / mag;
       const ny = inY / mag;
@@ -4901,6 +5056,22 @@ export class ShopSceneController {
         movedDist = Math.hypot(worldResolvedX - this.playerX, worldResolvedZ - this.playerZ);
         this.playerX = worldResolvedX;
         this.playerZ = worldResolvedZ;
+
+        // Check «اذهب إلى المتجر» quest arrival at Shop #1 entryPoint
+        const gmWorld = ensureGrandMarketWorldState(this.tycoon);
+        if (checkGrandMarketGoToShopQuestArrival(gmWorld, resolvedLocal.x, resolvedLocal.z)) {
+          this.grandMarketArena?.syncModularShops(gmWorld);
+          soundEngine.playGoldenRewardChime();
+          this.emitParticles(this.playerX, 1.4, this.playerZ, 22, true);
+          const msg =
+            this.state.language === 'ar'
+              ? 'وصلت إلى المتجر الأول في السوق الكبير!'
+              : 'Arrived at your first Grand Market Shop!';
+          this.lastEventText = msg;
+          this.callbacks.onToast(msg, 'gold');
+          saveGameState(this.state);
+          this.emitHudSnapshot();
+        }
       } else {
         const resolved = resolveCircleObstacles(
           targetX,
@@ -5392,16 +5563,40 @@ export class ShopSceneController {
 
   private refreshNearbyZone() {
     if (this.isInGrandMarket()) {
+      if (this.grandMarketCinematic.isActive()) {
+        this.nearbyZone = null;
+        this.world.interactionRing.visible = false;
+        return;
+      }
       const localX = this.playerX - GRAND_MARKET_ORIGIN.x;
       const localZ = this.playerZ - GRAND_MARKET_ORIGIN.z;
       const distToReturn = Math.hypot(
         localX - GRAND_MARKET_RETURN_STAND_LOCAL.x,
         localZ - GRAND_MARKET_RETURN_STAND_LOCAL.z,
       );
-      this.nearbyZone =
-        distToReturn <= 2.35
-          ? { zone: 'return_stage1_gate', enabled: true }
-          : null;
+      if (distToReturn <= 2.35) {
+        this.nearbyZone = { zone: 'return_stage1_gate', enabled: true };
+        this.world.interactionRing.visible = false;
+        return;
+      }
+
+      const gmWorld = ensureGrandMarketWorldState(this.tycoon);
+      let nearestShop: { id: string; dist: number; unlocked: boolean } | null = null;
+      for (const bp of GRAND_MARKET_SHOP_BLUEPRINTS) {
+        const shopState = gmWorld.shops[bp.id];
+        if (!shopState) continue;
+        const d = Math.hypot(localX - shopState.entryPoint.x, localZ - shopState.entryPoint.z);
+        if (d <= 2.65 && (!nearestShop || d < nearestShop.dist)) {
+          nearestShop = { id: bp.id, dist: d, unlocked: shopState.unlocked };
+        }
+      }
+      this.nearbyZone = nearestShop
+        ? {
+            zone: 'grand_market_shop_entry',
+            enabled: nearestShop.unlocked,
+            marketShopId: nearestShop.id,
+          }
+        : null;
       this.world.interactionRing.visible = false;
       return;
     }
@@ -7626,24 +7821,49 @@ export class ShopSceneController {
   private updateCameraFraming(dt: number) {
     // FIXED ISOMETRIC FOLLOW CAMERA (locked zoom & rotation, clamped neatly inside active arena bounds)
     const inGrandMarket = this.isInGrandMarket();
-    const clamped = inGrandMarket
-      ? {
-          x: THREE.MathUtils.clamp(
-            this.playerX,
-            GRAND_MARKET_ORIGIN.x - 9.5,
-            GRAND_MARKET_ORIGIN.x + 9.5,
-          ),
-          z: THREE.MathUtils.clamp(
-            this.playerZ,
-            GRAND_MARKET_ORIGIN.z - 8.0,
-            GRAND_MARKET_ORIGIN.z + 8.5,
-          ),
-        }
-      : clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
-          hall2Open: Boolean(this.tycoon?.builtPads.hall_2_expansion),
-          armyDriveThruOpen: Boolean(this.tycoon?.builtPads.army_drive_thru),
-        });
-    const followAlpha = 1 - Math.exp(-SHOP_LAYOUT.camera.followSmoothRate * dt);
+    let clamped: { x: number; z: number };
+
+    if (inGrandMarket && this.grandMarketCinematic.isActive()) {
+      const gmWorld = ensureGrandMarketWorldState(this.tycoon);
+      const localPlayer = {
+        x: this.playerX - GRAND_MARKET_ORIGIN.x,
+        z: this.playerZ - GRAND_MARKET_ORIGIN.z,
+      };
+      const stepRes = this.grandMarketCinematic.step(dt, localPlayer, gmWorld);
+      clamped = {
+        x: GRAND_MARKET_ORIGIN.x + stepRes.cameraTargetLocal.x,
+        z: GRAND_MARKET_ORIGIN.z + stepRes.cameraTargetLocal.z,
+      };
+      if (stepRes.finishedNow) {
+        this.grandMarketArena?.syncModularShops(gmWorld);
+        saveGameState(this.state);
+        this.emitHudSnapshot();
+      }
+    } else if (inGrandMarket) {
+      clamped = {
+        x: THREE.MathUtils.clamp(
+          this.playerX,
+          GRAND_MARKET_ORIGIN.x - 9.5,
+          GRAND_MARKET_ORIGIN.x + 9.5,
+        ),
+        z: THREE.MathUtils.clamp(
+          this.playerZ,
+          GRAND_MARKET_ORIGIN.z - 8.0,
+          GRAND_MARKET_ORIGIN.z + 8.5,
+        ),
+      };
+    } else {
+      clamped = clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
+        hall2Open: Boolean(this.tycoon?.builtPads.hall_2_expansion),
+        armyDriveThruOpen: Boolean(this.tycoon?.builtPads.army_drive_thru),
+      });
+    }
+
+    const followRate =
+      inGrandMarket && this.grandMarketCinematic.isActive()
+        ? 14
+        : SHOP_LAYOUT.camera.followSmoothRate;
+    const followAlpha = 1 - Math.exp(-followRate * dt);
     this.controls.target.x = THREE.MathUtils.lerp(this.controls.target.x, clamped.x, followAlpha);
     this.controls.target.y = THREE.MathUtils.lerp(this.controls.target.y, PLAYER_EYE_Y, followAlpha);
     this.controls.target.z = THREE.MathUtils.lerp(this.controls.target.z, clamped.z, followAlpha);
@@ -7802,6 +8022,7 @@ export class ShopSceneController {
             stage2PlayerPos: this.tycoon.stage2PlayerPos
               ? { ...this.tycoon.stage2PlayerPos }
               : undefined,
+            grandMarket: cloneGrandMarketWorldState(ensureGrandMarketWorldState(this.tycoon)),
           }
         : undefined,
       maxPerWeapon,
@@ -7830,6 +8051,7 @@ export class ShopSceneController {
       checkoutProgress,
       nearbyZone: this.nearbyZone ? { ...this.nearbyZone } : null,
       lastEventText: this.lastEventText,
+      grandMarketCinematicActive: this.grandMarketCinematic.isActive(),
       activeOrders: this.state.activeOrders.map((o) => ({
         ...o,
         items: o.items.map((it) => ({ ...it })),
@@ -7885,6 +8107,9 @@ export class ShopSceneController {
         this.updateTycoonFactory(step);
         this.updateCustomers(step);
         this.updateStaff(step);
+        if (this.tycoon.world1Stage1Completed && this.tycoon.grandMarket) {
+          tickGrandMarketShops(this.tycoon.grandMarket, step);
+        }
       }
 
       this.hudSyncAccumulator += totalDt;
@@ -8048,18 +8273,26 @@ export class ShopSceneController {
     this.factoryVfx?.dispose();
     this.hrStage?.dispose();
     this.grandMarketGate?.dispose();
-    this.grandMarketArena?.dispose();
-    this.worldMapStage?.dispose();
+    this.unloadGrandMarketArena();
+    this.unloadWorldMapStage();
     this.controls.dispose();
     disposeShopTextures(this.textures);
     this.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        mesh.geometry?.dispose();
-        if (Array.isArray(mesh.material)) {
-          mesh.material.forEach((m) => m.dispose());
-        } else {
-          mesh.material?.dispose();
+        if (!mesh.userData?.sharedAssetTemplate) {
+          mesh.geometry?.dispose();
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach((m) => m.dispose());
+          } else {
+            mesh.material?.dispose();
+          }
+        } else if (mesh.userData?.ownsClonedMaterial) {
+          if (Array.isArray(mesh.material)) {
+            mesh.material.forEach((m) => m.dispose());
+          } else {
+            mesh.material?.dispose();
+          }
         }
       }
     });

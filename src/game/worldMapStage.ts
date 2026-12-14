@@ -996,9 +996,14 @@ export class WorldMapStage {
     this.root.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
-        m.geometry?.dispose();
-        if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
-        else m.material?.dispose();
+        if (!m.userData?.sharedAssetTemplate) {
+          m.geometry?.dispose();
+          if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+          else m.material?.dispose();
+        } else if (m.userData?.ownsClonedMaterial) {
+          if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
+          else m.material?.dispose();
+        }
       } else if ((obj as THREE.Sprite).isSprite) {
         const sp = obj as THREE.Sprite;
         sp.material.map?.dispose();

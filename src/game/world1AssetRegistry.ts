@@ -4,10 +4,15 @@ import { GLTF, GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { buildRawGitHubUrl, DEFAULT_GITHUB_GLB_REPO } from './githubGlbLoader';
 import {
+  attachCharacterGlbToRig,
   captureUpperBodyPoseRig,
   type CharacterGlbClipName,
   type GlbAnimatedRig,
+  pickRegularCustomerGlbId,
+  PLAYER_CHARACTER_GLB_ID,
+  VIP_CUSTOMER_GLB_ID,
 } from './characterGlbLoader';
+import type { CharacterRig, StaffRig } from './models';
 import type { TycoonWeaponId } from './weaponCatalog';
 import type { WeaponId } from './types';
 
@@ -1262,12 +1267,22 @@ function prepareShoulderPadsMesh(rawPads: THREE.Group, targetWorldWidth = 0.68):
 export function attachWorld1PlayerKnight(rig: GlbAnimatedRig): void {
   if (!canUseBrowserLoaders()) return;
 
+  // Never flash procedural fallback character while 3D character asset loads
+  hideProceduralCharacterBody(rig);
+
   void Promise.all([
     loadCachedFbx(WORLD1_ACCENT_FILES.playerBody),
     loadCachedFbx(WORLD1_ACCENT_FILES.playerShoulders),
     loadCachedFbx(WORLD1_ACCENT_FILES.playerHelmet),
   ]).then(([knightRaw, shouldersRaw, helmetRaw]) => {
-    if (!knightRaw) return;
+    if (!knightRaw) {
+      // Fall back to preloaded local KnightCaptain GLB so procedural body never appears
+      rig.group.scale.set(1, 1, 1);
+      attachCharacterGlbToRig(rig as StaffRig, PLAYER_CHARACTER_GLB_ID, {
+        scaleMultiplier: 1.08,
+      });
+      return;
+    }
 
     if (rig.glbRoot) {
       rig.group.remove(rig.glbRoot);
@@ -1448,8 +1463,17 @@ export function attachWorld1StaffCharacter(
 ): void {
   if (!canUseBrowserLoaders()) return;
 
+  // Never show procedural fallback staff during loading
+  hideProceduralCharacterBody(rig);
+
   void loadCachedGltf(UNIFIED_STAFF_GLTF).then((gltf) => {
-    if (!gltf) return;
+    if (!gltf) {
+      rig.group.scale.set(1, 1, 1);
+      const localStaffGlb =
+        role === 'cashier' || role === 'armyCashier' ? 'Footman' : 'Scout';
+      attachCharacterGlbToRig(rig as StaffRig, localStaffGlb);
+      return;
+    }
 
     if (rig.glbRoot) {
       rig.group.remove(rig.glbRoot);
@@ -1534,6 +1558,9 @@ export function attachWorld1CustomerCharacter(
 ): void {
   if (!canUseBrowserLoaders()) return;
 
+  // Never show procedural fallback customer while 3D model loads
+  hideProceduralCharacterBody(rig);
+
   const gltfName = pickCustomerGltfName(options.seed);
   // Deterministic pseudo-randoms derived from seed + slight jitter for huge crowd variety
   const randA = ((Math.sin(options.seed * 12.9898 + 78.233) * 43758.5453) % 1 + 1) % 1;
@@ -1544,7 +1571,16 @@ export function attachWorld1CustomerCharacter(
     : CUSTOMER_TINT_PALETTE[Math.floor(randB * CUSTOMER_TINT_PALETTE.length)];
 
   void loadCachedGltf(gltfName).then((gltf) => {
-    if (!gltf) return;
+    if (!gltf) {
+      rig.group.scale.set(1, 1, 1);
+      const localCustomerGlb = options.isGoldenVip
+        ? VIP_CUSTOMER_GLB_ID
+        : pickRegularCustomerGlbId(options.seed);
+      attachCharacterGlbToRig(rig as CharacterRig, localCustomerGlb, {
+        scaleMultiplier: heightMult,
+      });
+      return;
+    }
 
     if (rig.glbRoot) {
       rig.group.remove(rig.glbRoot);

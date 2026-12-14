@@ -34,6 +34,12 @@ import {
   ExtraDisplayShelvesState,
 } from './armyDriveThru';
 import {
+  createInitialGrandMarketWorldState,
+  GRAND_MARKET_STREET_SPAWN_LOCAL,
+  GrandMarketWorldState,
+  sanitizeGrandMarketWorldState,
+} from './grandMarketWorld';
+import {
   getUnifiedCounterBayLayout,
   SHOP_LAYOUT,
   SHOP_LAYOUT_VERSION,
@@ -193,6 +199,8 @@ export interface TycoonSaveExtension {
   activeWorldStage?: WorldStageId;
   grandMarketVisited?: boolean;
   stage2PlayerPos?: { x: number; z: number; rotY: number };
+  /** Modular Grand Market world state (shops, 3-factory Shop 1, cinematic/quest flags) */
+  grandMarket?: GrandMarketWorldState;
   /** Temporary Sandbox/Test Boost backup storing ONLY pre-boost gold & player level/XP */
   sandboxBoostBackup?: SandboxBoostBackup;
 }
@@ -1496,7 +1504,8 @@ export function createInitialTycoonExtension(nowMs = Date.now()): TycoonSaveExte
     world1MapBadgeDismissed: false,
     activeWorldStage: 'stage1',
     grandMarketVisited: false,
-    stage2PlayerPos: { x: 0, z: 8.2, rotY: Math.PI },
+    stage2PlayerPos: { ...GRAND_MARKET_STREET_SPAWN_LOCAL },
+    grandMarket: createInitialGrandMarketWorldState(),
   };
 }
 
@@ -3143,16 +3152,17 @@ export function ensureTycoonModeState(
   const s2x =
     rawS2Pos && typeof rawS2Pos.x === 'number' && Number.isFinite(rawS2Pos.x)
       ? Math.max(-13.0, Math.min(13.0, rawS2Pos.x))
-      : 0;
+      : GRAND_MARKET_STREET_SPAWN_LOCAL.x;
   const s2z =
     rawS2Pos && typeof rawS2Pos.z === 'number' && Number.isFinite(rawS2Pos.z)
       ? Math.max(-11.0, Math.min(11.0, rawS2Pos.z))
-      : 8.2;
+      : GRAND_MARKET_STREET_SPAWN_LOCAL.z;
   const s2RotY =
     rawS2Pos && typeof rawS2Pos.rotY === 'number' && Number.isFinite(rawS2Pos.rotY)
       ? rawS2Pos.rotY
-      : Math.PI;
+      : GRAND_MARKET_STREET_SPAWN_LOCAL.rotY;
   ext.stage2PlayerPos = { x: s2x, z: s2z, rotY: s2RotY };
+  ext.grandMarket = sanitizeGrandMarketWorldState(ext.grandMarket);
 
   // Calculate offline earnings if away >= 60s
   const offline = calculateOfflineEarnings(state, ext, nowMs);
@@ -3163,6 +3173,15 @@ export function ensureTycoonModeState(
   ext.lastActiveTimestampMs = nowMs;
   migrateSaveToUnifiedLayout(state);
   return ext;
+}
+
+export function ensureGrandMarketWorldState(ext: TycoonSaveExtension): GrandMarketWorldState {
+  if (!ext.grandMarket) {
+    ext.grandMarket = createInitialGrandMarketWorldState();
+  } else {
+    ext.grandMarket = sanitizeGrandMarketWorldState(ext.grandMarket);
+  }
+  return ext.grandMarket;
 }
 
 // ============================================================================

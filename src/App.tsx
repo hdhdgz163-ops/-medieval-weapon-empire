@@ -9,6 +9,8 @@ import { AdShopModal } from './components/AdShopModal';
 import { CoronationBanner } from './components/CoronationBanner';
 import { GameHud } from './components/GameHud';
 import { GoldenCustomerModal } from './components/GoldenCustomerModal';
+import { GrandMarketShopModal } from './components/GrandMarketShopModal';
+import { LoadingScreen } from './components/LoadingScreen';
 import { PauseModal } from './components/PauseModal';
 import { SettingsModal } from './components/SettingsModal';
 import { ManagementTab, ShopManagementSheet } from './components/ShopManagementSheet';
@@ -32,6 +34,13 @@ import {
   syncNativeBannerVisibility,
   triggerNativeRemoveAdsPurchase,
 } from './game/adProvider';
+import {
+  AssetLoadProgressSnapshot,
+  AssetScopeId,
+  evaluateLoadingGate,
+  getScopeAssetLoader,
+  MIN_LOADING_SCREEN_MS,
+} from './game/assetLoadingSystem';
 import { soundEngine } from './game/audio';
 import {
   clearGameState,
@@ -49,6 +58,11 @@ import {
   getUnlockedWeaponsForTier,
   loadGameState,
 } from './game/economy';
+import {
+  cloneGrandMarketWorldState,
+  MarketFactoryId,
+  MarketShopId,
+} from './game/grandMarketWorld';
 import { STRINGS } from './game/i18n';
 import {
   GameSettings,
@@ -59,6 +73,7 @@ import {
 import { ShopSceneController } from './game/ShopSceneController';
 import {
   EmployeeId,
+  ensureGrandMarketWorldState,
   ensureTycoonModeState,
   ensureTycoonRackLevelsMap,
   getBuiltFactoryWeaponIds,
@@ -114,6 +129,7 @@ function makeInitialSnapshot(): HudSnapshot {
       factory: { ...tycoon.factory },
       builtPads: { ...tycoon.builtPads },
       rackLevels: { ...ensureTycoonRackLevelsMap(tycoon) },
+      grandMarket: cloneGrandMarketWorldState(ensureGrandMarketWorldState(tycoon)),
     },
     maxPerWeapon,
     totalStock: getTotalDisplayedStock(s),
@@ -210,6 +226,31 @@ export default function App() {
   const [worldMapOpen, setWorldMapOpen] = useState(false);
   const [selectedMapNode, setSelectedMapNode] = useState<WorldMapNodeId>('stage1');
   const [coronationBannerOpen, setCoronationBannerOpen] = useState(false);
+  const [activeMarketShopId, setActiveMarketShopId] = useState<MarketShopId | null>(null);
+
+  // Real Central Asset Loading System (7s mandatory minimum on boot + real GLB/texture verification)
+  const initialBootScope: AssetScopeId =
+    initialLoaded.current.tycoon?.activeWorldStage === 'stage2_market' &&
+    initialLoaded.current.tycoon?.world1Stage1Completed
+      ? 'grand_market'
+      : 'world1_stage1';
+  const [loadingOverlay, setLoadingOverlay] = useState<{
+    visible: boolean;
+    scope: AssetScopeId;
+    minDurationMs: number;
+    startedAtMs: number;
+    onReadyAction?: 'enter_grand_market';
+  }>(() => ({
+    visible: true,
+    scope: initialBootScope,
+    minDurationMs: MIN_LOADING_SCREEN_MS,
+    startedAtMs: Date.now(),
+  }));
+  const [loadingSnapshot, setLoadingSnapshot] = useState<AssetLoadProgressSnapshot>(() =>
+    getScopeAssetLoader(initialBootScope).getSnapshot(),
+  );
+  const [loadingNowMs, setLoadingNowMs] = useState(() => Date.now());
+
   const [activeAd, setActiveAd] = useState<ActiveAdRequest | null>(null);
   const [adBreakWarningSec, setAdBreakWarningSec] = useState(0);
   const [adNowMs, setAdNowMs] = useState(() => Date.now());
@@ -218,7 +259,9 @@ export default function App() {
 
   const anyModalOpenRef = useRef(false);
   anyModalOpenRef.current =
+    loadingOverlay.visible ||
     Boolean(tycoonModal) ||
+    Boolean(activeMarketShopId) ||
     worldMapOpen ||
     adShopOpen ||
     Boolean(activeAd) ||
@@ -556,6 +599,7 @@ export default function App() {
       },
       onOpenWorldMap: (focus) => {
         setTycoonModal(null);
+        setActiveMarketShopId(null);
         setAdShopOpen(false);
         setGoldenModalOpen(false);
         setOrdersModal((prev) => ({ ...prev, open: false }));
@@ -565,6 +609,14 @@ export default function App() {
         setSelectedMapNode(targetNode);
         setWorldMapOpen(true);
         controller.setWorldMapMode(true, targetNode);
+      },
+      onOpenGrandMarketShop: (shopId) => {
+        setTycoonModal(null);
+        setAdShopOpen(false);
+        setGoldenModalOpen(false);
+        setOrdersModal((prev) => ({ ...prev, open: false }));
+        setManagementSheet((prev) => ({ ...prev, open: false }));
+        setActiveMarketShopId(shopId);
       },
     });
     controller.setScreenState(autostart ? 'playing' : 'title');
@@ -582,10 +634,59 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Central Asset Loading lifecycle: tracks real GLB/texture readiness + 7s minimum floor
+  useEffect(() => {
+    if (!loadingOverlay.visible) return;
+    const loader = getScopeAssetLoader(loadingOverlay.scope);
+    const unsub = loader.subscribe((snap) => {
+      setLoadingSnapshot(snap);
+      if (snap.allEssentialReady && !loader.isMaterialsPrepared()) {
+        controllerRef.current?.prepareSceneMaterials();
+        loader.markMaterialsPrepared();
+      }
+    });
+    void loader.loadAll();
+
+    const timer = window.setInterval(() => {
+      setLoadingNowMs(Date.now());
+    }, 100);
+
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+    };
+  }, [loadingOverlay.visible, loadingOverlay.scope, loadingOverlay.startedAtMs]);
+
+  const loadingGate = evaluateLoadingGate({
+    snapshot: loadingSnapshot,
+    elapsedMs: loadingNowMs - loadingOverlay.startedAtMs,
+    minDurationMs: loadingOverlay.minDurationMs,
+  });
+
+  useEffect(() => {
+    if (!loadingOverlay.visible || !loadingGate.canEnterGame) return;
+    const readyAction = loadingOverlay.onReadyAction;
+    setLoadingOverlay((prev) => ({ ...prev, visible: false, onReadyAction: undefined }));
+    if (readyAction === 'enter_grand_market') {
+      const moved = controllerRef.current?.travelToWorldStage('stage2_market', false);
+      if (moved) {
+        setWorldMapOpen(false);
+        setSelectedMapNode('stage2_market');
+      }
+    }
+  }, [loadingOverlay.visible, loadingOverlay.onReadyAction, loadingGate.canEnterGame]);
+
+  const handleRetryAssetLoading = useCallback(() => {
+    const loader = getScopeAssetLoader(loadingOverlay.scope);
+    setLoadingNowMs(Date.now());
+    void loader.retryFailed();
+  }, [loadingOverlay.scope]);
+
   // Automatically surface Offline Rewards modal if player returns with pending offline earnings
   const autoOpenedOfflineRef = useRef(false);
   useEffect(() => {
     if (
+      !loadingOverlay.visible &&
       screenState === 'playing' &&
       !autoOpenedOfflineRef.current &&
       (hud.tycoon?.pendingOfflineGold ?? 0) > 0
@@ -593,7 +694,7 @@ export default function App() {
       autoOpenedOfflineRef.current = true;
       setTycoonModal('offline');
     }
-  }, [screenState, hud.tycoon?.pendingOfflineGold]);
+  }, [loadingOverlay.visible, screenState, hud.tycoon?.pendingOfflineGold]);
 
   const isHrRoomStageOpen =
     screenState === 'playing' &&
@@ -614,6 +715,7 @@ export default function App() {
   const handleOpenWorldMap = useCallback(
     (focus?: WorldMapNodeId) => {
       setTycoonModal(null);
+      setActiveMarketShopId(null);
       setAdShopOpen(false);
       setGoldenModalOpen(false);
       setOrdersModal((prev) => ({ ...prev, open: false }));
@@ -656,11 +758,47 @@ export default function App() {
   }, []);
 
   const handleTravelToWorldStage = useCallback((stageId: WorldStageId) => {
+    setActiveMarketShopId(null);
+    if (stageId === 'stage2_market') {
+      const gmLoader = getScopeAssetLoader('grand_market');
+      const snap = gmLoader.getSnapshot();
+      if (!snap.allEssentialReady) {
+        // Preload Grand Market GLBs & textures with real loading overlay before showing the arena
+        setWorldMapOpen(false);
+        controllerRef.current?.setWorldMapMode(false);
+        const now = Date.now();
+        setLoadingNowMs(now);
+        setLoadingSnapshot(snap);
+        setLoadingOverlay({
+          visible: true,
+          scope: 'grand_market',
+          minDurationMs: 1200,
+          startedAtMs: now,
+          onReadyAction: 'enter_grand_market',
+        });
+        return;
+      }
+    }
     const moved = controllerRef.current?.travelToWorldStage(stageId, false);
     if (moved) {
       setWorldMapOpen(false);
       setSelectedMapNode(stageId === 'stage2_market' ? 'stage2_market' : 'stage1');
     }
+  }, []);
+
+  const handleGrandMarketFactoryAction = useCallback(
+    (shopId: MarketShopId, factoryId: MarketFactoryId) => {
+      controllerRef.current?.triggerGrandMarketFactoryAction(shopId, factoryId);
+    },
+    [],
+  );
+
+  const handleGrandMarketSellStock = useCallback((shopId: MarketShopId) => {
+    controllerRef.current?.triggerGrandMarketSellStock(shopId);
+  }, []);
+
+  const handleUnlockGrandMarketShop = useCallback((shopId: MarketShopId) => {
+    controllerRef.current?.triggerUnlockGrandMarketShop(shopId);
   }, []);
 
   const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
@@ -693,6 +831,7 @@ export default function App() {
     setGoldFlyTrigger(null);
     setGoldenModalOpen(false);
     setTycoonModal(null);
+    setActiveMarketShopId(null);
     setWorldMapOpen(false);
     setSelectedMapNode('stage1');
     setCoronationBannerOpen(false);
@@ -704,12 +843,18 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (loadingOverlay.visible) return;
       if (screenState === 'title' && !settingsOpen && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
         enterPlaying();
         return;
       }
       if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+        if (activeMarketShopId && e.key === 'Escape') {
+          e.preventDefault();
+          setActiveMarketShopId(null);
+          return;
+        }
         if (worldMapOpen && e.key === 'Escape') {
           e.preventDefault();
           handleCloseWorldMap();
@@ -747,6 +892,7 @@ export default function App() {
             controllerRef.current?.setWorldMapMode(false);
           }
           setTycoonModal(null);
+          setActiveMarketShopId(null);
           setGoldenModalOpen(false);
           setOrdersModal((prev) => ({ ...prev, open: false }));
           setManagementSheet((prev) => ({ ...prev, open: false }));
@@ -764,7 +910,9 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    loadingOverlay.visible,
     screenState,
+    activeMarketShopId,
     worldMapOpen,
     tycoonModal,
     settingsOpen,
@@ -955,7 +1103,7 @@ export default function App() {
       />
 
       <WorldMapModal
-        visible={screenState === 'playing' && worldMapOpen}
+        visible={!loadingOverlay.visible && screenState === 'playing' && worldMapOpen}
         tycoon={hud.tycoon}
         language={settings.language}
         selectedNode={selectedMapNode}
@@ -964,6 +1112,46 @@ export default function App() {
         onPickNode={handlePickWorldMapNode}
         onTravel={handleTravelToWorldStage}
         onClose={handleCloseWorldMap}
+      />
+
+      <GrandMarketShopModal
+        visible={!loadingOverlay.visible && screenState === 'playing' && Boolean(activeMarketShopId)}
+        shopId={activeMarketShopId}
+        world={hud.tycoon?.grandMarket}
+        gold={hud.gold}
+        language={settings.language}
+        onFactoryAction={handleGrandMarketFactoryAction}
+        onSellStock={handleGrandMarketSellStock}
+        onUnlockShop={handleUnlockGrandMarketShop}
+        onClose={() => setActiveMarketShopId(null)}
+      />
+
+      <LoadingScreen
+        visible={loadingOverlay.visible}
+        language={settings.language}
+        titleAr={
+          loadingOverlay.scope === 'grand_market'
+            ? 'السوق الكبير — قلب المملكة'
+            : 'إمبراطورية الأسلحة الوسطى'
+        }
+        titleEn={
+          loadingOverlay.scope === 'grand_market'
+            ? 'The Grand Market — Heart of the Kingdom'
+            : 'Medieval Weapon Empire'
+        }
+        subtitleAr={
+          loadingOverlay.scope === 'grand_market'
+            ? 'جاري تحميل مباني ومصانع السوق الكبير...'
+            : 'جاري تحميل الأصول الأساسية والمجسمات والخامات...'
+        }
+        subtitleEn={
+          loadingOverlay.scope === 'grand_market'
+            ? 'Loading Grand Market buildings and factories...'
+            : 'Loading essential 3D models, textures, and materials...'
+        }
+        snapshot={loadingSnapshot}
+        gate={loadingGate}
+        onRetry={handleRetryAssetLoading}
       />
 
       {screenState === 'playing' && tycoonModal && (

@@ -244,12 +244,30 @@ export function loadUnifiedCharacterTexture(): Promise<THREE.Texture | null> {
       },
       undefined,
       () => {
+        sharedAtlasPromise = null;
         resolve(null);
       },
     );
   });
 
   return sharedAtlasPromise;
+}
+
+export function clearFailedCharacterGlbCache(characterId?: CharacterGlbId): void {
+  if (!sharedAtlasTexture) {
+    sharedAtlasPromise = null;
+  }
+  if (characterId) {
+    if (!assetCache.has(characterId)) {
+      pendingLoads.delete(characterId);
+    }
+    return;
+  }
+  for (const id of ALL_CHARACTER_GLB_IDS) {
+    if (!assetCache.has(id)) {
+      pendingLoads.delete(id);
+    }
+  }
 }
 
 export function loadCharacterGlbAsset(
@@ -277,16 +295,25 @@ export function loadCharacterGlbAsset(
     ),
     loadUnifiedCharacterTexture(),
   ])
-    .then(([gltf]) => {
+    .then(([gltf, atlasTex]) => {
+      if (!gltf?.scene) {
+        pendingLoads.delete(characterId);
+        return null;
+      }
       const clips = new Map<string, THREE.AnimationClip>();
       for (const clip of gltf.animations) {
         clips.set(clip.name.toLowerCase(), clip);
       }
+      // Pre-prepare shared material for this character so first render has zero shader/material hiccup
+      getSharedCharacterMaterial(characterId, atlasTex);
       const entry: CachedCharacterAsset = { gltf, clips };
       assetCache.set(characterId, entry);
       return entry;
     })
-    .catch(() => null);
+    .catch(() => {
+      pendingLoads.delete(characterId);
+      return null;
+    });
 
   pendingLoads.set(characterId, promise);
   return promise;
@@ -321,7 +348,7 @@ function getSharedCharacterMaterial(
   return mat;
 }
 
-function hideProceduralBodyMeshes(rig: GlbAnimatedRig): void {
+export function hideProceduralBodyMeshes(rig: GlbAnimatedRig): void {
   rig.leftLeg.visible = false;
   rig.rightLeg.visible = false;
   for (const child of rig.body.children) {
@@ -349,6 +376,9 @@ export function attachCharacterGlbToRig(
   rig.glbModelKey = characterId;
   if (!canUseBrowserLoaders()) return;
 
+  // Hide procedural fallback silhouette immediately so it never flashes while GLB loads
+  hideProceduralBodyMeshes(rig);
+
   const scaleMult = options?.scaleMultiplier ?? 1;
 
   void Promise.all([loadCharacterGlbAsset(characterId), loadUnifiedCharacterTexture()]).then(
@@ -361,6 +391,7 @@ export function attachCharacterGlbToRig(
       }
 
       const clonedScene = SkeletonUtils.clone(asset.gltf.scene) as THREE.Group;
+      clonedScene.userData.sharedAssetTemplate = true;
       const { scale, positionY } = computeNormalizedCharacterPlacement(
         characterId,
         SHOP_FLOOR_SURFACE_Y,
