@@ -6,6 +6,7 @@ import {
   AdOverlayModal,
 } from './components/AdOverlayModal';
 import { AdShopModal } from './components/AdShopModal';
+import { CoronationBanner } from './components/CoronationBanner';
 import { GameHud } from './components/GameHud';
 import { GoldenCustomerModal } from './components/GoldenCustomerModal';
 import { PauseModal } from './components/PauseModal';
@@ -14,6 +15,7 @@ import { ManagementTab, ShopManagementSheet } from './components/ShopManagementS
 import { SpecialOrdersModal } from './components/SpecialOrdersModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TycoonModals, TycoonModalType } from './components/TycoonModals';
+import { WorldMapModal } from './components/WorldMapModal';
 import {
   AD_PACING,
   AdMonetizationState,
@@ -70,7 +72,9 @@ import {
   StaffRole,
   UpgradeId,
   WeaponId,
+  WorldStageId,
 } from './game/types';
+import { WorldMapNodeId } from './game/worldMapStage';
 
 function makeInitialSnapshot(): HudSnapshot {
   const s = loadGameState();
@@ -203,6 +207,9 @@ export default function App() {
   // Hybrid-casual Ad Monetization state (Banner + Smart Interstitials + Rewarded Boosts + VIP)
   const [adState, setAdState] = useState<AdMonetizationState>(() => loadAdMonetizationState());
   const [adShopOpen, setAdShopOpen] = useState(false);
+  const [worldMapOpen, setWorldMapOpen] = useState(false);
+  const [selectedMapNode, setSelectedMapNode] = useState<WorldMapNodeId>('stage1');
+  const [coronationBannerOpen, setCoronationBannerOpen] = useState(false);
   const [activeAd, setActiveAd] = useState<ActiveAdRequest | null>(null);
   const [adBreakWarningSec, setAdBreakWarningSec] = useState(0);
   const [adNowMs, setAdNowMs] = useState(() => Date.now());
@@ -212,6 +219,7 @@ export default function App() {
   const anyModalOpenRef = useRef(false);
   anyModalOpenRef.current =
     Boolean(tycoonModal) ||
+    worldMapOpen ||
     adShopOpen ||
     Boolean(activeAd) ||
     goldenModalOpen ||
@@ -543,6 +551,21 @@ export default function App() {
         setManagementSheet((prev) => ({ ...prev, open: false }));
         setOrdersModal({ open: true, tab: initialTab ?? 'active' });
       },
+      onStage1Coronation: () => {
+        setCoronationBannerOpen(true);
+      },
+      onOpenWorldMap: (focus) => {
+        setTycoonModal(null);
+        setAdShopOpen(false);
+        setGoldenModalOpen(false);
+        setOrdersModal((prev) => ({ ...prev, open: false }));
+        setManagementSheet((prev) => ({ ...prev, open: false }));
+        setSettingsOpen(false);
+        const targetNode: WorldMapNodeId = focus ?? 'stage1';
+        setSelectedMapNode(targetNode);
+        setWorldMapOpen(true);
+        controller.setWorldMapMode(true, targetNode);
+      },
     });
     controller.setScreenState(autostart ? 'playing' : 'title');
     controller.setGraphicsQuality(settings.graphicsQuality);
@@ -581,6 +604,65 @@ export default function App() {
     controllerRef.current?.setHrRoomMode(isHrRoomStageOpen, 1);
   }, [isHrRoomStageOpen]);
 
+  useEffect(() => {
+    if (screenState !== 'playing' && worldMapOpen) {
+      setWorldMapOpen(false);
+      controllerRef.current?.setWorldMapMode(false);
+    }
+  }, [screenState, worldMapOpen]);
+
+  const handleOpenWorldMap = useCallback(
+    (focus?: WorldMapNodeId) => {
+      setTycoonModal(null);
+      setAdShopOpen(false);
+      setGoldenModalOpen(false);
+      setOrdersModal((prev) => ({ ...prev, open: false }));
+      setManagementSheet((prev) => ({ ...prev, open: false }));
+      setSettingsOpen(false);
+      const activeStageNode: WorldMapNodeId =
+        hud.tycoon?.activeWorldStage === 'stage2_market' && hud.tycoon?.world1Stage1Completed
+          ? 'stage2_market'
+          : 'stage1';
+      const targetNode = focus ?? activeStageNode;
+      setSelectedMapNode(targetNode);
+      setWorldMapOpen(true);
+      soundEngine.playUiClick(1.06);
+      controllerRef.current?.setWorldMapMode(true, targetNode);
+    },
+    [hud.tycoon?.activeWorldStage, hud.tycoon?.world1Stage1Completed],
+  );
+
+  const handleCloseWorldMap = useCallback(() => {
+    setWorldMapOpen(false);
+    soundEngine.playUiClick(0.92);
+    controllerRef.current?.setWorldMapMode(false);
+  }, []);
+
+  const handleSelectWorldMapNode = useCallback((nodeId: WorldMapNodeId) => {
+    setSelectedMapNode(nodeId);
+    soundEngine.playUiClick(1.04);
+    controllerRef.current?.selectWorldMapNode(nodeId);
+  }, []);
+
+  const handlePanWorldMap = useCallback((dxPx: number, dyPx: number) => {
+    controllerRef.current?.panWorldMap(dxPx, dyPx);
+  }, []);
+
+  const handlePickWorldMapNode = useCallback((clientX: number, clientY: number) => {
+    const picked = controllerRef.current?.pickWorldMapNode(clientX, clientY);
+    if (picked) {
+      setSelectedMapNode(picked);
+    }
+  }, []);
+
+  const handleTravelToWorldStage = useCallback((stageId: WorldStageId) => {
+    const moved = controllerRef.current?.travelToWorldStage(stageId, false);
+    if (moved) {
+      setWorldMapOpen(false);
+      setSelectedMapNode(stageId === 'stage2_market' ? 'stage2_market' : 'stage1');
+    }
+  }, []);
+
   const handleUpdateSettings = useCallback((patch: Partial<GameSettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
@@ -611,6 +693,9 @@ export default function App() {
     setGoldFlyTrigger(null);
     setGoldenModalOpen(false);
     setTycoonModal(null);
+    setWorldMapOpen(false);
+    setSelectedMapNode('stage1');
+    setCoronationBannerOpen(false);
     setOrdersModal({ open: false, tab: 'active' });
     setManagementSheet({ open: false, tab: 'craft', focusedSmith: null });
     setSettingsOpen(false);
@@ -625,6 +710,11 @@ export default function App() {
         return;
       }
       if (e.key === 'Escape' || e.key.toLowerCase() === 'p') {
+        if (worldMapOpen && e.key === 'Escape') {
+          e.preventDefault();
+          handleCloseWorldMap();
+          return;
+        }
         if (tycoonModal && e.key === 'Escape') {
           e.preventDefault();
           setTycoonModal(null);
@@ -652,6 +742,10 @@ export default function App() {
         }
         if (screenState === 'playing') {
           e.preventDefault();
+          if (worldMapOpen) {
+            setWorldMapOpen(false);
+            controllerRef.current?.setWorldMapMode(false);
+          }
           setTycoonModal(null);
           setGoldenModalOpen(false);
           setOrdersModal((prev) => ({ ...prev, open: false }));
@@ -671,12 +765,14 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     screenState,
+    worldMapOpen,
     tycoonModal,
     settingsOpen,
     goldenModalOpen,
     ordersModal.open,
     managementSheet.open,
     enterPlaying,
+    handleCloseWorldMap,
   ]);
 
   const handleCraft = useCallback((weaponId: WeaponId) => {
@@ -753,7 +849,11 @@ export default function App() {
   }, []);
 
   const showBottomBanner =
-    screenState === 'playing' && !isHrRoomStageOpen && !adState.adsRemoved && !activeAd;
+    screenState === 'playing' &&
+    !isHrRoomStageOpen &&
+    !worldMapOpen &&
+    !adState.adsRemoved &&
+    !activeAd;
 
   useEffect(() => {
     syncNativeBannerVisibility(showBottomBanner);
@@ -780,7 +880,7 @@ export default function App() {
         />
       )}
 
-      {screenState === 'playing' && !isHrRoomStageOpen && (
+      {screenState === 'playing' && !isHrRoomStageOpen && !worldMapOpen && (
         <GameHud
           hud={hud}
           settings={settings}
@@ -824,6 +924,7 @@ export default function App() {
             setManagementSheet((prev) => ({ ...prev, open: false }));
             setTycoonModal(modal);
           }}
+          onOpenWorldMap={handleOpenWorldMap}
           onOpenAdShop={() => {
             setTycoonModal(null);
             setGoldenModalOpen(false);
@@ -845,6 +946,25 @@ export default function App() {
           }}
         />
       )}
+
+      <CoronationBanner
+        visible={screenState === 'playing' && !worldMapOpen && coronationBannerOpen}
+        language={settings.language}
+        onOpenWorldMap={() => handleOpenWorldMap('stage2_market')}
+        onDismiss={() => setCoronationBannerOpen(false)}
+      />
+
+      <WorldMapModal
+        visible={screenState === 'playing' && worldMapOpen}
+        tycoon={hud.tycoon}
+        language={settings.language}
+        selectedNode={selectedMapNode}
+        onSelectNode={handleSelectWorldMapNode}
+        onPan={handlePanWorldMap}
+        onPickNode={handlePickWorldMapNode}
+        onTravel={handleTravelToWorldStage}
+        onClose={handleCloseWorldMap}
+      />
 
       {screenState === 'playing' && tycoonModal && (
         <TycoonModals

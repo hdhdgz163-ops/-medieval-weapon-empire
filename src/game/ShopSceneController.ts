@@ -167,6 +167,7 @@ import {
   isPointNearCheckout2Counter,
   ObstacleBox,
   Point2D,
+  GRAND_MARKET_GATE_POS,
   RACK_WORKER_DROP_SLOTS,
   resolveCircleObstacles,
   selectBestCheckoutCounter,
@@ -193,6 +194,7 @@ import {
   WeaponId,
   WeaponMaterial,
   WeaponVisualTier,
+  WorldStageId,
 } from './types';
 import {
   assignSmartEmployeeTask,
@@ -202,6 +204,7 @@ import {
   canClaimDailyLoginReward,
   canClaimStarterBonus,
   canHireEmployee,
+  canTravelToWorldStage,
   canUpgradeEmployee,
   canUpgradeFactoryMechanical,
   canUpgradePlayerCarry,
@@ -219,6 +222,7 @@ import {
   ensureTycoonFactoriesMap,
   ensureTycoonModeState,
   ensureTycoonRackLevelsMap,
+  evaluateAndLatchStage1Completion,
   FACTORY_LEVEL_TABLE,
   getBuiltWeaponLines,
   getEffectiveFactoryBufferCapacity,
@@ -235,6 +239,7 @@ import {
   getTreasurerCollectionStats,
   getWeaponFactoryInstance,
   getWeaponFactoryStats,
+  getWorld1Stage1CompletionProgress,
   hireEmployee,
   isFactoryAtMaxBuffer,
   isPadVisibleForPurchase,
@@ -264,6 +269,16 @@ import {
   upgradeWeaponRack,
   XP_REWARD_SALE,
 } from './tycoon';
+import {
+  createGrandMarketCourtyardGate,
+  GRAND_MARKET_ORIGIN,
+  GRAND_MARKET_PLAYER_SPAWN_LOCAL,
+  GRAND_MARKET_RETURN_STAND_LOCAL,
+  GrandMarketArena,
+  GrandMarketCourtyardGate,
+  resolveGrandMarketObstacles,
+} from './grandMarketArena';
+import { WorldMapNodeId, WorldMapStage } from './worldMapStage';
 import {
   animateGroundBuildPadReveal,
   createCashPileRig,
@@ -410,6 +425,8 @@ export interface SceneCallbacks {
   onGoldenCheckoutReady?: (offer: GoldenCheckoutOffer) => void;
   onSpecialCustomerOffer?: (order: SpecialOrder) => void;
   onOpenOrdersModal?: (initialTab?: 'active' | 'board') => void;
+  onStage1Coronation?: () => void;
+  onOpenWorldMap?: (focus?: WorldMapNodeId) => void;
 }
 
 const MAX_PARTICLES = 64;
@@ -630,6 +647,11 @@ export class ShopSceneController {
   private hrStage!: HrRoomStage;
   private hrRoomActive = false;
   private hrStageBackground = new THREE.Color(0x171d2d);
+  private grandMarketGate!: GrandMarketCourtyardGate;
+  private grandMarketArena!: GrandMarketArena;
+  private worldMapStage!: WorldMapStage;
+  private worldMapActive = false;
+  private worldMapSelectedNode: WorldMapNodeId = 'stage1';
   private savedShopBackground: THREE.Color | THREE.Texture | null = null;
   private savedShopFog: THREE.Fog | THREE.FogExp2 | null = null;
   private pendingLiveSpawnEntries = new Set<EmployeeId>();
@@ -751,6 +773,13 @@ export class ShopSceneController {
     );
     this.playerX = safePos.x;
     this.playerZ = safePos.z;
+    if (this.tycoon.activeWorldStage === 'stage2_market' && this.tycoon.world1Stage1Completed) {
+      const savedLocal = this.tycoon.stage2PlayerPos ?? GRAND_MARKET_PLAYER_SPAWN_LOCAL;
+      const safeLocal = resolveGrandMarketObstacles(savedLocal.x, savedLocal.z, PLAYER_RADIUS);
+      this.playerX = GRAND_MARKET_ORIGIN.x + safeLocal.x;
+      this.playerZ = GRAND_MARKET_ORIGIN.z + safeLocal.z;
+      this.playerRotY = savedLocal.rotY ?? GRAND_MARKET_PLAYER_SPAWN_LOCAL.rotY;
+    }
 
     this.isSoftwareGl = (() => {
       const probe = document.createElement('canvas').getContext('webgl2');
@@ -802,10 +831,23 @@ export class ShopSceneController {
       1.0,
       92,
     );
-    const initialClampedTarget = clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
-      hall2Open: Boolean(this.tycoon.builtPads.hall_2_expansion),
-      armyDriveThruOpen: Boolean(this.tycoon.builtPads.army_drive_thru),
-    });
+    const initialClampedTarget = this.isInGrandMarket()
+      ? {
+          x: THREE.MathUtils.clamp(
+            this.playerX,
+            GRAND_MARKET_ORIGIN.x - 9.5,
+            GRAND_MARKET_ORIGIN.x + 9.5,
+          ),
+          z: THREE.MathUtils.clamp(
+            this.playerZ,
+            GRAND_MARKET_ORIGIN.z - 8.0,
+            GRAND_MARKET_ORIGIN.z + 8.5,
+          ),
+        }
+      : clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
+          hall2Open: Boolean(this.tycoon.builtPads.hall_2_expansion),
+          armyDriveThruOpen: Boolean(this.tycoon.builtPads.army_drive_thru),
+        });
     const initialTarget = new THREE.Vector3(
       initialClampedTarget.x,
       PLAYER_EYE_Y,
@@ -891,6 +933,29 @@ export class ShopSceneController {
 
     this.hrStage = new HrRoomStage(this.scene, this.materials);
     this.hrStage.syncFromTycoon(this.tycoon);
+
+    this.grandMarketGate = createGrandMarketCourtyardGate(this.world.interactables);
+    this.world.root.add(this.grandMarketGate.root);
+
+    this.grandMarketArena = new GrandMarketArena(this.materials);
+    this.grandMarketArena.setVisible(this.isInGrandMarket());
+    this.scene.add(this.grandMarketArena.root);
+
+    this.worldMapStage = new WorldMapStage();
+    this.scene.add(this.worldMapStage.root);
+
+    // Sync Stage 1 completion status silently on load (live actions trigger coronation celebration)
+    const initCompletion = evaluateAndLatchStage1Completion(this.tycoon);
+    if (initCompletion.completedNow) {
+      this.tycoon.world1CoronationShown = true;
+      saveGameState(this.state);
+    }
+    this.grandMarketGate.syncUnlocked(
+      Boolean(this.tycoon.world1Stage1Completed),
+      initCompletion.snapshot.percent,
+    );
+    this.worldMapSelectedNode = this.isInGrandMarket() ? 'stage2_market' : 'stage1';
+    this.syncWorldMapVisuals();
 
     // 3D Floating Checkout Progress Bars positioned directly above Unified Counter #1 & #2 cashiers
     const barPositions: Array<[number, number, number]> = [
@@ -1397,12 +1462,12 @@ export class ShopSceneController {
   }
 
   private onPointerDown = (e: PointerEvent) => {
-    if (this.hrRoomActive) return;
+    if (this.hrRoomActive || this.worldMapActive) return;
     this.pointerDownPos = { x: e.clientX, y: e.clientY };
   };
 
   private onPointerUp = (e: PointerEvent) => {
-    if (this.hrRoomActive) return;
+    if (this.hrRoomActive || this.worldMapActive) return;
     const dist = Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y);
     if (this.screenState !== 'playing') return;
     if (dist > 8) return;
@@ -1412,7 +1477,10 @@ export class ShopSceneController {
     this.pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
-    const hits = this.raycaster.intersectObjects(this.world.interactables, false);
+    const activeInteractables = this.isInGrandMarket()
+      ? this.grandMarketArena.interactables
+      : this.world.interactables;
+    const hits = this.raycaster.intersectObjects(activeInteractables, false);
     const validHit = hits.find((h) => {
       let cur: THREE.Object3D | null = h.object;
       while (cur) {
@@ -1431,6 +1499,14 @@ export class ShopSceneController {
     if (!validHit) return;
 
     const hitData = validHit.object.userData;
+    if (hitData.interactType === 'grand_market_gate') {
+      this.handleGrandMarketGateInteract();
+      return;
+    }
+    if (hitData.interactType === 'return_stage1_gate') {
+      this.handleReturnToStage1Interact();
+      return;
+    }
     if (hitData.interactType === 'rack' && hitData.category) {
       const cat = hitData.category as RackCategoryId;
       if (this.playerCarrying) {
@@ -1623,6 +1699,7 @@ export class ShopSceneController {
       this.tycoonRigs.unifiedCounters[1].root,
       this.tycoonRigs.unifiedCounters[2].root,
       this.factoryVfx.root,
+      this.grandMarketGate.root,
     ]);
     for (const wid of TYCOON_WEAPON_ORDER) {
       dynamicRoots.add(this.tycoonRigs.factories[wid].root);
@@ -1826,6 +1903,12 @@ export class ShopSceneController {
     this.world.staffRigs.armyCashier.group.rotation.y = -Math.PI / 2;
     this.armyCashPileCooldown = 0;
     this.hrStage?.syncFromTycoon(this.tycoon);
+    this.worldMapActive = false;
+    this.worldMapSelectedNode = 'stage1';
+    this.worldMapStage?.setVisible(false);
+    this.grandMarketArena?.setVisible(false);
+    this.checkStage1CompletionAndSyncGate(false);
+    this.syncWorldMapVisuals();
 
     migrateSaveToUnifiedLayout(this.state);
     this.playerX = this.state.playerPos?.x ?? SHOP_LAYOUT.playerSpawn.x;
@@ -2362,6 +2445,7 @@ export class ShopSceneController {
     if (!changed) return false;
     soundEngine.playUiClick(enabled ? 1.15 : 0.9);
     this.syncWorldUpgradesAndStaff();
+    this.checkStage1CompletionAndSyncGate(true);
     saveGameState(this.state);
     this.emitHudSnapshot();
     return true;
@@ -2444,6 +2528,7 @@ export class ShopSceneController {
     }
     this.syncRackVisuals();
     this.syncWorldUpgradesAndStaff();
+    this.checkStage1CompletionAndSyncGate(true);
     saveGameState(this.state);
     this.emitHudSnapshot();
     return true;
@@ -2480,6 +2565,7 @@ export class ShopSceneController {
     this.emitParticles(cfg.factoryX, 2.5, cfg.machineZ, 12, true);
     syncFactoryVisualLevel(this.tycoonRigs.factories[weaponId], lv, Boolean(f.mechanicalDual));
     this.syncWorldUpgradesAndStaff();
+    this.checkStage1CompletionAndSyncGate(true);
     saveGameState(this.state);
     this.emitHudSnapshot();
     return true;
@@ -2525,6 +2611,7 @@ export class ShopSceneController {
       this.state.language === 'ar'
         ? `تم تطوير ${cfg.rackNameAr} إلى ${perRackCap} أسلحة/رف (الإجمالي ${totalCap})!`
         : `${cfg.rackNameEn} upgraded to ${perRackCap}/rack (${totalCap} total)!`;
+    this.checkStage1CompletionAndSyncGate(true);
     saveGameState(this.state);
     this.emitHudSnapshot();
     return true;
@@ -2716,6 +2803,271 @@ export class ShopSceneController {
 
   public selectHrRoomEmployee(empId: EmployeeId): void {
     this.hrStage?.selectEmployee(empId);
+  }
+
+  private isInGrandMarket(): boolean {
+    return (
+      this.tycoon?.activeWorldStage === 'stage2_market' &&
+      Boolean(this.tycoon?.world1Stage1Completed)
+    );
+  }
+
+  private syncWorldMapVisuals(): void {
+    if (!this.worldMapStage || !this.tycoon) return;
+    const snap = getWorld1Stage1CompletionProgress(this.tycoon);
+    this.worldMapStage.syncState({
+      progress01: snap.progress01,
+      percent: snap.percent,
+      stage1Completed: Boolean(this.tycoon.world1Stage1Completed),
+      activeStage: this.isInGrandMarket() ? 'stage2_market' : 'stage1',
+      selectedNode: this.worldMapSelectedNode,
+    });
+  }
+
+  private checkStage1CompletionAndSyncGate(allowCoronation = true): void {
+    if (!this.tycoon) return;
+    const { completedNow, snapshot } = evaluateAndLatchStage1Completion(this.tycoon);
+    this.grandMarketGate?.syncUnlocked(
+      Boolean(this.tycoon.world1Stage1Completed),
+      snapshot.percent,
+    );
+    if (this.worldMapActive) {
+      this.syncWorldMapVisuals();
+    }
+
+    const shouldCelebrate =
+      allowCoronation &&
+      (completedNow ||
+        (Boolean(this.tycoon.world1Stage1Completed) && !this.tycoon.world1CoronationShown));
+
+    if (shouldCelebrate) {
+      this.tycoon.world1CoronationShown = true;
+      soundEngine.playGoldenRewardChime();
+      soundEngine.playUpgradeFanfare();
+      this.emitParticles(this.playerX, 1.5, this.playerZ, 28, true);
+      if (!this.isInGrandMarket()) {
+        this.emitParticles(GRAND_MARKET_GATE_POS.x, 1.8, GRAND_MARKET_GATE_POS.z, 26, true);
+      }
+      this.lastEventText =
+        this.state.language === 'ar'
+          ? 'تم ختم المرحلة الأولى — سيد ورشة المملكة!'
+          : 'Stage 1 Mastered — Royal Workshop Sovereign!';
+      saveGameState(this.state);
+      this.emitHudSnapshot();
+      this.callbacks.onStage1Coronation?.();
+    }
+  }
+
+  public setWorldMapMode(active: boolean, focusNode?: WorldMapNodeId): void {
+    if (active) {
+      if (this.hrRoomActive) {
+        this.setHrRoomMode(false);
+      }
+      if (this.tycoon.world1Stage1Completed && !this.tycoon.world1MapBadgeDismissed) {
+        this.tycoon.world1MapBadgeDismissed = true;
+        saveGameState(this.state);
+        this.emitHudSnapshot();
+      }
+      const targetNode: WorldMapNodeId =
+        focusNode ?? (this.isInGrandMarket() ? 'stage2_market' : 'stage1');
+      this.worldMapSelectedNode = targetNode;
+      this.worldMapActive = true;
+      this.worldMapStage.setVisible(true);
+      this.clearHeldInputs();
+      this.controls.enabled = false;
+      this.syncWorldMapVisuals();
+      this.worldMapStage.focusNode(targetNode, true);
+      this.renderActiveView(0);
+      return;
+    }
+
+    if (!this.worldMapActive) return;
+    this.worldMapActive = false;
+    this.worldMapStage.setVisible(false);
+    this.controls.enabled = this.screenState === 'playing' && !this.hrRoomActive;
+    const w = Math.max(this.container.clientWidth, 320);
+    const h = Math.max(this.container.clientHeight, 240);
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, w, h);
+    this.renderActiveView(0);
+  }
+
+  public panWorldMap(dxPx: number, dyPx: number): void {
+    if (!this.worldMapActive || !this.worldMapStage) return;
+    const w = Math.max(this.container.clientWidth, 320);
+    const h = Math.max(this.container.clientHeight, 240);
+    this.worldMapStage.panByScreenDelta(dxPx, dyPx, w, h);
+  }
+
+  public pickWorldMapNode(clientX: number, clientY: number): WorldMapNodeId | null {
+    if (!this.worldMapActive || !this.worldMapStage) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+    const hit = this.worldMapStage.pickNodeAtNdc(ndcX, ndcY);
+    if (hit) {
+      this.worldMapSelectedNode = hit;
+      this.syncWorldMapVisuals();
+      this.worldMapStage.focusNode(hit, false);
+      soundEngine.playUiClick(1.08);
+    }
+    return hit;
+  }
+
+  public selectWorldMapNode(nodeId: WorldMapNodeId): void {
+    this.worldMapSelectedNode = nodeId;
+    this.syncWorldMapVisuals();
+    this.worldMapStage?.focusNode(nodeId, false);
+  }
+
+  public focusWorldMapNode(nodeId: WorldMapNodeId, instant = false): void {
+    this.worldMapSelectedNode = nodeId;
+    this.syncWorldMapVisuals();
+    this.worldMapStage?.focusNode(nodeId, instant);
+  }
+
+  public travelToWorldStage(stageId: WorldStageId, viaReturnGate = false): boolean {
+    if (!canTravelToWorldStage(this.tycoon, stageId)) {
+      const snap = getWorld1Stage1CompletionProgress(this.tycoon);
+      const msg =
+        this.state.language === 'ar'
+          ? `أكمل المرحلة الأولى أولاً لفتح السوق الكبير (${snap.percent}%)`
+          : `Complete Stage 1 first to unlock the Grand Market (${snap.percent}%)`;
+      this.callbacks.onToast(msg, 'warn');
+      soundEngine.playUiClick(0.75);
+      return false;
+    }
+
+    const wasInGrandMarket = this.isInGrandMarket();
+    if (this.worldMapActive) {
+      this.setWorldMapMode(false);
+    }
+    this.clearHeldInputs();
+
+    if (stageId === 'stage2_market') {
+      // Save Stage 1 position safely before departing
+      if (!wasInGrandMarket) {
+        this.state.playerPos.x = Number(this.playerX.toFixed(3));
+        this.state.playerPos.z = Number(this.playerZ.toFixed(3));
+      }
+      this.tycoon.activeWorldStage = 'stage2_market';
+      this.tycoon.grandMarketVisited = true;
+      const savedLocal = this.tycoon.stage2PlayerPos ?? GRAND_MARKET_PLAYER_SPAWN_LOCAL;
+      const safeLocal = resolveGrandMarketObstacles(savedLocal.x, savedLocal.z, PLAYER_RADIUS);
+      this.tycoon.stage2PlayerPos = {
+        x: Number(safeLocal.x.toFixed(3)),
+        z: Number(safeLocal.z.toFixed(3)),
+        rotY: savedLocal.rotY ?? GRAND_MARKET_PLAYER_SPAWN_LOCAL.rotY,
+      };
+      this.playerX = GRAND_MARKET_ORIGIN.x + safeLocal.x;
+      this.playerZ = GRAND_MARKET_ORIGIN.z + safeLocal.z;
+      this.playerRotY = this.tycoon.stage2PlayerPos.rotY;
+      this.grandMarketArena.setVisible(true);
+      this.worldMapSelectedNode = 'stage2_market';
+
+      const targetX = THREE.MathUtils.clamp(
+        this.playerX,
+        GRAND_MARKET_ORIGIN.x - 9.5,
+        GRAND_MARKET_ORIGIN.x + 9.5,
+      );
+      const targetZ = THREE.MathUtils.clamp(
+        this.playerZ,
+        GRAND_MARKET_ORIGIN.z - 8.0,
+        GRAND_MARKET_ORIGIN.z + 8.5,
+      );
+      this.controls.target.set(targetX, PLAYER_EYE_Y, targetZ);
+      this.camera.position.copy(this.controls.target).add(BASE_ISO_OFFSET);
+      this.camera.lookAt(this.controls.target);
+
+      this.world.playerRig.group.position.set(this.playerX, 0, this.playerZ);
+      this.world.playerRig.group.rotation.y = this.playerRotY;
+      soundEngine.playGoldenRewardChime();
+      this.emitParticles(this.playerX, 1.4, this.playerZ, 24, true);
+      const msg =
+        this.state.language === 'ar'
+          ? 'مرحباً بك في السوق الكبير — قلب المملكة!'
+          : 'Welcome to the Grand Market — Heart of the Kingdom!';
+      this.lastEventText = msg;
+      this.callbacks.onToast(msg, 'gold');
+    } else {
+      // Save Grand Market local position before returning to Stage 1
+      if (wasInGrandMarket) {
+        this.tycoon.stage2PlayerPos = {
+          x: Number((this.playerX - GRAND_MARKET_ORIGIN.x).toFixed(3)),
+          z: Number((this.playerZ - GRAND_MARKET_ORIGIN.z).toFixed(3)),
+          rotY: Number(this.playerRotY.toFixed(3)),
+        };
+      }
+      this.tycoon.activeWorldStage = 'stage1';
+      this.grandMarketArena.setVisible(false);
+      this.worldMapSelectedNode = 'stage1';
+
+      const desiredX = viaReturnGate
+        ? 16.4
+        : (this.state.playerPos?.x ?? SHOP_LAYOUT.playerSpawn.x);
+      const desiredZ = viaReturnGate
+        ? 10.35
+        : (this.state.playerPos?.z ?? SHOP_LAYOUT.playerSpawn.z);
+      const safePos = resolveCircleObstacles(
+        desiredX,
+        desiredZ,
+        PLAYER_RADIUS,
+        this.state.officeUnlocked,
+        this.state.shopTier,
+        this.hasClearanceStock(),
+        this.tycoon.builtPads,
+      );
+      this.playerX = safePos.x;
+      this.playerZ = safePos.z;
+      this.state.playerPos.x = Number(this.playerX.toFixed(3));
+      this.state.playerPos.z = Number(this.playerZ.toFixed(3));
+      this.playerRotY = viaReturnGate ? -Math.PI * 0.5 : 0;
+
+      const clamped = clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
+        hall2Open: Boolean(this.tycoon.builtPads.hall_2_expansion),
+        armyDriveThruOpen: Boolean(this.tycoon.builtPads.army_drive_thru),
+      });
+      this.controls.target.set(clamped.x, PLAYER_EYE_Y, clamped.z);
+      this.camera.position.copy(this.controls.target).add(BASE_ISO_OFFSET);
+      this.camera.lookAt(this.controls.target);
+
+      this.world.playerRig.group.position.set(this.playerX, 0, this.playerZ);
+      this.world.playerRig.group.rotation.y = this.playerRotY;
+      soundEngine.playUiClick(1.12);
+      this.emitParticles(this.playerX, 1.35, this.playerZ, 18, true);
+      const msg =
+        this.state.language === 'ar'
+          ? 'عدت إلى المتجر الأول (القرى الخارجية)'
+          : 'Returned to First Workshop (Outer Villages)';
+      this.lastEventText = msg;
+      this.callbacks.onToast(msg, 'upgrade');
+    }
+
+    this.syncWorldMapVisuals();
+    this.refreshNearbyZone();
+    saveGameState(this.state);
+    this.emitHudSnapshot();
+    return true;
+  }
+
+  private handleGrandMarketGateInteract(): boolean {
+    if (this.tycoon.world1Stage1Completed) {
+      return this.travelToWorldStage('stage2_market', false);
+    }
+    const snap = getWorld1Stage1CompletionProgress(this.tycoon);
+    const msg =
+      this.state.language === 'ar'
+        ? `بوابة السوق الكبير مقفلة — تقدّم المرحلة الأولى ${snap.percent}%`
+        : `Grand Market Gate Locked — Stage 1 Progress ${snap.percent}%`;
+    this.callbacks.onToast(msg, 'warn');
+    soundEngine.playUiClick(0.82);
+    this.callbacks.onOpenWorldMap?.('stage2_market');
+    return false;
+  }
+
+  private handleReturnToStage1Interact(): boolean {
+    return this.travelToWorldStage('stage1', true);
   }
 
   private getStaffGreetingBubbleTexture(): THREE.CanvasTexture {
@@ -3349,6 +3701,12 @@ export class ShopSceneController {
     this.refreshNearbyZone();
     const zone: InteractionZoneId | undefined = this.nearbyZone?.zone;
 
+    if (zone === 'grand_market_gate') {
+      return this.handleGrandMarketGateInteract();
+    }
+    if (zone === 'return_stage1_gate') {
+      return this.handleReturnToStage1Interact();
+    }
     if (zone === 'checkout') {
       return this.tryStartManualCheckout();
     }
@@ -4506,10 +4864,11 @@ export class ShopSceneController {
     if (this.keysDown.has('w') || this.keysDown.has('arrowup')) inY += 1;
     if (this.keysDown.has('s') || this.keysDown.has('arrowdown')) inY -= 1;
 
+    const inGrandMarket = this.isInGrandMarket();
     const mag = Math.hypot(inX, inY);
     let movedDist = 0;
     this.playerLastSpeed = 0;
-    if (mag > 0.05) {
+    if (mag > 0.05 && !this.worldMapActive) {
       const clampedMag = Math.min(1, mag);
       const nx = inX / mag;
       const ny = inY / mag;
@@ -4531,21 +4890,34 @@ export class ShopSceneController {
       this.playerLastSpeed = speed * clampedMag;
       const targetX = this.playerX + worldDx * speed * clampedMag * dt;
       const targetZ = this.playerZ + worldDz * speed * clampedMag * dt;
-      const resolved = resolveCircleObstacles(
-        targetX,
-        targetZ,
-        PLAYER_RADIUS,
-        this.state.officeUnlocked,
-        this.state.shopTier,
-        this.hasClearanceStock(),
-        this.tycoon.builtPads,
-      );
+      if (inGrandMarket) {
+        const resolvedLocal = resolveGrandMarketObstacles(
+          targetX - GRAND_MARKET_ORIGIN.x,
+          targetZ - GRAND_MARKET_ORIGIN.z,
+          PLAYER_RADIUS,
+        );
+        const worldResolvedX = GRAND_MARKET_ORIGIN.x + resolvedLocal.x;
+        const worldResolvedZ = GRAND_MARKET_ORIGIN.z + resolvedLocal.z;
+        movedDist = Math.hypot(worldResolvedX - this.playerX, worldResolvedZ - this.playerZ);
+        this.playerX = worldResolvedX;
+        this.playerZ = worldResolvedZ;
+      } else {
+        const resolved = resolveCircleObstacles(
+          targetX,
+          targetZ,
+          PLAYER_RADIUS,
+          this.state.officeUnlocked,
+          this.state.shopTier,
+          this.hasClearanceStock(),
+          this.tycoon.builtPads,
+        );
 
-      movedDist = Math.hypot(resolved.x - this.playerX, resolved.z - this.playerZ);
-      this.playerX = resolved.x;
-      this.playerZ = resolved.z;
-      this.state.playerPos.x = Number(this.playerX.toFixed(3));
-      this.state.playerPos.z = Number(this.playerZ.toFixed(3));
+        movedDist = Math.hypot(resolved.x - this.playerX, resolved.z - this.playerZ);
+        this.playerX = resolved.x;
+        this.playerZ = resolved.z;
+        this.state.playerPos.x = Number(this.playerX.toFixed(3));
+        this.state.playerPos.z = Number(this.playerZ.toFixed(3));
+      }
 
       if (Math.hypot(worldDx, worldDz) > 0.001) {
         const targetRot = Math.atan2(worldDx, worldDz);
@@ -4554,15 +4926,23 @@ export class ShopSceneController {
         while (diff < -Math.PI) diff += Math.PI * 2;
         this.playerRotY += diff * expSmoothingFactor(14, dt);
       }
+      if (inGrandMarket) {
+        this.tycoon.stage2PlayerPos = {
+          x: Number((this.playerX - GRAND_MARKET_ORIGIN.x).toFixed(3)),
+          z: Number((this.playerZ - GRAND_MARKET_ORIGIN.z).toFixed(3)),
+          rotY: Number(this.playerRotY.toFixed(3)),
+        };
+      }
       const prevStepIdx = Math.floor(this.playerWalkCycle / Math.PI);
       this.playerWalkCycle += movedDist * 3.8;
       const nextStepIdx = Math.floor(this.playerWalkCycle / Math.PI);
       if (nextStepIdx > prevStepIdx && movedDist > 0.004) {
-        soundEngine.playFootstep(this.state.shopTier >= 2 || this.playerZ > 7.2);
+        soundEngine.playFootstep(inGrandMarket || this.state.shopTier >= 2 || this.playerZ > 7.2);
         this.emitDustPuff(this.playerX, this.playerZ);
       }
     }
 
+    if (!inGrandMarket) {
     // 1. Stepping onto an active Ground Build Pad fills its live progress bar & streams 3D gold coins into it
     let standingOnPad: TycoonPadId | null = null;
     for (const padId of TYCOON_PAD_ORDER) {
@@ -4890,6 +5270,7 @@ export class ShopSceneController {
         }
       }
     }
+    } // end if (!inGrandMarket)
 
     const rig = this.world.playerRig;
     rig.group.position.set(this.playerX, 0, this.playerZ);
@@ -5010,6 +5391,21 @@ export class ShopSceneController {
   }
 
   private refreshNearbyZone() {
+    if (this.isInGrandMarket()) {
+      const localX = this.playerX - GRAND_MARKET_ORIGIN.x;
+      const localZ = this.playerZ - GRAND_MARKET_ORIGIN.z;
+      const distToReturn = Math.hypot(
+        localX - GRAND_MARKET_RETURN_STAND_LOCAL.x,
+        localZ - GRAND_MARKET_RETURN_STAND_LOCAL.z,
+      );
+      this.nearbyZone =
+        distToReturn <= 2.35
+          ? { zone: 'return_stage1_gate', enabled: true }
+          : null;
+      this.world.interactionRing.visible = false;
+      return;
+    }
+
     const front1 = this.getFrontCheckoutCustomer(1);
     const front2 = this.getFrontCheckoutCustomer(2);
     const totalFactoryReady = TYCOON_WEAPON_ORDER.reduce((sum, wid) => {
@@ -5038,6 +5434,8 @@ export class ShopSceneController {
       factoryBuilt: TYCOON_WEAPON_ORDER.some((w) => getWeaponFactoryInstance(this.tycoon, w).built),
       factoryCollectionSpot: this.tycoonRigs.woodenSwordFactory.collectionWorldPos,
       builtPads: this.tycoon.builtPads,
+      stage1Completed: Boolean(this.tycoon.world1Stage1Completed),
+      activeWorldStage: this.tycoon.activeWorldStage ?? 'stage1',
       specialCustomerWaiting: this.incomingSpecialOffer
         ? {
             x: WAYPOINTS.specialCustomerWaitSpot.x,
@@ -7226,13 +7624,25 @@ export class ShopSceneController {
   }
 
   private updateCameraFraming(dt: number) {
-    // FIXED ISOMETRIC FOLLOW CAMERA (locked zoom & rotation, clamped neatly inside shop bounds)
-    const hall2Open = Boolean(this.tycoon?.builtPads.hall_2_expansion);
-    const armyDriveThruOpen = Boolean(this.tycoon?.builtPads.army_drive_thru);
-    const clamped = clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
-      hall2Open,
-      armyDriveThruOpen,
-    });
+    // FIXED ISOMETRIC FOLLOW CAMERA (locked zoom & rotation, clamped neatly inside active arena bounds)
+    const inGrandMarket = this.isInGrandMarket();
+    const clamped = inGrandMarket
+      ? {
+          x: THREE.MathUtils.clamp(
+            this.playerX,
+            GRAND_MARKET_ORIGIN.x - 9.5,
+            GRAND_MARKET_ORIGIN.x + 9.5,
+          ),
+          z: THREE.MathUtils.clamp(
+            this.playerZ,
+            GRAND_MARKET_ORIGIN.z - 8.0,
+            GRAND_MARKET_ORIGIN.z + 8.5,
+          ),
+        }
+      : clampCameraTargetToShopBounds(this.playerX, this.playerZ, {
+          hall2Open: Boolean(this.tycoon?.builtPads.hall_2_expansion),
+          armyDriveThruOpen: Boolean(this.tycoon?.builtPads.army_drive_thru),
+        });
     const followAlpha = 1 - Math.exp(-SHOP_LAYOUT.camera.followSmoothRate * dt);
     this.controls.target.x = THREE.MathUtils.lerp(this.controls.target.x, clamped.x, followAlpha);
     this.controls.target.y = THREE.MathUtils.lerp(this.controls.target.y, PLAYER_EYE_Y, followAlpha);
@@ -7240,10 +7650,12 @@ export class ShopSceneController {
     this.camera.position.copy(this.controls.target).add(BASE_ISO_OFFSET);
     this.camera.lookAt(this.controls.target);
 
-    // Keep directional sun shadow frustum tracking active wing so Hall 1, Hall 2 & Army Drive-Thru get soft shadows
+    // Keep directional sun shadow frustum tracking active wing or Grand Market arena
     const basePos = this.currentLightCfg.key.position;
     const defaultTargetX = WORKSHOP_SHADOW_FRUSTUM.target[0];
-    const desiredShadowX = Math.max(-9.0, Math.min(13.0, this.controls.target.x));
+    const desiredShadowX = inGrandMarket
+      ? this.controls.target.x
+      : Math.max(-9.0, Math.min(13.0, this.controls.target.x));
     this.keyLight.target.position.x = THREE.MathUtils.lerp(
       this.keyLight.target.position.x,
       desiredShadowX,
@@ -7387,6 +7799,9 @@ export class ShopSceneController {
             sandboxBoostBackup: this.tycoon.sandboxBoostBackup
               ? { ...this.tycoon.sandboxBoostBackup }
               : undefined,
+            stage2PlayerPos: this.tycoon.stage2PlayerPos
+              ? { ...this.tycoon.stage2PlayerPos }
+              : undefined,
           }
         : undefined,
       maxPerWeapon,
@@ -7455,6 +7870,10 @@ export class ShopSceneController {
     this.factoryVfx.update(fxDt);
     this.tycoonRigs.unifiedCounters[1].tickSlotAnimations(fxDt);
     this.tycoonRigs.unifiedCounters[2].tickSlotAnimations(fxDt);
+    this.grandMarketGate?.update(fxDt, this.elapsed);
+    if (this.isInGrandMarket()) {
+      this.grandMarketArena?.update(fxDt, this.elapsed);
+    }
 
     if (this.screenState === 'playing') {
       let remaining = totalDt;
@@ -7472,6 +7891,8 @@ export class ShopSceneController {
       if (this.hudSyncAccumulator >= 0.1) {
         this.hudSyncAccumulator = 0;
         this.tycoon.lastActiveTimestampMs = Date.now();
+        this.checkStage1CompletionAndSyncGate(true);
+        this.refreshNearbyZone();
         this.emitHudSnapshot();
       }
     }
@@ -7484,6 +7905,41 @@ export class ShopSceneController {
   };
 
   private renderActiveView(dt: number) {
+    if (this.worldMapActive && this.worldMapStage) {
+      const width = Math.max(this.container.clientWidth, 320);
+      const height = Math.max(this.container.clientHeight, 240);
+
+      this.worldMapStage.update(dt, width, height);
+
+      // Isolate World Map 2.5D diorama lighting & sky from main shop world (single WebGL context)
+      this.savedShopBackground = this.scene.background;
+      this.savedShopFog = this.scene.fog;
+      const prevHemi = this.hemiLight.visible;
+      const prevKey = this.keyLight.visible;
+      const prevFill = this.fillLight.visible;
+      const prevRim = this.rimLight.visible;
+
+      this.scene.background = this.worldMapStage.background;
+      this.scene.fog = null;
+      this.hemiLight.visible = false;
+      this.keyLight.visible = false;
+      this.fillLight.visible = false;
+      this.rimLight.visible = false;
+
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, width, height);
+      this.renderer.setClearColor(this.worldMapStage.background, 1);
+      this.renderer.render(this.scene, this.worldMapStage.camera);
+
+      this.scene.background = this.savedShopBackground;
+      this.scene.fog = this.savedShopFog;
+      this.hemiLight.visible = prevHemi;
+      this.keyLight.visible = prevKey;
+      this.fillLight.visible = prevFill;
+      this.rimLight.visible = prevRim;
+      return;
+    }
+
     if (this.hrRoomActive && this.hrStage) {
       const width = Math.max(this.container.clientWidth, 320);
       const height = Math.max(this.container.clientHeight, 240);
@@ -7591,6 +8047,9 @@ export class ShopSceneController {
     this.staffGreetingBubbleTex = null;
     this.factoryVfx?.dispose();
     this.hrStage?.dispose();
+    this.grandMarketGate?.dispose();
+    this.grandMarketArena?.dispose();
+    this.worldMapStage?.dispose();
     this.controls.dispose();
     disposeShopTextures(this.textures);
     this.scene.traverse((obj) => {

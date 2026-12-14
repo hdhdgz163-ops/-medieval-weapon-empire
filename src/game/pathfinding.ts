@@ -7,6 +7,7 @@ import {
   RackCategoryId,
   ShopTier,
   WeaponId,
+  WorldStageId,
 } from './types';
 import {
   CASHIER_2_PAD_POS,
@@ -31,6 +32,9 @@ export interface Point2D {
   x: number;
   z: number;
 }
+
+export const GRAND_MARKET_GATE_POS: Point2D = { x: 18.45, z: 10.35 };
+export const GRAND_MARKET_GATE_STAND_SPOT: Point2D = { x: 16.85, z: 10.35 };
 
 /** Unified calm walking speed for ALL customers — balanced fast-arcade pacing. */
 export const CUSTOMER_WALK_SPEED = 1.95;
@@ -322,6 +326,14 @@ export function getShopObstacles(
         maxZ: ARMY_SUPPLY_RACK_POS.z + 1.05,
       });
     }
+    // Exterior courtyard Grand Market Travel Gate stonework frame (east end of front promenade)
+    tycoonList.push({
+      id: 'grand_market_gate_pillars',
+      minX: 18.15,
+      maxX: 19.2,
+      minZ: 9.1,
+      maxZ: 11.6,
+    });
     return tycoonList;
   }
 
@@ -941,6 +953,8 @@ export function detectNearbyZone(params: {
   factoryBuilt?: boolean;
   factoryCollectionSpot?: Point2D | null;
   builtPads?: TycoonBuiltObstacleFlags;
+  stage1Completed?: boolean;
+  activeWorldStage?: WorldStageId;
 }): ContextualPrompt | null {
   const {
     playerX,
@@ -961,6 +975,8 @@ export function detectNearbyZone(params: {
     factoryBuilt = false,
     factoryCollectionSpot = null,
     builtPads,
+    stage1Completed = false,
+    activeWorldStage = 'stage1',
   } = params;
 
   const distTo = (tx: number, tz: number) => Math.hypot(playerX - tx, playerZ - tz);
@@ -1193,6 +1209,20 @@ export function detectNearbyZone(params: {
           },
         });
       }
+    }
+  }
+
+  // 6. Outer Courtyard Grand Market Gate (Stage 1 -> Stage 2 portal)
+  if (tycoonMode && activeWorldStage !== 'stage2_market') {
+    const dGate = distTo(GRAND_MARKET_GATE_STAND_SPOT.x, GRAND_MARKET_GATE_STAND_SPOT.z);
+    if (dGate <= 2.25 && playerZ >= SHOP_LAYOUT.walls.frontZ + 0.1) {
+      candidates.push({
+        dist: dGate * 0.75,
+        prompt: {
+          zone: 'grand_market_gate',
+          enabled: Boolean(stage1Completed),
+        },
+      });
     }
   }
 

@@ -35,6 +35,8 @@ export type WeaponVisualTier = 1 | 2 | 3 | 4;
 
 export type WeaponMaterial = 'wood' | 'stone' | 'iron';
 
+export type WorldStageId = 'stage1' | 'stage2_market';
+
 export type InteractionZoneId =
   | 'checkout'
   | 'smith_0'
@@ -49,7 +51,9 @@ export type InteractionZoneId =
   | 'office_desk'
   | 'order_board'
   | 'order_collection'
-  | 'special_customer';
+  | 'special_customer'
+  | 'grand_market_gate'
+  | 'return_stage1_gate';
 
 export type CustomerKind = 'regular' | 'golden' | 'special';
 

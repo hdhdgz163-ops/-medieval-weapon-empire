@@ -3,6 +3,8 @@ import {
   Castle,
   ChevronsUp,
   Coins,
+  Compass,
+  Crown,
   Factory,
   Film,
   Gift,
@@ -19,6 +21,7 @@ import { GameSettings } from '../game/settings';
 import {
   formatLocalDateKey,
   getHall1ExpansionReadiness,
+  getWorld1Stage1CompletionProgress,
   getXpProgressForLevel,
   isFactoryAtMaxBuffer,
   TYCOON_FIRST_FACTORY_COST,
@@ -45,6 +48,7 @@ interface GameHudProps {
   onOpenOrders: (initialTab?: 'active' | 'board') => void;
   onOpenGoldenOffer: () => void;
   onOpenTycoonModal?: (modal: Exclude<TycoonModalType, null>) => void;
+  onOpenWorldMap?: (focus?: 'stage1' | 'stage2_market' | 'world2_desert') => void;
   onOpenAdShop?: () => void;
   onWatchIncome2x?: () => void;
   onWatchSpeedTurbo?: () => void;
@@ -66,6 +70,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onOpenOrders,
   onOpenGoldenOffer,
   onOpenTycoonModal,
+  onOpenWorldMap,
   onOpenAdShop,
   onWatchIncome2x,
   onWatchSpeedTurbo,
@@ -284,7 +289,14 @@ export const GameHud: React.FC<GameHudProps> = ({
         return { label: t.interactOrderCollectionInspect, highlight: false };
       case 'special_customer':
         return { label: t.interactSpecialVisitor, highlight: true };
+      case 'grand_market_gate':
+        return zone.enabled
+          ? { label: 'ادخل السوق الكبير', highlight: true }
+          : { label: 'بوابة السوق الكبير — مقفلة', highlight: false };
+      case 'return_stage1_gate':
+        return { label: 'العودة إلى المتجر الأول', highlight: true };
     }
+    return null;
   };
 
   const interactInfo = getInteractInfo();
@@ -307,8 +319,16 @@ export const GameHud: React.FC<GameHudProps> = ({
   const doorTone = hud.shopOpen ? 'green' : 'red';
 
   // Next-goal objective pill (Pizza-Ready style top-center mission bar)
+  const stage1Completion = tycoon ? getWorld1Stage1CompletionProgress(tycoon) : null;
+  const stage1Completed = Boolean(tycoon?.world1Stage1Completed);
+  const showWorldMapAlert = stage1Completed && !tycoon?.world1MapBadgeDismissed;
+  const inGrandMarket = tycoon?.activeWorldStage === 'stage2_market' && stage1Completed;
+
   const hall2Gate =
-    tycoon && !tycoon.builtPads.hall_2_expansion && tycoon.builtPads.factory_wooden_sword
+    !inGrandMarket &&
+    tycoon &&
+    !tycoon.builtPads.hall_2_expansion &&
+    tycoon.builtPads.factory_wooden_sword
       ? getHall1ExpansionReadiness(tycoon)
       : null;
   const objectiveSteps = hall2Gate
@@ -415,7 +435,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
         {/* ===================== MIDDLE: side icon columns + center goal pills ===================== */}
         <div className="mt-2.5 flex flex-1 items-start justify-between gap-2">
-          {/* Left column: Menu + SHOP/VIP + Shop Door + Rewarded Boosters (Pizza-Ready style) */}
+          {/* Left column: Menu + Worlds Map + SHOP/VIP + Shop Door + Rewarded Boosters */}
           <div className="pointer-events-auto flex flex-col items-center gap-2">
             <SideButton
               testId="pause-btn"
@@ -426,6 +446,31 @@ export const GameHud: React.FC<GameHudProps> = ({
             >
               <Menu className="h-6 w-6 text-white drop-shadow-[0_2px_0_rgba(26,69,150,0.9)]" strokeWidth={3.2} />
             </SideButton>
+
+            {onOpenWorldMap && (
+              <SideButton
+                testId="hud-world-map-btn"
+                ariaLabel={settings.language === 'ar' ? 'خريطة العوالم' : 'World Map'}
+                tone={stage1Completed ? 'gold' : 'blue'}
+                label={settings.language === 'ar' ? 'العوالم' : 'Worlds'}
+                onClick={() => onOpenWorldMap()}
+                badge={
+                  showWorldMapAlert ? (
+                    <span
+                      data-testid="hud-world-map-badge"
+                      className="anim-badge absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-[#e2392d] text-[11px] font-extrabold txt-stroke-sm stroke-red"
+                    >
+                      !
+                    </span>
+                  ) : null
+                }
+              >
+                <Compass
+                  className="h-6 w-6 text-white drop-shadow-[0_2px_0_rgba(26,69,150,0.9)]"
+                  strokeWidth={2.8}
+                />
+              </SideButton>
+            )}
 
             {onOpenAdShop && (
               <SideButton
@@ -552,8 +597,34 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </div>
 
-          {/* Center: next goal + quick reward pills */}
+          {/* Center: location badge, next goal, and quick reward pills */}
           <div className="flex min-w-0 flex-col items-center gap-2 pt-0.5">
+            {inGrandMarket && onOpenWorldMap && (
+              <button
+                type="button"
+                tabIndex={-1}
+                dir={t.dir}
+                data-testid="hud-grand-market-pill"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onOpenWorldMap('stage1');
+                }}
+                className="pointer-events-auto flex max-w-[250px] items-center gap-2 rounded-full border-[2.5px] border-[#ffd84d] bg-[#1e2d56]/92 py-1 pl-3 pr-1.5 shadow-[0_3px_0_#7a4a00,0_8px_16px_rgba(10,14,30,0.34)] active:translate-y-0.5 cursor-pointer"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[#fff3a6] bg-gradient-to-b from-[#ffe27a] to-[#e6980c]">
+                  <Crown className="h-4 w-4 text-white drop-shadow-[0_1px_0_#7a4a00]" strokeWidth={2.7} />
+                </span>
+                <span className="flex min-w-0 flex-col text-right">
+                  <span className="truncate text-[12px] font-extrabold leading-tight text-[#ffe27a]">
+                    {settings.language === 'ar' ? 'السوق الكبير — المملكة' : 'Grand Market — Kingdom'}
+                  </span>
+                  <span className="truncate text-[10px] font-bold leading-tight text-[#dfe8ff]">
+                    {settings.language === 'ar' ? 'اضغط للعودة أو فتح الخريطة' : 'Tap to return or open map'}
+                  </span>
+                </span>
+              </button>
+            )}
+
             {hall2Gate && onOpenTycoonModal && (
               <button
                 type="button"
@@ -587,6 +658,47 @@ export const GameHud: React.FC<GameHudProps> = ({
                 </span>
               </button>
             )}
+
+            {!inGrandMarket &&
+              !hall2Gate &&
+              tycoon?.builtPads.hall_2_expansion &&
+              stage1Completion &&
+              !stage1Completed &&
+              onOpenWorldMap && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  dir={t.dir}
+                  data-testid="hud-stage1-progress-pill"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    onOpenWorldMap('stage2_market');
+                  }}
+                  className="pointer-events-auto flex max-w-[238px] items-center gap-2 rounded-full border-[2.5px] border-[#d99316] bg-white/95 py-1 pl-3 pr-1.5 shadow-[0_3px_0_#8a5200,0_8px_16px_rgba(10,14,30,0.25)] active:translate-y-0.5 cursor-pointer"
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-[#8a5200] bg-gradient-to-b from-[#ffe27a] to-[#e6980c]">
+                    <Crown className="h-4 w-4 text-white drop-shadow-[0_1px_0_#7a4a00]" strokeWidth={2.7} />
+                  </span>
+                  <span className="flex min-w-0 flex-col items-stretch">
+                    <span className="truncate text-right text-[11.5px] font-extrabold leading-tight text-[#26304d]">
+                      {settings.language === 'ar'
+                        ? 'ختم المرحلة ١ (السوق الكبير)'
+                        : 'Stage 1 Mastery (Grand Market)'}
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1.5">
+                      <span className="relative h-[9px] w-[96px] overflow-hidden rounded-full border-[1.5px] border-[#1d2747] bg-[#e9e3d5]">
+                        <span
+                          className="absolute inset-y-0 right-0 rounded-full bg-gradient-to-b from-[#ffe27a] to-[#f2a818]"
+                          style={{ width: `${Math.max(4, stage1Completion.percent)}%` }}
+                        />
+                      </span>
+                      <span dir="ltr" className="text-[11px] font-extrabold leading-none text-[#8a5200] tabular-nums">
+                        {stage1Completion.percent}%
+                      </span>
+                    </span>
+                  </span>
+                </button>
+              )}
 
             {tycoon && !tycoon.starterBonusClaimed && onOpenTycoonModal && (
               <button

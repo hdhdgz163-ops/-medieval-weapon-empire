@@ -1,4 +1,4 @@
-import { ShopSaveState, WeaponId } from './types';
+import { ShopSaveState, WeaponId, WorldStageId } from './types';
 import {
   CASHIER_2_COST,
   CASHIER_2_PAD_POS,
@@ -186,6 +186,13 @@ export interface TycoonSaveExtension {
   lastActiveTimestampMs: number;
   pendingOfflineGold: number;
   pendingOfflineSeconds: number;
+  /** World 1 Stage 1 completion & World Map travel state (backward-compatible) */
+  world1Stage1Completed?: boolean;
+  world1CoronationShown?: boolean;
+  world1MapBadgeDismissed?: boolean;
+  activeWorldStage?: WorldStageId;
+  grandMarketVisited?: boolean;
+  stage2PlayerPos?: { x: number; z: number; rotY: number };
   /** Temporary Sandbox/Test Boost backup storing ONLY pre-boost gold & player level/XP */
   sandboxBoostBackup?: SandboxBoostBackup;
 }
@@ -1484,6 +1491,12 @@ export function createInitialTycoonExtension(nowMs = Date.now()): TycoonSaveExte
     lastActiveTimestampMs: nowMs,
     pendingOfflineGold: 0,
     pendingOfflineSeconds: 0,
+    world1Stage1Completed: false,
+    world1CoronationShown: false,
+    world1MapBadgeDismissed: false,
+    activeWorldStage: 'stage1',
+    grandMarketVisited: false,
+    stage2PlayerPos: { x: 0, z: 8.2, rotY: Math.PI },
   };
 }
 
@@ -1987,6 +2000,208 @@ export function getHall1ExpansionReadiness(ext: TycoonSaveExtension): Hall1Expan
 
 export function areHall1ExpansionRequirementsMet(ext: TycoonSaveExtension): boolean {
   return getHall1ExpansionReadiness(ext).ready;
+}
+
+export const STAGE1_COMPLETION_TARGET_LEVEL = 32 as const;
+
+export type World1Stage1MilestoneId =
+  | 'hall1_core'
+  | 'hall2_wing'
+  | 'hall2_core'
+  | 'line_upgrades'
+  | 'player_level';
+
+export interface World1Stage1Milestone {
+  id: World1Stage1MilestoneId;
+  labelAr: string;
+  labelEn: string;
+  current: number;
+  target: number;
+  weight: number;
+  progress01: number;
+  done: boolean;
+}
+
+export interface World1Stage1CompletionSnapshot {
+  completed: boolean;
+  progress01: number;
+  percent: number;
+  milestones: World1Stage1Milestone[];
+}
+
+const STAGE1_HALL1_CORE_PADS: readonly TycoonPadId[] = [
+  'factory_wooden_sword',
+  'rack_wooden_sword',
+  'factory_iron_sword',
+  'rack_iron_sword',
+  'factory_knight_shield',
+  'rack_knight_shield',
+  'checkout_counter',
+  'hr_room',
+] as const;
+
+const STAGE1_HALL2_WING_PADS: readonly TycoonPadId[] = [
+  'rack_wooden_sword_2',
+  'rack_iron_sword_2',
+  'rack_knight_shield_2',
+  'hall_2_expansion',
+] as const;
+
+const STAGE1_HALL2_CORE_PADS: readonly TycoonPadId[] = [
+  'factory_battle_axe',
+  'rack_battle_axe',
+  'checkout_counter_2',
+  'factory_royal_bow',
+  'rack_royal_bow',
+  'factory_arcane_staff',
+  'rack_arcane_staff',
+] as const;
+
+const STAGE1_UPGRADE_STEPS_TARGET = 8 as const;
+
+export function getWorld1Stage1CompletionProgress(
+  ext: TycoonSaveExtension,
+): World1Stage1CompletionSnapshot {
+  const factories = ensureTycoonFactoriesMap(ext);
+  const rackLevels = ensureTycoonRackLevelsMap(ext);
+
+  const countBuilt = (pads: readonly TycoonPadId[]) =>
+    pads.reduce((sum, padId) => sum + (ext.builtPads?.[padId] ? 1 : 0), 0);
+
+  const hall1Count = countBuilt(STAGE1_HALL1_CORE_PADS);
+  const hall1Target = STAGE1_HALL1_CORE_PADS.length;
+  const hall1Ratio = hall1Count / hall1Target;
+
+  const hall2WingCount = countBuilt(STAGE1_HALL2_WING_PADS);
+  const hall2WingTarget = STAGE1_HALL2_WING_PADS.length;
+  const hall2WingRatio = hall2WingCount / hall2WingTarget;
+
+  const hall2CoreCount = countBuilt(STAGE1_HALL2_CORE_PADS);
+  const hall2CoreTarget = STAGE1_HALL2_CORE_PADS.length;
+  const hall2CoreRatio = hall2CoreCount / hall2CoreTarget;
+
+  let upgradeStepsRaw = 0;
+  for (const wid of TYCOON_WEAPON_ORDER) {
+    const cfg = WEAPON_CATALOG[wid];
+    if (factories[wid]?.built) {
+      upgradeStepsRaw += Math.max(0, (factories[wid].level ?? 1) - 1);
+    }
+    if (ext.builtPads?.[cfg.rackPadId]) {
+      upgradeStepsRaw += Math.max(0, (rackLevels[wid] ?? 1) - 1);
+    }
+  }
+  const upgradeCount = Math.min(STAGE1_UPGRADE_STEPS_TARGET, upgradeStepsRaw);
+  const upgradeRatio = upgradeCount / STAGE1_UPGRADE_STEPS_TARGET;
+
+  const xpProg = getXpProgressForLevel(ext.playerXp ?? 0);
+  const effectiveLevel = Math.max(ext.playerLevel ?? 1, xpProg.level);
+  const levelProgress01 =
+    effectiveLevel >= STAGE1_COMPLETION_TARGET_LEVEL
+      ? 1
+      : Math.max(
+          0,
+          Math.min(
+            1,
+            (effectiveLevel - 1 + xpProg.progress01) / (STAGE1_COMPLETION_TARGET_LEVEL - 1),
+          ),
+        );
+
+  const milestones: World1Stage1Milestone[] = [
+    {
+      id: 'hall1_core',
+      labelAr: 'تجهيز مصانع ورفوف القاعة ١',
+      labelEn: 'Complete Hall 1 Workshops & Racks',
+      current: hall1Count,
+      target: hall1Target,
+      weight: 0.25,
+      progress01: hall1Ratio,
+      done: hall1Count >= hall1Target,
+    },
+    {
+      id: 'hall2_wing',
+      labelAr: 'توسعة القاعة الملكية ٢',
+      labelEn: 'Unlock Royal Wing (Hall 2)',
+      current: hall2WingCount,
+      target: hall2WingTarget,
+      weight: 0.15,
+      progress01: hall2WingRatio,
+      done: hall2WingCount >= hall2WingTarget,
+    },
+    {
+      id: 'hall2_core',
+      labelAr: 'تجهيز مصانع ورفوف القاعة ٢',
+      labelEn: 'Build Hall 2 Royal Workshops',
+      current: hall2CoreCount,
+      target: hall2CoreTarget,
+      weight: 0.30,
+      progress01: hall2CoreRatio,
+      done: hall2CoreCount >= hall2CoreTarget,
+    },
+    {
+      id: 'line_upgrades',
+      labelAr: 'تطوير خطوط الإنتاج والرفوف',
+      labelEn: 'Upgrade Factories & Display Racks',
+      current: upgradeCount,
+      target: STAGE1_UPGRADE_STEPS_TARGET,
+      weight: 0.15,
+      progress01: upgradeRatio,
+      done: upgradeCount >= STAGE1_UPGRADE_STEPS_TARGET,
+    },
+    {
+      id: 'player_level',
+      labelAr: 'بلوغ المستوى ٣٢',
+      labelEn: 'Reach Level 32',
+      current: Math.min(STAGE1_COMPLETION_TARGET_LEVEL, effectiveLevel),
+      target: STAGE1_COMPLETION_TARGET_LEVEL,
+      weight: 0.15,
+      progress01: levelProgress01,
+      done: effectiveLevel >= STAGE1_COMPLETION_TARGET_LEVEL,
+    },
+  ];
+
+  const rawCompleted = milestones.every((m) => m.done);
+  const completed = Boolean(ext.world1Stage1Completed || rawCompleted);
+  const rawWeightedSum = milestones.reduce((acc, m) => acc + m.weight * m.progress01, 0);
+  const progress01 = completed ? 1 : Math.max(0, Math.min(0.99, rawWeightedSum));
+  const percent = completed
+    ? 100
+    : rawWeightedSum <= 0
+      ? 0
+      : Math.min(99, Math.floor(progress01 * 100 + 1e-6));
+
+  return {
+    completed,
+    progress01,
+    percent,
+    milestones,
+  };
+}
+
+export function evaluateAndLatchStage1Completion(ext: TycoonSaveExtension): {
+  completedNow: boolean;
+  snapshot: World1Stage1CompletionSnapshot;
+} {
+  const wasCompleted = Boolean(ext.world1Stage1Completed);
+  const snapshot = getWorld1Stage1CompletionProgress(ext);
+  if (snapshot.completed && !wasCompleted) {
+    ext.world1Stage1Completed = true;
+    return {
+      completedNow: !ext.world1CoronationShown,
+      snapshot: getWorld1Stage1CompletionProgress(ext),
+    };
+  }
+  return { completedNow: false, snapshot };
+}
+
+export function canTravelToWorldStage(
+  ext: TycoonSaveExtension,
+  stageId: WorldStageId,
+): boolean {
+  if (stageId === 'stage1') return true;
+  if (stageId === 'stage2_market') {
+    return getWorld1Stage1CompletionProgress(ext).completed;
+  }
+  return false;
 }
 
 function arePadPrerequisitesMet(ext: TycoonSaveExtension, def: TycoonPadDef): boolean {
@@ -2912,6 +3127,32 @@ export function ensureTycoonModeState(
       playerLevel: getPlayerLevelFromXp(bXp),
     };
   }
+
+  // Normalize & migrate World 1 Stage 1 completion + World Map travel fields safely
+  const stage1Snapshot = getWorld1Stage1CompletionProgress(ext);
+  ext.world1Stage1Completed = Boolean(ext.world1Stage1Completed || stage1Snapshot.completed);
+  ext.world1CoronationShown = Boolean(ext.world1CoronationShown);
+  ext.world1MapBadgeDismissed = Boolean(ext.world1MapBadgeDismissed);
+  ext.grandMarketVisited = Boolean(ext.grandMarketVisited);
+  ext.activeWorldStage =
+    ext.activeWorldStage === 'stage2_market' && ext.world1Stage1Completed
+      ? 'stage2_market'
+      : 'stage1';
+
+  const rawS2Pos = ext.stage2PlayerPos;
+  const s2x =
+    rawS2Pos && typeof rawS2Pos.x === 'number' && Number.isFinite(rawS2Pos.x)
+      ? Math.max(-13.0, Math.min(13.0, rawS2Pos.x))
+      : 0;
+  const s2z =
+    rawS2Pos && typeof rawS2Pos.z === 'number' && Number.isFinite(rawS2Pos.z)
+      ? Math.max(-11.0, Math.min(11.0, rawS2Pos.z))
+      : 8.2;
+  const s2RotY =
+    rawS2Pos && typeof rawS2Pos.rotY === 'number' && Number.isFinite(rawS2Pos.rotY)
+      ? rawS2Pos.rotY
+      : Math.PI;
+  ext.stage2PlayerPos = { x: s2x, z: s2z, rotY: s2RotY };
 
   // Calculate offline earnings if away >= 60s
   const offline = calculateOfflineEarnings(state, ext, nowMs);
