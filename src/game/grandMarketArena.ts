@@ -187,12 +187,30 @@ export function clearFailedEnvGlbCache(fileName?: string): void {
   }
 }
 
+export interface SpawnEnvGlbPropOptions {
+  x?: number;
+  y?: number;
+  z?: number;
+  rotX?: number;
+  rotY?: number;
+  rotZ?: number;
+  targetHeight?: number;
+  scale?: number;
+  isDisposed?: () => boolean;
+  onLoaded?: (instance: THREE.Group) => void;
+}
+
 function mountGlbCloneNormalized(
-  parent: THREE.Group,
+  parent: THREE.Object3D,
   template: THREE.Group,
   targetHeight: number,
-  offset: { x?: number; y?: number; z?: number; rotY?: number } = {},
+  offset: { x?: number; y?: number; z?: number; rotX?: number; rotY?: number; rotZ?: number; scale?: number } = {},
 ): THREE.Group {
+  const holder = new THREE.Group();
+  holder.userData.sharedEnvTemplate = true;
+  holder.position.set(offset.x ?? 0, offset.y ?? 0, offset.z ?? 0);
+  holder.rotation.set(offset.rotX ?? 0, offset.rotY ?? 0, offset.rotZ ?? 0);
+
   const clone = template.clone(true);
   clone.userData.sharedEnvTemplate = true;
   clone.updateMatrixWorld(true);
@@ -202,18 +220,44 @@ function mountGlbCloneNormalized(
   box.getSize(size);
   box.getCenter(center);
 
-  const scale = size.y > 0.001 ? targetHeight / size.y : 1;
+  const scale =
+    offset.scale !== undefined
+      ? offset.scale
+      : size.y > 0.001
+        ? targetHeight / size.y
+        : 1;
   clone.scale.setScalar(scale);
-  clone.position.set(
-    (offset.x ?? 0) - center.x * scale,
-    (offset.y ?? 0) - box.min.y * scale,
-    (offset.z ?? 0) - center.z * scale,
-  );
-  if (offset.rotY) {
-    clone.rotation.y = offset.rotY;
-  }
-  parent.add(clone);
-  return clone;
+  clone.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+
+  holder.add(clone);
+  parent.add(holder);
+  return holder;
+}
+
+/**
+ * Asynchronously loads a cached local environment `.glb` prop from `public/assets/aistudio/`
+ * and mounts a normalized, ground-aligned clone onto `parent`. Safely skips mounting if
+ * `options.isDisposed?.()` returns true by the time the asset resolves.
+ */
+export function spawnEnvGlbProp(
+  parent: THREE.Object3D,
+  fileName: string,
+  options: SpawnEnvGlbPropOptions = {},
+): Promise<THREE.Group | null> {
+  return loadLocalEnvironmentGlb(fileName).then((tpl) => {
+    if (!tpl || options.isDisposed?.()) return null;
+    const mounted = mountGlbCloneNormalized(parent, tpl, options.targetHeight ?? 1, {
+      x: options.x,
+      y: options.y,
+      z: options.z,
+      rotX: options.rotX,
+      rotY: options.rotY,
+      rotZ: options.rotZ,
+      scale: options.scale,
+    });
+    options.onLoaded?.(mounted);
+    return mounted;
+  });
 }
 
 // ============================================================================
