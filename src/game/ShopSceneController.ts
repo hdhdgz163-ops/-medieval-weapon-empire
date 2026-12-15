@@ -495,21 +495,38 @@ export class ShopSceneController {
   private hall2WallSlideT = 0;
   private activePayingPadId: TycoonPadId | null = null;
   private activePayingPadProgress = 0;
+  private playerPickupComboStep = 0;
+  private playerPickupComboReset = 0;
+  private playerDepositComboStep = 0;
+  private playerDepositComboReset = 0;
   private padCoinSpawnTimer = 0;
   private lastSwordRackCount = 0;
   private swordRackSlotAnimScales: number[] = [1, 1, 1, 1, 1, 1];
   private weaponTransferArcs: Array<{
     group: THREE.Group;
-    startPos: THREE.Vector3;
-    endPos: THREE.Vector3;
+    startX: number;
+    startY: number;
+    startZ: number;
+    endX: number;
+    endY: number;
+    endZ: number;
+    arcPeak: number;
+    spinRate: number;
+    delay: number;
     elapsed: number;
     duration: number;
+    soundKind?: 'pickup' | 'rack';
+    soundStep?: number;
+    soundPlayed?: boolean;
   }> = [];
   private flyingGoldCoins: Array<{
     mesh: THREE.Group;
     startX: number;
     startY: number;
     startZ: number;
+    popX: number;
+    popZ: number;
+    spinRate: number;
     targetPos?: { x: number; y: number; z: number };
     soundStep?: number;
     soundPlayed?: boolean;
@@ -2116,18 +2133,32 @@ export class ShopSceneController {
     toX: number,
     toY: number,
     toZ: number,
+    opts?: { delay?: number; soundKind?: 'pickup' | 'rack'; soundStep?: number },
   ) {
     const group = this.createGripPivotedWeapon(weaponId);
     group.scale.setScalar(0.76);
     group.position.set(fromX, fromY, fromZ);
     group.rotation.set(Math.PI / 2, 0, Math.PI / 2);
+    const delay = opts?.delay ?? 0;
+    group.visible = delay <= 0;
     this.scene.add(group);
+    const horizDist = Math.hypot(toX - fromX, toZ - fromZ);
     this.weaponTransferArcs.push({
       group,
-      startPos: new THREE.Vector3(fromX, fromY, fromZ),
-      endPos: new THREE.Vector3(toX, toY, toZ),
+      startX: fromX,
+      startY: fromY,
+      startZ: fromZ,
+      endX: toX,
+      endY: toY,
+      endZ: toZ,
+      arcPeak: Math.min(1.65, 0.86 + horizDist * 0.2),
+      spinRate: 9.8 * (0.9 + Math.random() * 0.2),
+      delay,
       elapsed: 0,
-      duration: 0.21,
+      duration: 0.165,
+      soundKind: opts?.soundKind,
+      soundStep: opts?.soundStep,
+      soundPlayed: false,
     });
   }
 
@@ -2208,12 +2239,14 @@ export class ShopSceneController {
     count: number,
     targetPos?: { x: number; y: number; z: number },
   ) {
-    const safeCount = targetPos ? Math.min(4, Math.max(1, count)) : Math.min(10, Math.max(5, count));
+    const safeCount = targetPos ? Math.min(4, Math.max(1, count)) : Math.min(12, Math.max(6, count));
     for (let i = 0; i < safeCount; i++) {
       const coin = createSingleGoldCoinMesh();
-      const spreadX = targetPos ? (Math.random() - 0.5) * 0.18 : (Math.random() - 0.5) * 0.65;
-      const spreadZ = targetPos ? (Math.random() - 0.5) * 0.18 : (Math.random() - 0.5) * 0.65;
-      const startY = targetPos ? 0.92 : 0.35 + (i % 3) * 0.08;
+      const angle = (i / safeCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.65;
+      const spreadR = targetPos ? 0.14 : 0.24 + Math.random() * 0.44;
+      const spreadX = Math.cos(angle) * spreadR;
+      const spreadZ = Math.sin(angle) * spreadR;
+      const startY = targetPos ? 0.92 : 0.34 + (i % 3) * 0.08;
       coin.position.set(fromX + spreadX, startY, fromZ + spreadZ);
       coin.scale.setScalar(targetPos ? 0.92 : 1.15);
       this.scene.add(coin);
@@ -2222,12 +2255,15 @@ export class ShopSceneController {
         startX: fromX + spreadX,
         startY,
         startZ: fromZ + spreadZ,
+        popX: targetPos ? 0 : Math.cos(angle) * (0.35 + Math.random() * 0.28),
+        popZ: targetPos ? 0 : Math.sin(angle) * (0.35 + Math.random() * 0.28),
+        spinRate: 14.5 * (0.9 + Math.random() * 0.2),
         targetPos: targetPos ? { ...targetPos } : undefined,
         soundStep: targetPos ? undefined : i,
         soundPlayed: false,
         elapsed: 0,
-        delay: targetPos ? 0 : i * 0.036,
-        duration: targetPos ? 0.24 : 0.42 + Math.random() * 0.08,
+        delay: targetPos ? 0 : i * 0.032,
+        duration: targetPos ? 0.22 : 0.34 + Math.random() * 0.06,
       });
     }
   }
@@ -2291,50 +2327,92 @@ export class ShopSceneController {
   }
 
   private updateWeaponTransferArcs(dt: number) {
+    const stepDt = Math.min(dt, 0.05);
     for (let i = this.weaponTransferArcs.length - 1; i >= 0; i--) {
       const arc = this.weaponTransferArcs[i];
-      arc.elapsed += dt;
-      const t = Math.min(1, arc.elapsed / arc.duration);
-      const ease = 1 - Math.pow(1 - t, 2);
-      const x = THREE.MathUtils.lerp(arc.startPos.x, arc.endPos.x, ease);
-      const z = THREE.MathUtils.lerp(arc.startPos.z, arc.endPos.z, ease);
-      const baseY = THREE.MathUtils.lerp(arc.startPos.y, arc.endPos.y, ease);
-      const arcHeight = Math.sin(t * Math.PI) * 0.78;
+      arc.elapsed += stepDt;
+      if (arc.elapsed < arc.delay) continue;
+      if (!arc.group.visible) arc.group.visible = true;
+      const localElapsed = arc.elapsed - arc.delay;
+      if (!arc.soundPlayed && arc.soundKind && arc.soundStep !== undefined) {
+        arc.soundPlayed = true;
+        if (arc.soundKind === 'pickup') {
+          soundEngine.playItemPickup(arc.soundStep);
+        } else {
+          soundEngine.playRackPlace(arc.soundStep);
+        }
+      }
+      const t = Math.min(1, localElapsed / arc.duration);
+      // Fast parabolic easeOutQuad flight
+      const ease = 1 - (1 - t) * (1 - t);
+      const x = THREE.MathUtils.lerp(arc.startX, arc.endX, ease);
+      const z = THREE.MathUtils.lerp(arc.startZ, arc.endZ, ease);
+      const baseY = THREE.MathUtils.lerp(arc.startY, arc.endY, ease);
+      const arcHeight = Math.sin(t * Math.PI) * arc.arcPeak;
       arc.group.position.set(x, baseY + arcHeight, z);
-      arc.group.rotation.y += dt * 8.5;
-      const pop = 0.74 + Math.sin(t * Math.PI) * 0.22;
+      arc.group.rotation.y += stepDt * arc.spinRate;
+      // 60ms anticipation wind-up scale-down -> snappy easeOutBack pop in mid-air/arrival
+      const pop =
+        localElapsed < 0.045
+          ? 0.64 + (localElapsed / 0.045) * 0.14
+          : 0.78 + Math.sin(t * Math.PI) * 0.28;
       arc.group.scale.setScalar(pop);
       if (t >= 1) {
+        this.factoryVfx.emitSparkleBurst(arc.endX, arc.endY + 0.1, arc.endZ, 0xfef08a, 5);
         this.scene.remove(arc.group);
         this.disposeChildGeometries(arc.group);
         this.weaponTransferArcs.splice(i, 1);
       }
     }
 
-    // 3D Magnetic Golden Coins (Cash Pile -> Player suction, OR Player -> Build Pad spending)
+    // 3D Magnetic Golden Coins (accelerating vacuum pull into live player, OR Player -> Build Pad spending)
     for (let i = this.flyingGoldCoins.length - 1; i >= 0; i--) {
       const fc = this.flyingGoldCoins[i];
-      fc.elapsed += dt;
+      fc.elapsed += stepDt;
       if (fc.elapsed < fc.delay) continue;
-      const t = Math.min(1, (fc.elapsed - fc.delay) / fc.duration);
-      const ease = 1 - Math.pow(1 - t, 2);
+      const localT = fc.elapsed - fc.delay;
+      const t = Math.min(1, localT / fc.duration);
       const destX = fc.targetPos ? fc.targetPos.x : this.playerX;
       const destY = fc.targetPos ? fc.targetPos.y : 1.05;
       const destZ = fc.targetPos ? fc.targetPos.z : this.playerZ;
-      const cx = THREE.MathUtils.lerp(fc.startX, destX, ease);
-      const cz = THREE.MathUtils.lerp(fc.startZ, destZ, ease);
-      const arcPeak = fc.targetPos ? 0.52 : 0.95;
-      const cy = THREE.MathUtils.lerp(fc.startY, destY, ease) + Math.sin(t * Math.PI) * arcPeak;
+
+      let cx: number;
+      let cy: number;
+      let cz: number;
+      if (fc.targetPos) {
+        const ease = 1 - (1 - t) * (1 - t);
+        cx = THREE.MathUtils.lerp(fc.startX, destX, ease);
+        cz = THREE.MathUtils.lerp(fc.startZ, destZ, ease);
+        cy = THREE.MathUtils.lerp(fc.startY, destY, ease) + Math.sin(t * Math.PI) * 0.52;
+      } else {
+        // Magnetic vacuum: quick radial pop-out, then rapid cubic acceleration directly into the player
+        const popPhase = Math.sin(Math.min(1, t * 2.2) * Math.PI) * 0.55;
+        const magnetPull = t * t * (2.2 - 1.2 * t) * t + t * t * (1 - t) * 0.45;
+        const pull = Math.min(1, Math.max(0, t * t * t * 0.72 + t * t * 0.28 + magnetPull * 0.15));
+        cx = THREE.MathUtils.lerp(fc.startX + fc.popX * popPhase, destX, pull);
+        cz = THREE.MathUtils.lerp(fc.startZ + fc.popZ * popPhase, destZ, pull);
+        cy = THREE.MathUtils.lerp(fc.startY, destY, pull) + Math.sin(t * Math.PI) * 0.78;
+      }
+
       fc.mesh.position.set(cx, cy, cz);
-      fc.mesh.rotation.y += dt * 13;
-      fc.mesh.rotation.x += dt * 6;
-      const baseS = fc.targetPos ? 0.92 : 1.15;
-      const s = t > 0.78 ? baseS * (1 - (t - 0.78) / 0.22) : baseS;
+      fc.mesh.rotation.y += stepDt * fc.spinRate;
+      fc.mesh.rotation.x += stepDt * 6.5;
+      const baseS = fc.targetPos ? 0.92 : 1.18;
+      // Anticipation pop on launch, then shrink cleanly into player on magnetic absorption
+      const s =
+        t < 0.15
+          ? baseS * (0.78 + (t / 0.15) * 0.34)
+          : t > 0.68
+            ? baseS * (1 - (t - 0.68) / 0.32)
+            : baseS;
       fc.mesh.scale.setScalar(Math.max(0.01, s));
-      if (t >= 0.85 && !fc.soundPlayed && fc.soundStep !== undefined) {
+      if (t >= 0.84 && !fc.soundPlayed && fc.soundStep !== undefined) {
         fc.soundPlayed = true;
-        if (fc.soundStep < 6) {
+        if (fc.soundStep < 8) {
           soundEngine.playCoinPickupRising(fc.soundStep);
+        }
+        if (!fc.targetPos && fc.soundStep % 2 === 0) {
+          this.factoryVfx.emitSparkleBurst(destX, destY + 0.08, destZ, 0xfde047, 5);
         }
       }
       if (t >= 1) {
@@ -5236,6 +5314,16 @@ export class ShopSceneController {
       this.padCoinSpawnTimer = 0;
     }
 
+    // Decay escalating transfer combo timers when idle
+    if (this.playerPickupComboReset > 0) {
+      this.playerPickupComboReset -= dt;
+      if (this.playerPickupComboReset <= 0) this.playerPickupComboStep = 0;
+    }
+    if (this.playerDepositComboReset > 0) {
+      this.playerDepositComboReset -= dt;
+      if (this.playerDepositComboReset <= 0) this.playerDepositComboStep = 0;
+    }
+
     // 2. Gradual auto-pickup from ANY built Factory Collection Platform into player's mixed carry stack
     {
       const maxCarry = getPlayerCarryCapacity(this.tycoon.playerCarryLevel);
@@ -5247,7 +5335,7 @@ export class ShopSceneController {
           if (!f.built || f.readyCount <= 0) continue;
           const colPos = this.tycoonRigs.factories[wid].collectionWorldPos;
           const dCol = Math.hypot(this.playerX - colPos.x, this.playerZ - colPos.z);
-          if (dCol <= 1.65 && dCol < bestDist) {
+          if (dCol <= 2.08 && dCol < bestDist) {
             bestDist = dCol;
             nearFactoryWeapon = wid;
           }
@@ -5256,7 +5344,7 @@ export class ShopSceneController {
       if (nearFactoryWeapon) {
         this.playerFactoryPickupTimer -= dt;
         if (this.playerFactoryPickupTimer <= 0) {
-          this.playerFactoryPickupTimer = 0.085;
+          this.playerFactoryPickupTimer = 0.045;
           const fInst = getWeaponFactoryInstance(this.tycoon, nearFactoryWeapon);
           const slotIdxBeforePickup = Math.max(0, fInst.readyCount - 1);
           const picked = pickupFromWeaponFactoryToStack(
@@ -5285,7 +5373,9 @@ export class ShopSceneController {
             );
             this.triggerElasticBounce(this.tycoonRigs.factories[nearFactoryWeapon].collectionTrayGroup);
             this.factoryVfx.emitSparkleBurst(slotWorld.x, slotWorld.y + 0.14, slotWorld.z, 0xe0f2fe, 9);
-            soundEngine.playItemPickup();
+            soundEngine.playItemPickup(this.playerPickupComboStep);
+            this.playerPickupComboStep = Math.min(14, this.playerPickupComboStep + 1);
+            this.playerPickupComboReset = 0.65;
             this.syncRackVisuals();
             saveGameState(this.state);
             this.emitHudSnapshot();
@@ -5317,7 +5407,7 @@ export class ShopSceneController {
             Math.hypot(this.playerX - bay.x, this.playerZ - bay.z),
             Math.hypot(this.playerX - bay.customerFrontSpot.x, this.playerZ - bay.customerFrontSpot.z),
           );
-          if (d <= 2.1 && d < bestDist) {
+          if (d <= 2.62 && d < bestDist) {
             bestDist = d;
             matchedRackWeapon = wid;
             matchedRackPadId = bay.padId;
@@ -5328,7 +5418,7 @@ export class ShopSceneController {
       if (matchedRackWeapon) {
         this.playerRackDepositTimer -= dt;
         if (this.playerRackDepositTimer <= 0) {
-          this.playerRackDepositTimer = 0.085;
+          this.playerRackDepositTimer = 0.045;
           const targetSlotIdx = this.state.inventory[matchedRackWeapon] ?? 0;
           if (
             depositMatchingWeaponFromStackToRack(
@@ -5368,7 +5458,9 @@ export class ShopSceneController {
               this.triggerElasticBounce(bayRig.bayGroup);
             }
             this.factoryVfx.emitSparkleBurst(slotPos.x, slotPos.y + 0.14, slotPos.z, 0xfef08a, 10);
-            soundEngine.playRackPlace();
+            soundEngine.playRackPlace(this.playerDepositComboStep);
+            this.playerDepositComboStep = Math.min(14, this.playerDepositComboStep + 1);
+            this.playerDepositComboReset = 0.65;
             this.syncRackVisuals();
             saveGameState(this.state);
             this.emitHudSnapshot();
@@ -5484,13 +5576,13 @@ export class ShopSceneController {
       }
     }
 
-    // 4. Auto-collect 3D Cash Pile #1, Cash Pile #2 & Army Drive-Thru Cash Pile #3 when player walks near
+    // 4. Magnetic Vacuum auto-collect for Cash Pile #1, #2 & Army Drive-Thru Cash Pile #3 (forgiving +25%+ radius)
     if (this.cashPileSpawnCooldown > 0) {
       this.cashPileSpawnCooldown = Math.max(0, this.cashPileSpawnCooldown - dt);
     }
     if (this.tycoon.cashPileGold > 0 && this.cashPileSpawnCooldown <= 0) {
       const cp = this.tycoonRigs.cashPile.worldPos;
-      if (Math.hypot(this.playerX - cp.x, this.playerZ - cp.z) <= 1.75) {
+      if (Math.hypot(this.playerX - cp.x, this.playerZ - cp.z) <= 2.45) {
         this.triggerCollectCashPile(1);
       }
     }
@@ -5499,7 +5591,7 @@ export class ShopSceneController {
     }
     if ((this.tycoon.cashPile2Gold ?? 0) > 0 && this.cashPile2SpawnCooldown <= 0) {
       const cp2 = this.tycoonRigs.cashPile2.worldPos;
-      if (Math.hypot(this.playerX - cp2.x, this.playerZ - cp2.z) <= 1.75) {
+      if (Math.hypot(this.playerX - cp2.x, this.playerZ - cp2.z) <= 2.45) {
         this.triggerCollectCashPile(2);
       }
     }
@@ -5510,7 +5602,7 @@ export class ShopSceneController {
       const ad = ensureArmyDriveThruState(this.tycoon);
       if (ad.cashPileGold > 0) {
         const cp3 = this.armyDriveThruRig.cashPile.worldPos;
-        if (Math.hypot(this.playerX - cp3.x, this.playerZ - cp3.z) <= 1.75) {
+        if (Math.hypot(this.playerX - cp3.x, this.playerZ - cp3.z) <= 2.45) {
           this.triggerCollectCashPile(3);
         }
       }
@@ -7144,11 +7236,17 @@ export class ShopSceneController {
               const shelfPos = hall === 1 ? EXTRA_RACK_HALL1_POS : EXTRA_RACK_HALL2_POS;
               placeLookX = shelfPos.x;
               placeLookZ = shelfPos.z;
+              let extraDropIdx = 0;
               while (stack.length > 0) {
                 const dep = depositOneWeaponToExtraShelf(this.tycoon, hall, stack);
                 if (!dep) break;
                 placedAny = true;
-                this.spawnWeaponTransferArc(dep, st.x, 0.84, st.z, shelfPos.x, 1.25, shelfPos.z);
+                this.spawnWeaponTransferArc(dep, st.x, 0.84, st.z, shelfPos.x, 1.25, shelfPos.z, {
+                  delay: extraDropIdx * 0.04,
+                  soundKind: 'rack',
+                  soundStep: extraDropIdx,
+                });
+                extraDropIdx += 1;
                 this.triggerElasticBounce(this.extraShelfRigs[hall].root);
               }
               this.extraShelfRigs[hall].syncFromSlot(
@@ -7157,6 +7255,7 @@ export class ShopSceneController {
                 this.elapsed,
               );
             } else {
+              let rackDropIdx = 0;
               while (stack.includes(targetW)) {
                 const targetSlotIdx = this.state.inventory[targetW] ?? 0;
                 if (
@@ -7181,7 +7280,13 @@ export class ShopSceneController {
                   slotPos.x,
                   slotPos.y,
                   slotPos.z,
+                  {
+                    delay: rackDropIdx * 0.04,
+                    soundKind: 'rack',
+                    soundStep: rackDropIdx,
+                  },
                 );
+                rackDropIdx += 1;
                 const cId = getUnifiedCounterForWeapon(targetW);
                 const receivingSlot = resolveRackSlotForInventoryIndex(
                   this.tycoon,
@@ -7220,7 +7325,6 @@ export class ShopSceneController {
             }
             this.syncRackVisuals();
             if (placedAny) {
-              soundEngine.playRackPlace();
               st.actionKind = 'place';
               st.actionDuration = 0.24;
               st.actionTimer = 0.24;

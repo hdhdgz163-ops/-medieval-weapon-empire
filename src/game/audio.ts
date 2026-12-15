@@ -288,8 +288,9 @@ class MedievalAudioEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const clampedStep = Math.max(0, Math.min(12, stepIndex));
-    const freq = 740 * Math.pow(1.06, clampedStep);
+    const clampedStep = Math.max(0, Math.min(16, stepIndex));
+    const jitter = 0.97 + Math.random() * 0.06;
+    const freq = 740 * Math.pow(2, clampedStep / 12) * jitter;
     [1, 2].forEach((mult, idx) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -508,22 +509,25 @@ class MedievalAudioEngine {
     });
   }
 
-  playItemPickup() {
+  playItemPickup(stepIndex = 0) {
     if (this.sfxVolume <= 0.01) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const step = Math.max(0, Math.min(14, stepIndex));
+    const jitter = 0.96 + Math.random() * 0.08;
+    const base = 360 * Math.pow(2, step / 12) * jitter;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(340, now);
-    osc.frequency.exponentialRampToValueAtTime(510, now + 0.075);
-    gain.gain.setValueAtTime(0.055 * this.sfxVolume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.48, now + 0.072);
+    gain.gain.setValueAtTime(0.062 * this.sfxVolume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.09);
+    osc.stop(now + 0.095);
   }
 
   playCustomerLeaveEmpty() {
@@ -580,17 +584,20 @@ class MedievalAudioEngine {
     osc.stop(now + 0.065);
   }
 
-  playRackPlace() {
+  playRackPlace(stepIndex = 0) {
     if (this.sfxVolume <= 0.01) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
+    const step = Math.max(0, Math.min(14, stepIndex));
+    const jitter = 0.96 + Math.random() * 0.08;
+    const base = 310 * Math.pow(2, step / 12) * jitter;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(240, now);
-    osc.frequency.exponentialRampToValueAtTime(145, now + 0.075);
-    gain.gain.setValueAtTime(0.05 * this.sfxVolume, now);
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.24, now + 0.068);
+    gain.gain.setValueAtTime(0.056 * this.sfxVolume, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
     osc.connect(gain);
     gain.connect(ctx.destination);
